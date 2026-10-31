@@ -1,5 +1,13 @@
 # Beast Bot Changelog
 
+## [2026-10-31] — Streaks: opt-in DMs and notification toggle buttons
+
+- Streak DMs (freeze used / streak lost) are now opt-in: the record field `reminders` (default `true`) is replaced by `dms` (default `false`). `normalizeRecord` drops `reminders` and `remindedDay` from stored records, so everyone starts off. Opt-ins persist as `dms: true`
+- Removed the evening "streak about to end" DM entirely (`EVENING_REMINDERS`, `REMINDER_BEFORE_MS`, the sweep block and `remindedDay`)
+- New `notifyButtons()` row (`streak:quick:dms`, `streak:quick:celebrate`) on every streak notification: VC-chat goal posts from `celebrate()` and DMs from `sendDm()`. Each toggles the clicker's own setting and replies ephemerally with the new state
+- `/streak-settings` option `reminders` renamed to `dms`. Settings panel toggle id is now `streak:toggle:dms`; the legacy `streak:toggle:reminders` and `streak:dmoff` ids are still handled for messages already sent
+- Sweep prune check now treats `!dms` as the default setting
+
 ## [2026-10-31] — Fix Beast Bot AI chat failing on broken emoji
 
 - AI chat was returning "Something went wrong" to every message: the Anthropic API rejected the request with `400 invalid_request_error: The request body is not valid JSON: unexpected end of hex escape`. Cause: a `.slice()` (most likely the 600-char announcement truncation in `fetchDiscordContext`) cut through an emoji, leaving a lone UTF-16 surrogate that `JSON.stringify` emits as `\ud83c` with no low half, which the API's strict parser refuses

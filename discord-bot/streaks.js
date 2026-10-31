@@ -10,6 +10,8 @@
  *    streak resets. Freezes: start with 1, earn +1 every 7 streak days, hold up to 3.
  *  - Days on which the bot was offline for a while are forgiven automatically (no freeze
  *    used) — you can't be punished for time we couldn't track.
+ *  - Streak DMs (freeze used / streak lost) are opt-in. Every streak message carries two
+ *    toggle buttons: DMs on/off and voice-chat posts on/off for whoever clicks.
  *
  * Self-contained like pond.js: index.js wires it up via initStreaks() and calls
  * streakTick() from its 60s voice tick. Persistence piggybacks on the main backup
@@ -24,8 +26,6 @@ const MAX_FREEZES           = 1; // regular members
 const VIP_MAX_FREEZES       = 5; // VIP role holders
 const STARTING_FREEZES      = 1;
 const DEFAULT_TZ            = 'Europe/London';
-const REMINDER_BEFORE_MS    = 3 * 60 * 60 * 1000; // DM reminder 3h before local midnight
-const EVENING_REMINDERS     = false;              // "streak about to end" DM — switched off server-wide
 const OUTAGE_MIN_MS         = 10 * 60 * 1000;     // downtime shorter than this isn't "an outage"
 const HISTORY_KEEP_DAYS     = 45;
 const SWEEP_INTERVAL_MS     = 5 * 60 * 1000;
@@ -114,9 +114,8 @@ function newRecord() {
         progressDay:  null,
         progressMins: 0,
         lastSettled:  null, // last local day whose outcome has been decided
-        reminders:    true, // DMs: freeze used, streak lost (evening reminder gated by EVENING_REMINDERS)
-        celebrate:    true, // VC-chat message when the daily goal is hit
-        remindedDay:  null,
+        dms:          false, // opt-in DMs: freeze used, streak lost
+        celebrate:    true,  // VC-chat message when the daily goal is hit
         lastLost:     null, // { count, day } — lets mods undo a loss with /streak-admin restore
         tzChangedAt:  0,
     };
@@ -125,6 +124,10 @@ function newRecord() {
 function normalizeRecord(r) {
     const base = newRecord();
     const out = { ...base, ...(r || {}) };
+    // Old records had `reminders` on by default — DMs are opt-in now, so everyone starts off
+    delete out.reminders;
+    delete out.remindedDay;
+    out.dms = out.dms === true;
     if (!isValidTimeZone(out.tz)) out.tz = DEFAULT_TZ;
     if (typeof out.history !== 'object' || !out.history) out.history = {};
     for (const k of ['current', 'best', 'totalDays', 'freezes', 'progressMins', 'tzChangedAt']) out[k] = Number(out[k]) || 0;
@@ -288,7 +291,7 @@ const HELP_TEXT = [
     `**5.** No freezes left and you miss a day → the streak resets, but your **best streak** is kept forever — and your next streak starts with a fresh freeze.`,
     ``,
     `🛡️ If the bot is ever offline for a while, that day is **forgiven automatically** — no freeze used.`,
-    `🔔 You'll get a DM if a freeze is used or your streak ends. Turn that off with \`/streak-settings reminders:False\`.`,
+    `🔔 Want a DM when a freeze is used or your streak ends? Hit **Streak DMs** on any streak message, or use \`/streak-settings dms:True\`.`,
     `-# Time in the AFK channel doesn't count. \`/streak-leaderboard\` shows the longest active streaks.`,
 ].join('\n');
 
@@ -297,13 +300,13 @@ function settingsPanel(r) {
         content: [
             `### ⚙️ Your streak settings`,
             `🌍 **Timezone:** \`${r.tz}\` — it's **${localTimeLabel(r.tz)}** there (${formatOffset(r.tz)}). Change with \`/streak-settings timezone\`.`,
-            `🔔 **Reminder & streak DMs:** ${r.reminders ? 'On' : 'Off'}`,
+            `🔔 **Streak DMs** (freeze used / streak ended): ${r.dms ? 'On' : 'Off'}`,
             `🎉 **Celebrate in voice chat when I hit my goal:** ${r.celebrate ? 'On' : 'Off'}`,
         ].join('\n'),
         components: [new ActionRowBuilder().addComponents(
-            new ButtonBuilder().setCustomId('streak:toggle:reminders')
-                .setLabel(r.reminders ? 'Turn off DMs' : 'Turn on DMs').setEmoji(r.reminders ? '🔕' : '🔔')
-                .setStyle(r.reminders ? ButtonStyle.Secondary : ButtonStyle.Success),
+            new ButtonBuilder().setCustomId('streak:toggle:dms')
+                .setLabel(r.dms ? 'Turn off DMs' : 'Turn on DMs').setEmoji(r.dms ? '🔕' : '🔔')
+                .setStyle(r.dms ? ButtonStyle.Secondary : ButtonStyle.Success),
             new ButtonBuilder().setCustomId('streak:toggle:celebrate')
                 .setLabel(r.celebrate ? 'Turn off celebrations' : 'Turn on celebrations').setEmoji('🎉')
                 .setStyle(r.celebrate ? ButtonStyle.Secondary : ButtonStyle.Success),
@@ -311,9 +314,12 @@ function settingsPanel(r) {
     };
 }
 
-function dmOffButton() {
+// Attached to every streak notification (VC-chat posts and DMs). Anyone can click them —
+// each toggles the clicker's own setting and replies privately with the new state.
+function notifyButtons() {
     return new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId('streak:dmoff').setLabel('Stop streak DMs').setEmoji('🔕').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId('streak:quick:dms').setLabel('Streak DMs').setEmoji('🔔').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId('streak:quick:celebrate').setLabel('Chat posts').setEmoji('🎉').setStyle(ButtonStyle.Secondary),
     );
 }
 
@@ -324,12 +330,12 @@ async function sendDm(uid, payload) {
         const guild = ctx.getGuild();
         if (guild && !guild.members.cache.has(uid)) return; // left the server — leave them alone
         const user = await ctx.client.users.fetch(uid);
-        await user.send({ ...payload, components: [dmOffButton()] });
+        await user.send({ ...payload, components: [notifyButtons()] });
     } catch (_) { /* DMs closed — nothing to do */ }
 }
 
 async function handleSettleEvents(uid, r, events) {
-    if (!events.length || !r.reminders) return;
+    if (!events.length || !r.dms) return;
     // Several missed days at once (e.g. after a long break) → one DM, not a pile of them
     const freezesUsed = events.filter(e => e.type === 'freeze');
     const lost        = events.find(e => e.type === 'lost');
@@ -363,7 +369,7 @@ async function celebrate(member, r, { earnedFreeze }) {
         line = `🔥 <@${member.id}> kept their streak alive — **day ${n}!**`;
     }
     if (earnedFreeze) line += `\n🧊 +1 streak freeze earned (${r.freezes}/${freezeCap(member.id)})`;
-    await channel.send({ content: line, allowedMentions: { parse: [] } }).catch(() => {});
+    await channel.send({ content: line, components: [notifyButtons()], allowedMentions: { parse: [] } }).catch(() => {});
 }
 
 // ── Core: tick + sweep ────────────────────────────────────────────────────────
@@ -411,28 +417,12 @@ async function sweep() {
         // Prune records with nothing worth keeping (never streaked, idle for weeks, default settings)
         const idleSince = addDays(localDay(now, r.tz), -HISTORY_KEEP_DAYS);
         if (r.current === 0 && r.best === 0 && (!r.progressDay || r.progressDay < idleSince) &&
-            r.tz === DEFAULT_TZ && r.reminders && r.celebrate && !activeIds.has(uid)) {
+            r.tz === DEFAULT_TZ && !r.dms && r.celebrate && !activeIds.has(uid)) {
             streaks.delete(uid);
             _dirty = true;
             continue;
         }
 
-        // Evening reminder: streak alive, today not done yet, not currently in voice, ~3h left
-        if (!EVENING_REMINDERS || !r.reminders || r.current <= 0 || activeIds.has(uid)) continue;
-        const today = localDay(now, r.tz);
-        if (r.history[today] === 'd' || r.remindedDay === today) continue;
-        const midnight = localMidnightMs(addDays(today, 1), r.tz);
-        const left = midnight - now;
-        if (left > REMINDER_BEFORE_MS || left < 10 * 60 * 1000) continue;
-        r.remindedDay = today;
-        _dirty = true;
-        const mins = todayMinutes(r, today);
-        const hasFreeze = r.freezes > 0;
-        await sendDm(uid, { content:
-            `⏰ Your **${r.current}-day voice streak** ends <t:${Math.floor(midnight / 1000)}:R>!\n` +
-            `Jump into a voice channel for **${STREAK_GOAL_MINUTES - mins} more minute${STREAK_GOAL_MINUTES - mins === 1 ? '' : 's'}** to keep it going 🔥` +
-            (hasFreeze ? `\n-# No time today? Don't worry — one of your ${r.freezes} streak freeze${r.freezes === 1 ? '' : 's'} will cover it automatically.` : `\n-# You have no streak freezes left, so today counts!`),
-        });
     }
     if (_dirty && now - _lastMirrorSave > SWEEP_INTERVAL_MS - 5000) await saveMirror();
 }
@@ -521,7 +511,7 @@ const streakCommands = [
         .setName('streak-settings')
         .setDescription('Set your streak timezone and notification preferences')
         .addStringOption(o => o.setName('timezone').setDescription('Your timezone, e.g. "London" or "New York" — so your day resets at your midnight').setAutocomplete(true))
-        .addBooleanOption(o => o.setName('reminders').setDescription('DM me when a streak freeze is used or my streak ends'))
+        .addBooleanOption(o => o.setName('dms').setDescription('DM me when a streak freeze is used or my streak ends (off by default)'))
         .addBooleanOption(o => o.setName('celebrations').setDescription('Post a message in voice chat when I hit my daily goal')),
     new SlashCommandBuilder()
         .setName('streak-leaderboard')
@@ -647,8 +637,8 @@ async function handleStreakCommand(interaction) {
                 changes.push(`🌍 Timezone set to **${tz}** — it's **${localTimeLabel(tz)}** there.`);
             }
         }
-        const rem = interaction.options.getBoolean('reminders');
-        if (rem !== null) { r.reminders = rem; changes.push(`🔔 Streak DMs **${rem ? 'on' : 'off'}**.`); }
+        const dms = interaction.options.getBoolean('dms');
+        if (dms !== null) { r.dms = dms; changes.push(`🔔 Streak DMs **${dms ? 'on' : 'off'}**.`); }
         const cel = interaction.options.getBoolean('celebrations');
         if (cel !== null) { r.celebrate = cel; changes.push(`🎉 Voice-chat celebrations **${cel ? 'on' : 'off'}**.`); }
         _dirty = true;
@@ -739,16 +729,25 @@ async function handleStreakButton(interaction) {
     if (id === 'streak:settings') {
         return interaction.reply({ ...settingsPanel(r), flags: 64 });
     }
-    if (id === 'streak:toggle:reminders' || id === 'streak:toggle:celebrate') {
-        const key = id.endsWith('reminders') ? 'reminders' : 'celebrate';
+    // 'streak:toggle:reminders' is the pre-rename id on settings panels that are still open
+    if (id === 'streak:toggle:dms' || id === 'streak:toggle:reminders' || id === 'streak:toggle:celebrate') {
+        const key = id.endsWith('celebrate') ? 'celebrate' : 'dms';
         r[key] = !r[key];
         _dirty = true;
         return interaction.update(settingsPanel(r));
     }
-    if (id === 'streak:dmoff') {
-        r.reminders = false;
+    if (id === 'streak:quick:dms' || id === 'streak:quick:celebrate' || id === 'streak:dmoff') {
+        const key = id.endsWith('celebrate') ? 'celebrate' : 'dms';
+        r[key] = id === 'streak:dmoff' ? false : !r[key]; // dmoff: button on DMs sent before this update
         _dirty = true;
-        return interaction.reply({ content: '🔕 Done — no more streak DMs. Your streak still counts as normal. Turn them back on any time with `/streak-settings reminders:True`.' });
+        const content = key === 'dms'
+            ? (r.dms
+                ? "🔔 Streak DMs **on** — I'll DM you if a freeze is used or your streak ends."
+                : '🔕 Streak DMs **off** — your streak still counts as normal.')
+            : (r.celebrate
+                ? "🎉 Chat posts **on** — I'll post in your voice chat when you hit your daily goal."
+                : "🔇 Chat posts **off** — your streak still counts, I just won't post about it.");
+        return interaction.reply({ content: content + '\n-# Tap the same button again to switch it back, or see `/streak-settings`.', flags: 64 });
     }
 }
 

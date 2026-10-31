@@ -398,8 +398,9 @@ async function partyReact(msg) {
 
 // ── Latest update notes (shown via /bot-updates) ─────────────────────────────
 const UPDATE_NOTES = [
-    { name: '🐛 Beast Bot can talk again', value: 'Fixed the AI chat replying "Something went wrong on my end" to every message. An announcement with emoji got cut mid-emoji, which broke every request.' },
-    { name: '📋 Announcement drafts fixed too', value: 'The same fix covers AI announcement drafts and knowledge base answers, so emoji-heavy posts won\'t break them either.' },
+    { name: '🔕 Streak DMs are now off by default', value: 'No more surprise DMs about your voice streak. Want a heads-up when a freeze is used or your streak ends? Turn DMs on with the Streak DMs button or /streak-settings dms:True.' },
+    { name: '✨ Streak toggles on every streak message', value: 'Streak posts in voice chat (and streak DMs) now have Streak DMs and Chat posts buttons. Tap one to switch that setting on or off for yourself.' },
+    { name: '🗑️ "Streak about to end" reminder removed', value: 'The evening DM warning that your streak was about to end has been removed completely.' },
 ];
 
 // ── Bot feature flags (loaded from Firestore botConfig/features every 5 min) ──
