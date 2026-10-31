@@ -398,10 +398,8 @@ async function partyReact(msg) {
 
 // ── Latest update notes (shown via /bot-updates) ─────────────────────────────
 const UPDATE_NOTES = [
-    { name: '🎙️ Record button in your voice chat', value: 'Every custom room and every session now has a red "Record this chat" panel. Hop in the voice chat and press Start recording, no commands needed.' },
-    { name: '🔴 Live controls', value: 'While recording, the same panel shows Stop, Add a note and Get download link. After, it shows a link to your last recording.' },
-    { name: '🎧 Sound check & My recordings', value: 'The panel also has Sound check (hear how your mic sounds) and My recordings (all your download links in one place).' },
-    { name: '✋ Who can do what', value: 'Anyone in the voice chat can start a recording. Whoever started it, the room owner or session host, and mods can stop it. Everyone on the recording can grab the link.' },
+    { name: '🐛 Beast Bot can talk again', value: 'Fixed the AI chat replying "Something went wrong on my end" to every message. An announcement with emoji got cut mid-emoji, which broke every request.' },
+    { name: '📋 Announcement drafts fixed too', value: 'The same fix covers AI announcement drafts and knowledge base answers, so emoji-heavy posts won\'t break them either.' },
 ];
 
 // ── Bot feature flags (loaded from Firestore botConfig/features every 5 min) ──
@@ -1023,6 +1021,14 @@ async function saveUnansweredQuestion(question, author, channelName, channelId, 
     }
 }
 
+// JSON.stringify for Anthropic request bodies. Any `.slice()` that cuts through an emoji
+// leaves a lone UTF-16 surrogate, which the API rejects as invalid JSON ("unexpected end
+// of hex escape") — one bad announcement in the context breaks every reply. toWellFormed()
+// swaps lone surrogates for U+FFFD so the body always parses.
+function anthropicBody(payload) {
+    return JSON.stringify(payload, (_k, v) => typeof v === 'string' ? v.toWellFormed() : v);
+}
+
 async function reformatAnswer(question, rawAnswer) {
     const res = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
@@ -1031,7 +1037,7 @@ async function reformatAnswer(question, rawAnswer) {
             'anthropic-version': '2023-06-01',
             'content-type': 'application/json',
         },
-        body: JSON.stringify({
+        body: anthropicBody({
             model: 'claude-haiku-4-5-20251001',
             max_tokens: 300,
             system: `You are formatting a knowledge base entry for Beast Bot, an AI assistant for the TrueBeast Discord server.
@@ -1658,7 +1664,7 @@ async function askClaude(question, knowledge, discordContext, steamContext, hist
             'anthropic-version': '2023-06-01',
             'content-type': 'application/json',
         },
-        body: JSON.stringify({
+        body: anthropicBody({
             model: 'claude-haiku-4-5-20251001',
             max_tokens: 1024,
             system: SYSTEM_PROMPT,
@@ -6862,7 +6868,7 @@ TAGS: <comma-separated tags from the list above, or "none">`;
             'anthropic-version': '2023-06-01',
             'content-type': 'application/json',
         },
-        body: JSON.stringify({
+        body: anthropicBody({
             model: 'claude-haiku-4-5-20251001',
             max_tokens: 500,
             system,

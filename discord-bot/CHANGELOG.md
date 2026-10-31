@@ -1,5 +1,11 @@
 # Beast Bot Changelog
 
+## [2026-10-31] — Fix Beast Bot AI chat failing on broken emoji
+
+- AI chat was returning "Something went wrong" to every message: the Anthropic API rejected the request with `400 invalid_request_error: The request body is not valid JSON: unexpected end of hex escape`. Cause: a `.slice()` (most likely the 600-char announcement truncation in `fetchDiscordContext`) cut through an emoji, leaving a lone UTF-16 surrogate that `JSON.stringify` emits as `\ud83c` with no low half, which the API's strict parser refuses
+- New `anthropicBody(payload)` helper: `JSON.stringify` with a replacer that runs `String.prototype.toWellFormed()` (Node 20+) on every string, turning lone surrogates into U+FFFD
+- Used for all three Claude calls: `askClaude` (AI chat), `reformatAnswer` (KB entries) and `draftAnnouncementText` (announcement drafts)
+
 ## [2026-10-29] — Recorder: voice chat recording panels + admin recordings tab
 
 - Stations: a standing red Components v2 "Record this chat" card per voice channel (`settings.stations` in `botConfig/recorder`, keyed by voice channel id → `{ guildId, channelId, messageId, ownerId, kind }`). Buttons: Start recording (`rec:sstart:<vcId>`), Sound check (`rec:stest`), My recordings (`rec:mine`), How it works (`rec:help`)
