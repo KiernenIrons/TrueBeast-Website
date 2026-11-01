@@ -398,9 +398,7 @@ async function partyReact(msg) {
 
 // ── Latest update notes (shown via /bot-updates) ─────────────────────────────
 const UPDATE_NOTES = [
-    { name: '🔕 Streak DMs are now off by default', value: 'No more surprise DMs about your voice streak. Want a heads-up when a freeze is used or your streak ends? Turn DMs on with the Streak DMs button or /streak-settings dms:True.' },
-    { name: '✨ Streak toggles on every streak message', value: 'Streak posts in voice chat (and streak DMs) now have Streak DMs and Chat posts buttons. Tap one to switch that setting on or off for yourself.' },
-    { name: '🗑️ "Streak about to end" reminder removed', value: 'The evening DM warning that your streak was about to end has been removed completely.' },
+    { name: '📩 DMs to BeastBot now go straight to Kiernen', value: 'Send the bot a direct message and Kiernen gets a copy with your name and message (plus any attachments). Nothing is auto-replied, so he can respond himself.' },
 ];
 
 // ── Bot feature flags (loaded from Firestore botConfig/features every 5 min) ──
@@ -15406,6 +15404,31 @@ client.on('messageCreate', async (message) => {
             return;
         }
 
+        return;
+    }
+
+    // ── Non-owner DMs — forward straight to Kiernen ───────────────────────────
+    if (message.channel.type === ChannelType.DM && message.author.id !== OWNER_DISCORD_ID) {
+        try {
+            const owner           = await client.users.fetch(OWNER_DISCORD_ID);
+            const dmChannel        = await owner.createDM();
+            const attachmentLinks  = message.attachments?.size
+                ? [...message.attachments.values()].map(a => a.url).join('\n')
+                : '';
+            await dmChannel.send({
+                embeds: [{
+                    color:       0x5865f2,
+                    author:      { name: `${message.author.tag} (${message.author.id})`, icon_url: message.author.displayAvatarURL?.() ?? undefined },
+                    title:       '📩 New DM to BeastBot',
+                    description: message.content?.trim() || '*(no text — see attachments below)*',
+                    fields:      attachmentLinks ? [{ name: 'Attachments', value: attachmentLinks }] : [],
+                    timestamp:   new Date().toISOString(),
+                }],
+            });
+            console.log(`[BeastBot] Forwarded DM from ${message.author.tag} to owner`);
+        } catch (e) {
+            console.error('[BeastBot] Failed to forward DM to owner:', e.message);
+        }
         return;
     }
 

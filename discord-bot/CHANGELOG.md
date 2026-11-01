@@ -1,5 +1,11 @@
 # Beast Bot Changelog
 
+## [2026-11-01] — Forward non-owner DMs to Kiernen
+
+- New `messageCreate` branch: any DM where `message.author.id !== OWNER_DISCORD_ID` is forwarded to the owner as an embed (sender tag/id, message content, attachment URLs) via `client.users.fetch(OWNER_DISCORD_ID)` → `createDM()` → `send()`, then returns — no auto-reply is sent to the sender
+- Sits alongside the existing owner-DM-session branch (answering KB questions) and the owner `remember:`/`note:` shortcut, both unaffected since they key off `author.id === OWNER_DISCORD_ID`
+- Wrapped in try/catch so a failed forward (e.g. owner has DMs closed) just logs and doesn't throw
+
 ## [2026-10-31] — Streaks: opt-in DMs and notification toggle buttons
 
 - Streak DMs (freeze used / streak lost) are now opt-in: the record field `reminders` (default `true`) is replaced by `dms` (default `false`). `normalizeRecord` drops `reminders` and `remindedDay` from stored records, so everyone starts off. Opt-ins persist as `dms: true`
