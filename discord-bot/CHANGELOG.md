@@ -1,5 +1,14 @@
 # Beast Bot Changelog
 
+## [2026-11-04] — AutoMod: log blocked messages and quarantine on first hit
+
+- `autoModerationActionExecution` now handles BlockMessage (1) and SendAlertMessage (2) actions and logs every hit to the log channel with the full `execution.content`, rule name and trigger type, `matchedKeyword`/`matchedContent` and the channel. Discord's own AutoMod log and audit log don't include the content, so this is the only record
+- One trigger fires one event per rule action (Block + Alert = 2), so events are deduped by `userId:ruleId:content` over 15s (`automodSeen`, replaces `automodBlockTrack`)
+- The first hit now calls `quarantineUser` instead of the old "3 blocks in 60s → `applySecurityRestriction` timeout". Mods (`MOD_ROLE_ID`) and the owner are logged but never quarantined
+- `quarantineUser` takes an optional 5th arg `extra = { userNotice, fields }`. `userNotice` replaces the generic "confirm you're human" line in #quarantine (AutoMod uses it to show the user their message, the rule and the matched word). `fields` are added to the mod alert and log embeds
+- Removed `securityConfig.automodCount`/`automodWindowMs`. `/security` config view now shows "AutoMod trigger: Quarantine on first hit"
+- User content is kept in code blocks with backticks swapped for `ˋ`, so it can't break out of the block or ping anyone
+
 ## [2026-11-01] — Forward non-owner DMs to Kiernen
 
 - New `messageCreate` branch: any DM where `message.author.id !== OWNER_DISCORD_ID` is forwarded to the owner as an embed (sender tag/id, message content, attachment URLs) via `client.users.fetch(OWNER_DISCORD_ID)` → `createDM()` → `send()`, then returns — no auto-reply is sent to the sender

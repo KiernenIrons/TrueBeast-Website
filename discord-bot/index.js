@@ -398,7 +398,8 @@ async function partyReact(msg) {
 
 // ── Latest update notes (shown via /bot-updates) ─────────────────────────────
 const UPDATE_NOTES = [
-    { name: '📩 DMs to BeastBot now go straight to Kiernen', value: 'Send the bot a direct message and Kiernen gets a copy with your name and message (plus any attachments). Nothing is auto-replied, so he can respond himself.' },
+    { name: '🛡️ AutoMod now shows what was actually said', value: 'When AutoMod blocks a message, the mod log now shows the full message, the rule it broke, the word that matched and the channel.' },
+    { name: '🔒 AutoMod hits now mean quarantine', value: 'Getting blocked by AutoMod once now quarantines you. The quarantine channel tells you exactly what you sent and why, and you can reply there to explain.' },
 ];
 
 // ── Bot feature flags (loaded from Firestore botConfig/features every 5 min) ──
@@ -2066,7 +2067,6 @@ let securityConfig = {
     restrictDurationMs: 10 * 60 * 1000, // default auto-containment timeout
     floodMsgCount:      5,    floodWindowMs:    10 * 1000,
     dupMsgCount:         3,    dupWindowMs:      30 * 1000, dupChannelCount: 2,
-    automodCount:        3,    automodWindowMs:  60 * 1000,
     joinSurgeCount:      5,    joinSurgeWindowMs: 60 * 1000,
     // Self-hosted NSFW image scanning (nsfwjs, runs on the bot — no third-party API).
     nsfwThreshold:       0.8,               // Porn+Hentai combined confidence (0-1) to flag an image
@@ -2080,7 +2080,7 @@ let securityConfig = {
 // since these are lighter/faster triggers feeding a 10-min timeout, not a full role-strip.
 const spamMsgWindow     = new Map(); // userId → [{ ts, channelId, messageId }] — flood trigger
 const dupContentTrack   = new Map(); // userId → [{ channelId, hash, ts, messageId }] — cross-channel duplicate trigger
-const automodBlockTrack = new Map(); // userId → [ts, ...] — repeated AutoMod link-block trigger
+const automodSeen       = new Map(); // dedupe key → ts — one AutoMod trigger fires one event per rule action
 let joinTimestamps      = [];        // rolling window of recent join times — surge trigger
 let _lastJoinSurgeAlertAt = 0;
 
@@ -2348,7 +2348,9 @@ function discordSignalReason(member) {
 }
 
 // moderator — display name/tag of the mod who manually added the role, or null for auto-quarantine
-async function quarantineUser(guild, member, reason, moderator = null) {
+// extra.userNotice — replaces the generic "confirm you're human" line in the quarantine channel
+// extra.fields     — embed fields added to the mod alert + log (e.g. the AutoMod-blocked message)
+async function quarantineUser(guild, member, reason, moderator = null, extra = {}) {
     if (quarantinedUsers.has(member.id)) return;
     if (member.user.bot) return;
 
@@ -2383,7 +2385,7 @@ async function quarantineUser(guild, member, reason, moderator = null) {
         // Tell the user in the quarantine channel (must be a channel they can still read)
         if (QUARANTINE_CHANNEL_ID) {
             const qCh = await client.channels.fetch(QUARANTINE_CHANNEL_ID).catch(() => null);
-            if (qCh) await qCh.send(`Hello <@${member.id}>! Your account has been flagged for suspicious activity. Please confirm you're human.`);
+            if (qCh) await qCh.send(extra.userNotice || `Hello <@${member.id}>! Your account has been flagged for suspicious activity. Please confirm you're human.`);
         }
         // Notify mods with saved role list and one-click unquarantine button
         if (MOD_CHANNEL_ID) {
@@ -2401,7 +2403,7 @@ async function quarantineUser(guild, member, reason, moderator = null) {
                         .setLabel('✅ Unquarantine & Restore Roles')
                         .setStyle(ButtonStyle.Success),
                 );
-                await modCh.send({ embeds: [buildLogEmbed({ color: 0xFF6B00, user: member.user, description: modDesc })], components: [row] });
+                await modCh.send({ embeds: [buildLogEmbed({ color: 0xFF6B00, user: member.user, description: modDesc, fields: extra.fields || [] })], components: [row] });
             }
         }
         await sendLog(guild, buildLogEmbed({
@@ -2410,6 +2412,7 @@ async function quarantineUser(guild, member, reason, moderator = null) {
             description: moderator
                 ? `🚨 <@${member.id}> was **manually quarantined** by **${moderator}**\nReason: ${reason}`
                 : `🚨 <@${member.id}> was **auto-quarantined**\nReason: ${reason}`,
+            fields: extra.fields || [],
         }));
         console.log(`[BeastBot] 🚨 Quarantined ${member.user.tag}: ${reason}${moderator ? ` (by ${moderator})` : ''}`);
     } catch (e) {
@@ -12973,7 +12976,7 @@ client.on('interactionCreate', async (interaction) => {
                             { name: 'Lockdown channels (default)', value: securityConfig.lockdownChannelIds.length ? securityConfig.lockdownChannelIds.map(id => `<#${id}>`).join(', ') : '*none set*' },
                             { name: 'Flood trigger', value: `${securityConfig.floodMsgCount} msgs / ${Math.round(securityConfig.floodWindowMs / 1000)}s`, inline: true },
                             { name: 'Duplicate-spam trigger', value: `${securityConfig.dupMsgCount} msgs / ${securityConfig.dupChannelCount}+ channels / ${Math.round(securityConfig.dupWindowMs / 1000)}s`, inline: true },
-                            { name: 'AutoMod-block trigger', value: `${securityConfig.automodCount} blocks / ${Math.round(securityConfig.automodWindowMs / 1000)}s`, inline: true },
+                            { name: 'AutoMod trigger', value: 'Quarantine on first hit', inline: true },
                             { name: 'Join-surge trigger', value: `${securityConfig.joinSurgeCount} joins / ${Math.round(securityConfig.joinSurgeWindowMs / 1000)}s`, inline: true },
                             { name: 'Default restrict duration', value: formatDuration(securityConfig.restrictDurationMs), inline: true },
                             { name: 'NSFW detection', value: `${nsfwModel ? '🟢 model loaded' : '🔴 not loaded'} — ${(securityConfig.nsfwThreshold * 100).toFixed(0)}% sensitivity, timeout ${formatDuration(securityConfig.nsfwTimeoutMs)}, quarantine after ${securityConfig.nsfwQuarantineAfter} in ${Math.round(securityConfig.nsfwWindowMs / 86400000)}d` },
@@ -15784,28 +15787,67 @@ client.on('messageUpdate', async (oldMessage, newMessage) => {
     }
 });
 
-// ── Security: repeated AutoMod link violations (the rule created by setup-security-permissions.js) ──
+// ── Security: AutoMod hits — log exactly what was said, then quarantine ─────────
+// Discord's own AutoMod log only shows the rule name, so we capture the blocked content here.
+const AUTOMOD_TRIGGER_NAMES = { 1: 'Keyword', 3: 'Spam', 4: 'Keyword preset', 5: 'Mention spam', 6: 'Member profile' };
+const automodCodeBlock = (text, max = 1000) => {
+    const t = String(text || '').replace(/`/g, 'ˋ');
+    return '```\n' + (t.length > max ? t.slice(0, max) + '…' : t || '(empty)') + '\n```';
+};
+
 client.on('autoModerationActionExecution', async (execution) => {
     try {
-        if (execution.action?.type !== 1 /* BlockMessage */) return;
+        // Only message-level actions: BlockMessage (1) or SendAlertMessage (2). Profile blocks (4)
+        // are already covered by the quarantined-username/bio checks.
+        const actionType = execution.action?.type;
+        if (actionType !== 1 && actionType !== 2) return;
         const userId = execution.userId;
-        if (!userId || quarantinedUsers.has(userId) || restrictedMembers.has(userId)) return;
+        const guild  = execution.guild;
+        if (!userId || !guild) return;
 
+        // A rule with both Block + Alert fires twice for one message — handle it once.
         const now = Date.now();
-        let hits = (automodBlockTrack.get(userId) || []).filter(ts => now - ts < securityConfig.automodWindowMs);
-        hits.push(now);
-        automodBlockTrack.set(userId, hits);
+        for (const [k, ts] of automodSeen) if (now - ts > 15_000) automodSeen.delete(k);
+        const key = `${userId}:${execution.ruleId}:${execution.content}`;
+        if (automodSeen.has(key)) return;
+        automodSeen.set(key, now);
 
-        if (hits.length >= securityConfig.automodCount) {
-            automodBlockTrack.delete(userId);
-            const guild = execution.guild;
-            const member = guild ? await guild.members.fetch(userId).catch(() => null) : null;
-            if (member) {
-                await applySecurityRestriction(member,
-                    `Repeated AutoMod link violations: ${hits.length} blocked attempts within ${Math.round(securityConfig.automodWindowMs / 1000)}s`,
-                    { triggerSource: 'auto' });
-            }
-        }
+        const rule   = execution.autoModerationRule || await guild.autoModerationRules.fetch(execution.ruleId).catch(() => null);
+        const member = await guild.members.fetch(userId).catch(() => null);
+        const user   = member?.user || await client.users.fetch(userId).catch(() => null)
+            || { id: userId, tag: userId, username: userId, displayAvatarURL: () => '' };
+        const ruleName    = rule?.name || 'Unknown rule';
+        const triggerName = AUTOMOD_TRIGGER_NAMES[execution.ruleTriggerType] || `Type ${execution.ruleTriggerType}`;
+        const channelRef  = execution.channelId ? `<#${execution.channelId}>` : 'unknown channel';
+        const matched     = execution.matchedKeyword || execution.matchedContent || null;
+
+        const fields = [
+            { name: 'Rule',    value: `${ruleName} (${triggerName})`, inline: true },
+            { name: 'Channel', value: channelRef, inline: true },
+            ...(matched ? [{ name: 'Matched', value: `\`${String(matched).replace(/`/g, 'ˋ').slice(0, 200)}\``, inline: true }] : []),
+            { name: 'Message', value: automodCodeBlock(execution.content) },
+        ];
+
+        console.log(`[Security] AutoMod hit: ${user.tag || userId} in ${execution.channelId} — rule "${ruleName}" matched "${matched}" — content: ${String(execution.content || '').slice(0, 300)}`);
+        await sendLog(guild, buildLogEmbed({
+            color: 0xFF0000, user,
+            description: `🛡️ **AutoMod blocked a message** from <@${userId}> in ${channelRef}`,
+            fields,
+        }));
+
+        // Quarantine on the first hit — mods and the owner are logged but never quarantined.
+        if (!member || member.user.bot) return;
+        if (userId === OWNER_DISCORD_ID || member.roles.cache.has(MOD_ROLE_ID)) return;
+        if (quarantinedUsers.has(userId)) return;
+
+        const userNotice =
+            `Hello <@${userId}>. You've been **quarantined** because AutoMod blocked a message you sent in ${channelRef}.\n` +
+            `**Rule:** ${ruleName}${matched ? `\n**Flagged:** \`${String(matched).replace(/`/g, 'ˋ').slice(0, 200)}\`` : ''}\n` +
+            `**Your message:**\n${automodCodeBlock(execution.content, 1200)}\n` +
+            `Reply here to let the mods know what happened. A moderator will review it and restore your access. ` +
+            `If you don't reply within 48 hours you'll be removed from the server.`;
+
+        await quarantineUser(guild, member, `AutoMod: blocked message (rule "${ruleName}")`, null, { userNotice, fields });
     } catch (e) {
         console.error('[Security] autoModerationActionExecution handler failed:', e.message);
     }
