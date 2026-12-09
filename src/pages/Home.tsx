@@ -191,8 +191,15 @@ function HeroSection() {
         </div>
 
         {/* Heading */}
-        <h1 className="reveal font-display text-6xl sm:text-7xl md:text-8xl lg:text-9xl font-bold text-gradient text-3d-hero leading-tight mb-6">
-          TrueBeast
+        <h1 className="reveal mb-8">
+          <span className="sr-only">TrueBeast</span>
+          <img
+            src="/assets/logos/wordmark.png"
+            alt=""
+            width={1000}
+            height={245}
+            className="mx-auto w-full max-w-[52rem] h-auto drop-shadow-[0_12px_40px_rgba(0,0,0,0.55)]"
+          />
         </h1>
 
         {/* Subtitle */}

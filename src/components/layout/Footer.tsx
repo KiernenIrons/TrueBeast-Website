@@ -5,7 +5,10 @@ export default function Footer() {
     <footer className="glass mt-auto border-t border-white/[0.06]">
       <div className="mx-auto max-w-[96rem] px-4 sm:px-6 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-sm text-white/50">
         {/* Copyright */}
-        <p>&copy; 2026 TrueBeast - Built by Kiernen Irons</p>
+        <div className="flex items-center gap-3">
+          <img src="/assets/logos/tb.png" alt="" width={512} height={512} className="h-8 w-8 object-contain" />
+          <p>&copy; 2026 TrueBeast - Built by Kiernen Irons</p>
+        </div>
 
         {/* Links */}
         <div className="flex items-center gap-5">

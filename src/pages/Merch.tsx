@@ -111,7 +111,7 @@ export default function Merch() {
             </Link>
           ) : (
             <div className="rounded-[20px] aspect-[5/4] bg-white/[0.03] flex items-center justify-center">
-              <img src="/assets/logos/logo.png" alt="" className="w-32 h-32 opacity-80 animate-float" />
+              <img src="/assets/logos/tb.png" alt="" className="w-40 h-40 object-contain animate-float" />
             </div>
           )}
         </div>

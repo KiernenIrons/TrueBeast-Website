@@ -347,15 +347,14 @@ export default function Navigation() {
             <div className="grid items-center gap-2" style={{ gridTemplateColumns: 'auto 1fr auto' }}>
 
               {/* Col 1: Logo */}
-              <Link to="/" onClick={() => { if (window.location.pathname === '/') window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="flex items-center gap-3 group">
+              <Link to="/" onClick={() => { if (window.location.pathname === '/') window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="flex items-center group" aria-label="TrueBeast home">
                 <img
-                  src="/assets/logos/logo.png"
-                  alt="TrueBeast logo"
-                  className="h-10 w-10 rounded-full object-contain transition-transform duration-300 group-hover:scale-110"
+                  src="/assets/logos/wordmark.png"
+                  alt="TrueBeast"
+                  width={1000}
+                  height={245}
+                  className="h-8 sm:h-9 w-auto object-contain transition-transform duration-300 group-hover:scale-105 group-hover:-rotate-1"
                 />
-                <span className="font-display text-xl font-bold tracking-tight text-white transition-colors group-hover:text-emerald-400">
-                  TrueBeast
-                </span>
               </Link>
 
               {/* Col 2: Centered desktop nav (collapses to nothing on mobile) */}
