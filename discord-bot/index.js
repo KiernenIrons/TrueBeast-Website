@@ -399,6 +399,7 @@ async function partyReact(msg) {
 
 // ── Latest update notes (shown via /bot-updates) ─────────────────────────────
 const UPDATE_NOTES = [
+    { name: '🔐 Locked-down bot data', value: 'Beast Bot now signs in with its own account when it saves anything. Stats, streaks and giveaway entries can only be changed by the bot and the admins.' },
     { name: '🛡️ AutoMod now shows what was actually said', value: 'When AutoMod blocks a message, the mod log now shows the full message, the rule it broke, the word that matched and the channel.' },
     { name: '🔒 AutoMod hits now mean quarantine', value: 'Getting blocked by AutoMod once now quarantines you. The quarantine channel tells you exactly what you sent and why, and you can reply there to explain.' },
 ];
