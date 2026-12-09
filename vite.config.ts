@@ -6,24 +6,17 @@ import fs from 'fs'
 
 /**
  * Link previews: GitHub Pages only serves real files, and crawlers (Discord,
- * X, iMessage) don't run JS, so every SPA route shows the homepage preview.
- * This writes dist/<route>/index.html copies of the built page with that
- * route's own og: tags. The copy still boots the full app.
+ * X, iMessage) don't run JS, so every SPA route would show the homepage
+ * preview. This writes dist/<route>/index.html copies of the built page with
+ * that route's own og: tags (list in og-pages.json). The copy still boots
+ * the full app. The images are screenshots of the live pages, taken by
+ * scripts/og-screenshots.mjs after the build (see .github/workflows/static.yml);
+ * the ?v= build id makes Discord etc. fetch the new picture after each deploy.
  */
-const OG_PAGES: { route: string; title: string; description: string; image: string }[] = [
-  {
-    route: 'meet',
-    title: 'Meet — Find a time that works | TrueBeast',
-    description: "Share one link. Everyone drags over when they're free, and the best time shows up instantly. Free, no sign-up.",
-    image: 'https://truebeast.io/assets/images/og-meet.png',
-  },
-  {
-    route: 'merch',
-    title: 'Merch | TrueBeast',
-    description: 'Official TrueBeast merch: hoodies, tees and more, made to order and shipped to your door.',
-    image: 'https://truebeast.io/assets/images/og-image.png',
-  },
-]
+interface OgPage { route: string; slug: string; title: string; description: string; image?: string }
+
+const OG_W = 1800
+const OG_H = 945
 
 function ogPages() {
   return {
@@ -31,18 +24,23 @@ function ogPages() {
     apply: 'build' as const,
     closeBundle() {
       const out = path.resolve(__dirname, 'dist')
+      const { pages } = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'og-pages.json'), 'utf8')) as { pages: OgPage[] }
       const base = fs.readFileSync(path.join(out, 'index.html'), 'utf8')
+      const version = (process.env.GITHUB_SHA || String(Date.now())).slice(0, 10)
       const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
-      for (const p of OG_PAGES) {
-        const url = `https://truebeast.io/${p.route}/`
+      for (const p of pages) {
+        const url = `https://truebeast.io/${p.route ? `${p.route}/` : ''}`
+        const image = p.image || `https://truebeast.io/og/${p.slug}.jpg?v=${version}`
+        const size = p.image ? '' : `\n    <meta property="og:image:width" content="${OG_W}">\n    <meta property="og:image:height" content="${OG_H}">`
         const html = base
           .replace(/<meta property="og:title"[^>]*>/, `<meta property="og:title" content="${esc(p.title)}">`)
           .replace(/<meta property="og:description"[^>]*>/, `<meta property="og:description" content="${esc(p.description)}">\n    <meta name="description" content="${esc(p.description)}">`)
           .replace(/<meta property="og:url"[^>]*>/, `<meta property="og:url" content="${url}">`)
-          .replace(/<meta property="og:image"[^>]*>/, `<meta property="og:image" content="${p.image}">\n    <meta property="og:image:width" content="1200">\n    <meta property="og:image:height" content="630">\n    <meta name="twitter:image" content="${p.image}">\n    <meta name="theme-color" content="#22c55e">`)
+          .replace(/<meta property="og:image"[^>]*>/, `<meta property="og:image" content="${image}">${size}\n    <meta name="twitter:image" content="${image}">\n    <meta name="theme-color" content="#fb7c37">`)
           .replace(/<title>[^<]*<\/title>/, `<title>${esc(p.title)}</title>`)
-        fs.mkdirSync(path.join(out, p.route), { recursive: true })
-        fs.writeFileSync(path.join(out, p.route, 'index.html'), html)
+        const dir = path.join(out, p.route)
+        fs.mkdirSync(dir, { recursive: true })
+        fs.writeFileSync(path.join(dir, 'index.html'), html)
       }
     },
   }

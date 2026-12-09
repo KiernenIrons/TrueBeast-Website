@@ -1,0 +1,60 @@
+{
+  "_about": "Link previews (Discord, X, iMessage...). vite.config.ts writes dist/<route>/index.html with these og: tags; scripts/og-screenshots.mjs screenshots each route into dist/og/<slug>.jpg on every deploy (and daily), so previews always match the live site. Set image to use a fixed picture instead of a screenshot.",
+  "pages": [
+    {
+      "route": "",
+      "slug": "home",
+      "title": "TrueBeast | Kiernen Irons",
+      "description": "Gaming, community, and good vibes. Videos, merch, giveaways, free tech support and tools from Kiernen Irons."
+    },
+    {
+      "route": "merch",
+      "slug": "merch",
+      "title": "Merch | TrueBeast",
+      "description": "Official TrueBeast merch: hoodies, tees and more, made to order and shipped to your door."
+    },
+    {
+      "route": "giveaways",
+      "slug": "giveaways",
+      "title": "Giveaways | TrueBeast",
+      "description": "Free TrueBeast giveaways. See what's up for grabs and enter in seconds."
+    },
+    {
+      "route": "tools",
+      "slug": "tools",
+      "title": "Toolkit | TrueBeast",
+      "description": "Free tools from TrueBeast: resume builder, QR generator, multichat, ButtonBoard and more."
+    },
+    {
+      "route": "tech-support",
+      "slug": "tech-support",
+      "title": "Tech Support | TrueBeast",
+      "description": "Free tech support from the TrueBeast community. Send a ticket and get help with your PC, console or setup."
+    },
+    {
+      "route": "games",
+      "slug": "games",
+      "title": "Games | TrueBeast",
+      "description": "Play free browser games from TrueBeast, like Clout Clicker."
+    },
+    {
+      "route": "schedule",
+      "slug": "schedule",
+      "title": "Stream Schedule | RealTrueBeast",
+      "description": "Live countdown to RealTrueBeast's next Twitch stream. Sun, Tue, Thu at 7:00 PM Dublin time."
+    },
+    {
+      "route": "submit-review",
+      "slug": "submit-review",
+      "title": "Leave a Review | TrueBeast",
+      "description": "Got help from TrueBeast? Leave a review and let others know how it went."
+    },
+    {
+      "route": "meet",
+      "slug": "meet",
+      "title": "Meet - Find a time that works | TrueBeast",
+      "description": "Share one link. Everyone drags over when they're free, and the best time shows up instantly. Free, no sign-up.",
+      "image": "https://truebeast.io/assets/images/og-meet.png"
+    }
+  ]
+}

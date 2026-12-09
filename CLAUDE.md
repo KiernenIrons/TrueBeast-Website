@@ -43,6 +43,8 @@ Env vars are set as Fly.io secrets (`flyctl secrets set KEY=value`). See `discor
 - `src/contexts/AuthContext.tsx` — Firebase Auth context (login/logout)
 - `src/lib/firebase.ts` — all Firebase/Firestore logic
 - Admin login: `kiernenyt@gmail.com` in Firebase Auth
+- Link previews: `og-pages.json` lists the routes. The `og-pages` plugin in `vite.config.ts` writes `dist/<route>/index.html` with each route's og: tags, and `scripts/og-screenshots.mjs` (run by `.github/workflows/static.yml` on every deploy and daily at 06:00 UTC) screenshots each route into `dist/og/<slug>.jpg`. Add a page to `og-pages.json` to give it its own preview; set `image` for a fixed picture.
+- Site settings (Admin → Site Settings, super admin only): `src/lib/siteSettings.ts` (`useSiteSettings`, Firestore `siteSettings/public`). Snow = `src/components/effects/SnowLayer.tsx`, rendered by PageLayout; it settles on `main h1, h2, img, .glass` and anything with `data-snow`.
 - SPA routing on GitHub Pages: `public/404.html` encodes path as `?p=`, `index.html` restores it via `history.replaceState`
 
 ## Bot architecture

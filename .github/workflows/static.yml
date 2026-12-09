@@ -4,6 +4,8 @@ on:
   push:
     branches: ["main"]
   workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * *" # daily, so link previews pick up new videos/merch
 
 permissions:
   contents: read
@@ -32,6 +34,20 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      # Link previews: screenshot each page in og-pages.json into dist/og/.
+      - name: Link preview screenshots
+        run: node scripts/og-screenshots.mjs
+        continue-on-error: true
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+
+      - name: Fill in any missing previews
+        run: |
+          mkdir -p dist/og
+          for slug in $(node -e "for (const p of require('./og-pages.json').pages) if (!p.image) console.log(p.slug)"); do
+            [ -f "dist/og/$slug.jpg" ] || cp public/assets/images/og-image.png "dist/og/$slug.jpg"
+          done
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
