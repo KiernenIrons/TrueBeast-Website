@@ -4,7 +4,7 @@
 
 - New `firebase-auth.js`, required right after dotenv in `index.js`, `recover.js`, `wipe.js`, `seed-knowledge.js` and `seed-new-docs.js`. It wraps `globalThis.fetch` and adds `Authorization: Bearer <idToken>` to every `https://firestore.googleapis.com/` request
 - Signs in via identitytoolkit `accounts:signInWithPassword` with `FIREBASE_API_KEY` + new secrets `BOT_FIREBASE_EMAIL` / `BOT_FIREBASE_PASSWORD`. Refreshes through securetoken 5 min before expiry. If the secrets are missing it only logs a warning and sends requests unauthenticated, as before
-- Needed for the new `firestore.rules` (repo root): bot collections (`taskCompletions`, `userStreaks`, `giveawayEntries`, `messageCounts`, `voiceMinutes`, etc.) are bot/admin only. The bot gets `match /{document=**}` access by email
+- Needed for the new `firestore.rules` (repo root): bot collections (`taskCompletions`, `userStreaks`, `giveawayEntries`, `messageCounts`, `voiceMinutes`, etc.) are bot/admin only. The bot gets `match /{document=**}` access by its uid
 - Deploy this BEFORE publishing the new rules, or the bot loses access to its data
 
 ## [2026-11-04] — AutoMod: log blocked messages and quarantine on first hit
