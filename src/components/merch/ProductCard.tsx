@@ -41,7 +41,7 @@ export function ProductCard({ product }: { product: ProductSummary }) {
 
   return (
     <Link to={`/merch/${product.handle}`} className="group block" data-track={`merch_${product.handle}`}>
-      <div className="glass rounded-2xl overflow-hidden border border-white/5 transition-all duration-300 group-hover:-translate-y-1 group-hover:border-amber-400/20 group-hover:shadow-[0_10px_40px_rgba(251,191,36,0.08)]">
+      <div className="glass rounded-2xl overflow-hidden border border-white/5 transition-all duration-300 group-hover:-translate-y-1 group-hover:border-green-500/30 group-hover:shadow-[0_10px_40px_rgba(34,197,94,0.08)]">
         <div className="relative aspect-square bg-white/[0.03] overflow-hidden">
           {main ? (
             <>
@@ -69,7 +69,7 @@ export function ProductCard({ product }: { product: ProductSummary }) {
           {!product.availableForSale ? (
             <span className="absolute top-3 left-3 glass rounded-lg px-2.5 py-1 text-xs font-medium text-gray-300">Sold out</span>
           ) : product.compareAtPrice ? (
-            <span className="absolute top-3 left-3 rounded-lg px-2.5 py-1 text-xs font-bold bg-amber-400 text-black">Sale</span>
+            <span className="absolute top-3 left-3 rounded-lg px-2.5 py-1 text-xs font-bold bg-green-500 text-green-950">Sale</span>
           ) : null}
         </div>
 
@@ -77,11 +77,11 @@ export function ProductCard({ product }: { product: ProductSummary }) {
           {product.productType && (
             <p className="text-[11px] uppercase tracking-wider text-gray-500 mb-1">{product.productType}</p>
           )}
-          <h3 className="text-white font-semibold text-sm leading-snug line-clamp-2 group-hover:text-amber-300 transition-colors">
+          <h3 className="text-white font-semibold text-sm leading-snug line-clamp-2 group-hover:text-green-300 transition-colors">
             {product.title}
           </h3>
           <div className="flex items-baseline gap-2 mt-2">
-            <span className="text-white font-bold">{formatMoney(product.price)}</span>
+            <span className="text-green-400 font-bold">{formatMoney(product.price)}</span>
             {product.compareAtPrice && (
               <span className="text-gray-500 text-sm line-through">{formatMoney(product.compareAtPrice)}</span>
             )}

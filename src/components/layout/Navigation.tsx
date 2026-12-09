@@ -53,7 +53,11 @@ const navItems: NavItem[] = [
   {
     label: 'Merch',
     to: '/merch',
-    color: 'text-amber-400 hover:text-amber-300',
+    color: 'text-green-400 hover:text-green-300',
+    dropdown: [
+      { label: 'Shop', to: '/merch' },
+      { label: 'Track Order', to: '/merch/track' },
+    ],
   },
   { label: 'Giveaways', to: '/giveaways' },
   { label: 'Toolkit', to: '/tools' },
@@ -103,10 +107,10 @@ export default function Navigation() {
       type="button"
       onClick={openCart}
       aria-label={`Open cart (${cartCount} items)`}
-      className={`${btnBase} p-2 relative text-amber-400 hover:text-amber-300`}
+      className={`${btnBase} p-2 relative text-green-400 hover:text-green-300`}
     >
       <ShoppingBag className="w-4 h-4" />
-      <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-black text-[10px] font-bold flex items-center justify-center">
+      <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-green-500 text-green-950 text-[10px] font-bold flex items-center justify-center">
         {cartCount}
       </span>
     </button>

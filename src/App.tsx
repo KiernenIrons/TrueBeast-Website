@@ -10,6 +10,7 @@ const MyTickets = lazy(() => import('./pages/MyTickets'))
 const Giveaways = lazy(() => import('./pages/Giveaways'))
 const Merch = lazy(() => import('./pages/Merch'))
 const MerchProduct = lazy(() => import('./pages/MerchProduct'))
+const MerchTrack = lazy(() => import('./pages/MerchTrack'))
 const Games = lazy(() => import('./pages/Games'))
 const Admin = lazy(() => import('./pages/Admin'))
 const ResumeBuilder = lazy(() => import('./pages/tools/ResumeBuilder'))
@@ -58,6 +59,7 @@ export default function App() {
         <Route path="/my-tickets" element={<MyTickets />} />
         <Route path="/submit-review" element={<SubmitReview />} />
         <Route path="/merch" element={<Merch />} />
+        <Route path="/merch/track" element={<MerchTrack />} />
         <Route path="/merch/:handle" element={<MerchProduct />} />
         <Route path="/giveaways" element={<Giveaways />} />
         <Route path="/games" element={<Games />} />

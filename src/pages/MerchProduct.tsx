@@ -72,7 +72,7 @@ export default function MerchProduct() {
   // ---- States ----
   if (loading) {
     return (
-      <PageLayout title="Merch | TrueBeast" gradientVariant="gold">
+      <PageLayout title="Merch | TrueBeast" gradientVariant="green">
         <div className="min-h-[60vh] flex items-center justify-center">
           <Loader2 className="w-8 h-8 text-gray-500 animate-spin" />
         </div>
@@ -82,7 +82,7 @@ export default function MerchProduct() {
 
   if (!product) {
     return (
-      <PageLayout title="Merch | TrueBeast" gradientVariant="gold">
+      <PageLayout title="Merch | TrueBeast" gradientVariant="green">
         <div className="min-h-[60vh] flex flex-col items-center justify-center text-center px-6 gap-4">
           <Shirt className="w-12 h-12 text-gray-700" />
           <h1 className="font-display font-bold text-2xl text-gray-300">This item isn't available</h1>
@@ -102,7 +102,7 @@ export default function MerchProduct() {
   const image = product.images[activeImage];
 
   return (
-    <PageLayout title={`${product.title} | TrueBeast Merch`} gradientVariant="gold">
+    <PageLayout title={`${product.title} | TrueBeast Merch`} gradientVariant="green">
       <section className="py-8 sm:py-14">
         <div className="max-w-[80rem] mx-auto px-4 sm:px-6">
           <Link to="/merch" className="inline-flex items-center gap-2 text-sm text-gray-400 hover:text-white transition-colors mb-8">
@@ -131,7 +131,7 @@ export default function MerchProduct() {
                       onClick={() => setActiveImage(i)}
                       aria-label={`Show image ${i + 1}`}
                       className={`shrink-0 w-20 h-20 rounded-xl overflow-hidden border-2 transition-all ${
-                        i === activeImage ? 'border-amber-400' : 'border-transparent opacity-60 hover:opacity-100'
+                        i === activeImage ? 'border-green-400' : 'border-transparent opacity-60 hover:opacity-100'
                       }`}
                     >
                       <img src={img.url} alt="" className="w-full h-full object-cover" />
@@ -145,11 +145,11 @@ export default function MerchProduct() {
             <div className="flex flex-col gap-6">
               <div>
                 {product.productType && (
-                  <p className="text-xs uppercase tracking-widest text-amber-400 font-semibold mb-2">{product.productType}</p>
+                  <p className="text-xs uppercase tracking-widest text-green-400 font-semibold mb-2">{product.productType}</p>
                 )}
                 <h1 className="font-display font-bold text-3xl sm:text-4xl leading-tight">{product.title}</h1>
                 <div className="flex items-baseline gap-3 mt-4">
-                  <span className="text-2xl font-bold text-white">{formatMoney(price)}</span>
+                  <span className="text-2xl font-bold text-green-400">{formatMoney(price)}</span>
                   {onSale && compareAt && <span className="text-gray-500 line-through">{formatMoney(compareAt)}</span>}
                 </div>
               </div>
@@ -171,7 +171,7 @@ export default function MerchProduct() {
                           onClick={() => setSelected((s) => ({ ...s, [opt.name]: value }))}
                           className={`min-w-[3rem] px-4 py-2.5 rounded-xl border text-sm font-medium transition-all ${
                             active
-                              ? 'border-amber-400 bg-amber-400/10 text-amber-300'
+                              ? 'border-green-400 bg-green-400/10 text-green-300'
                               : 'border-white/10 bg-white/[0.03] text-gray-300 hover:border-white/25 hover:text-white'
                           } ${available ? '' : 'opacity-40 line-through'}`}
                         >
@@ -198,7 +198,7 @@ export default function MerchProduct() {
                   type="button"
                   onClick={handleAdd}
                   disabled={!canBuy || busy}
-                  className="flex-1 inline-flex items-center justify-center gap-2 bg-amber-400 hover:bg-amber-300 text-black font-bold rounded-xl py-4 px-8 transition-all hover:shadow-lg hover:shadow-amber-500/25 disabled:bg-white/10 disabled:text-gray-500 disabled:shadow-none disabled:cursor-not-allowed"
+                  className="flex-1 inline-flex items-center justify-center gap-2 bg-green-500 hover:bg-green-400 text-green-950 font-bold rounded-xl py-4 px-8 transition-all hover:shadow-lg hover:shadow-green-500/25 disabled:bg-white/10 disabled:text-gray-500 disabled:shadow-none disabled:cursor-not-allowed"
                 >
                   {busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <ShoppingBag className="w-5 h-5" />}
                   {!variant ? 'Unavailable' : canBuy ? 'Add to cart' : 'Sold out'}
@@ -219,7 +219,7 @@ export default function MerchProduct() {
                              [&_li]:mb-1 [&_strong]:text-gray-200 [&_h1]:text-white [&_h2]:text-white [&_h3]:text-white
                              [&_h1]:font-semibold [&_h2]:font-semibold [&_h3]:font-semibold [&_h1]:mb-2 [&_h2]:mb-2 [&_h3]:mb-2
                              [&_table]:w-full [&_table]:my-3 [&_td]:border [&_td]:border-white/10 [&_td]:px-2 [&_td]:py-1
-                             [&_th]:border [&_th]:border-white/10 [&_th]:px-2 [&_th]:py-1 [&_th]:text-gray-200 [&_a]:text-amber-300 [&_a]:underline"
+                             [&_th]:border [&_th]:border-white/10 [&_th]:px-2 [&_th]:py-1 [&_th]:text-gray-200 [&_a]:text-green-300 [&_a]:underline"
                   dangerouslySetInnerHTML={{ __html: product.descriptionHtml }}
                 />
               )}

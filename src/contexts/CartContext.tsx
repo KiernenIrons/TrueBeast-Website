@@ -152,7 +152,7 @@ function CartDrawer() {
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-5 border-b border-white/10">
           <div className="flex items-center gap-2">
-            <ShoppingBag className="w-5 h-5 text-amber-400" />
+            <ShoppingBag className="w-5 h-5 text-green-400" />
             <h2 className="font-display font-bold text-lg text-white">Your Cart</h2>
             {busy && <Loader2 className="w-4 h-4 text-gray-500 animate-spin" />}
           </div>
@@ -183,7 +183,7 @@ function CartDrawer() {
                     )}
                   </Link>
                   <div className="flex-1 min-w-0">
-                    <Link to={`/merch/${line.productHandle}`} onClick={closeCart} className="text-white text-sm font-semibold hover:text-amber-300 transition-colors line-clamp-2">
+                    <Link to={`/merch/${line.productHandle}`} onClick={closeCart} className="text-white text-sm font-semibold hover:text-green-300 transition-colors line-clamp-2">
                       {line.productTitle}
                     </Link>
                     {line.variantTitle !== 'Default Title' && (
@@ -233,7 +233,7 @@ function CartDrawer() {
             <p className="text-gray-500 text-xs">Shipping and taxes are calculated at checkout.</p>
             <a
               href={cart.checkoutUrl}
-              className={`inline-flex items-center justify-center gap-2 bg-amber-400 hover:bg-amber-300 text-black font-bold rounded-xl py-4 transition-all hover:shadow-lg hover:shadow-amber-500/25 ${busy ? 'pointer-events-none opacity-60' : ''}`}
+              className={`inline-flex items-center justify-center gap-2 bg-green-500 hover:bg-green-400 text-green-950 font-bold rounded-xl py-4 transition-all hover:shadow-lg hover:shadow-green-500/25 ${busy ? 'pointer-events-none opacity-60' : ''}`}
             >
               <Lock className="w-4 h-4" />
               Checkout
