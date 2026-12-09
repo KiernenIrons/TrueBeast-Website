@@ -140,7 +140,7 @@ function CartDrawer() {
 
   return (
     <div
-      className={`fixed inset-0 z-[90] transition-opacity duration-300 ${isOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
+      className={`fixed inset-0 z-[90] transition-[opacity,visibility] duration-300 ${isOpen ? 'visible opacity-100 pointer-events-auto' : 'invisible opacity-0 pointer-events-none'}`}
       inert={!isOpen}
     >
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={closeCart} />

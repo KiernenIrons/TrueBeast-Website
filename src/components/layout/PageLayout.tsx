@@ -1,6 +1,7 @@
 import { ReactNode, useLayoutEffect } from 'react';
 import { Helmet } from 'react-helmet-async';
-import GradientBackground, { type GradientVariant } from '@/components/layout/GradientBackground';
+import { glowBackground, type GradientVariant } from '@/components/layout/GradientBackground';
+import { useTheme } from '@/hooks/useTheme';
 import Footer from '@/components/layout/Footer';
 import Navigation from '@/components/layout/Navigation';
 
@@ -23,7 +24,8 @@ interface PageLayoutProps {
 
 export default function PageLayout({
   children,
-  gradientVariant = 'green',
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  gradientVariant: _gradientVariant = 'green',
   title = 'TrueBeast',
   description = 'Gaming, content creation, and community - TrueBeast by Kiernen Irons.',
   showFooter = true,
@@ -33,15 +35,14 @@ export default function PageLayout({
     document.documentElement.classList.add('site-scale');
     return () => document.documentElement.classList.remove('site-scale');
   }, []);
+  const { isLight } = useTheme();
 
   return (
-    <div className="relative min-h-screen flex flex-col">
+    <div className="relative min-h-screen flex flex-col" style={glowBackground(isLight)}>
       <Helmet>
         <title>{title}</title>
         <meta name="description" content={description} />
       </Helmet>
-
-      <GradientBackground variant={gradientVariant} />
 
       <Navigation />
 
