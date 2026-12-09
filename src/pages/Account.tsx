@@ -255,7 +255,12 @@ export default function Account() {
           </div>
           <div>
             <SectionTitle id="tickets" icon={<LifeBuoy className="w-4.5 h-4.5" />} title="Support tickets" />
-            <TicketsPanel uid={user.uid} email={user.email} />
+            {!user.emailVerified && (
+              <p className="text-sm text-gray-400 mb-4">
+                Verify your email (check your inbox for the link) to also see tickets you sent before you made an account.
+              </p>
+            )}
+            <TicketsPanel uid={user.uid} email={user.emailVerified ? user.email : null} />
           </div>
         </div>
       </section>

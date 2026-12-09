@@ -1,0 +1,190 @@
+rules_version = '2';
+
+// Firestore security rules for truebeast.io.
+// NOT deployed automatically: paste into Firebase console → Firestore → Rules.
+//
+// Since Dec 2026 anyone can create an account on the site, so "signed in" no
+// longer means "admin". Admin-only data checks isAdmin(); visitors only see
+// their own tickets. Collections the Discord bot writes with the API key (no
+// sign-in) stay open, unchanged.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+    function myEmail() {
+      return request.auth.token.email;
+    }
+    function verifiedEmail() {
+      return signedIn() && request.auth.token.email_verified == true;
+    }
+    // Kiernen's account already owns this email, so nobody else can sign up with it.
+    function isSuperAdmin() {
+      return signedIn() && myEmail() == 'kiernenyt@gmail.com';
+    }
+    function roleDoc() {
+      return /databases/$(database)/documents/adminRoles/$(myEmail());
+    }
+    // Anyone Kiernen has added in Admin → Admin management.
+    function isAdmin() {
+      return isSuperAdmin() || (signedIn() && myEmail() != null && exists(roleDoc()));
+    }
+    // Admins whose role includes "Admin Mgmt".
+    function canManageAdmins() {
+      return isSuperAdmin() || (isAdmin()
+        && get(roleDoc()).data.get('permissions', {}).get('adminManagement', false) == true);
+    }
+
+    match /tickets/{ticketId} {
+      allow create: if true;
+      allow get:    if true;
+      // Owners list their own tickets (by account, or by verified email);
+      // admins list everything.
+      allow list:   if isAdmin()
+        || (signedIn() && resource.data.uid == request.auth.uid)
+        || (verifiedEmail() && resource.data.email == myEmail());
+      // Anyone with the ticket link can add a reply; admins can change anything.
+      allow update: if isAdmin() ||
+        request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['responses', 'updatedAt']);
+      allow delete: if isAdmin();
+    }
+    match /reviews/{reviewId} {
+      allow create:         if true;
+      allow get, list:      if true;
+      allow update, delete: if isAdmin();
+    }
+    match /announcements/{docId} {
+      allow read:  if true;
+      allow write: if isAdmin();
+    }
+    match /analytics/{eventId} {
+      allow create:    if true;
+      allow list, get: if isAdmin();
+    }
+    match /webhookBackups/{docId} {
+      allow read, write: if isAdmin();
+    }
+    match /adminRoles/{email} {
+      // Each account may read its own role (the site checks it to show the
+      // Admin panel link); only admin managers can see or change the rest.
+      allow get:   if (signedIn() && myEmail() == email) || isAdmin();
+      allow list:  if isAdmin();
+      allow write: if canManageAdmins();
+    }
+    match /clout-clicker-saves/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+      match /backups/{backupId} {
+        allow read, write: if request.auth != null && request.auth.uid == uid;
+      }
+    }
+    match /clout-clicker-peak/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+    match /clout-clicker-leaderboard/{uid} {
+      allow read:  if true;
+      allow write: if request.auth != null && request.auth.uid == uid;
+    }
+    match /clout-clicker-events/{eventId} {
+      allow read:  if true;
+      allow write: if signedIn(); // players post game events
+    }
+    match /ripple-backups/{userId}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+    match /buttonboards/{docId} {
+      allow create: if true;
+      allow get:    if true;
+      allow update, delete: if false;
+    }
+    match /knowledgeBase/{doc} {
+      allow read:  if true;
+      allow write: if true;
+    }
+    match /unansweredQuestions/{docId} {
+      allow create:      if true;
+      allow read, write: if isAdmin();
+    }
+    match /taskCompletions/{doc} {
+      allow read, write: if true;
+    }
+    match /userStreaks/{doc} {
+      allow read, write: if true;
+    }
+    match /giveawayEntries/{doc} {
+      allow read, write: if true;
+    }
+    match /botConfig/{doc} {
+      allow read, write: if true;
+    }
+    match /messageCounts/{userId} {
+      allow read, write: if true;
+    }
+    match /messageDays/{userId} {
+      allow read, write: if true;
+    }
+    match /voiceMinutes/{userId} {
+      allow read, write: if true;
+    }
+    match /botTimers/{docId} {
+      allow read, write: if true;
+    }
+    match /giveaway_entries/{entryId} {
+      allow create:         if true;
+      allow list, get:      if true;
+      allow update, delete: if isAdmin();
+    }
+    match /discordCards/{id} {
+      allow read, write: if true;
+    }
+    match /announceDrafts/{id} {
+      allow read, write: if true;
+    }
+    match /cardSaves/{docId} {
+      allow read, write: if isAdmin();
+    }
+    match /counting/{doc} {
+      allow read, write: if true;
+    }
+    match /rankAchievements/{userId} {
+      allow read, write: if true;
+    }
+    match /cardCatalog/{cardId} {
+      allow read:  if true;
+      allow write: if isAdmin();
+    }
+    match /meetEvents/{eventId} {
+      allow read: if true;
+      allow create: if request.resource.data.name is string
+                    && request.resource.data.name.size() <= 100
+                    && request.resource.data.dates is list
+                    && request.resource.data.dates.size() <= 62;
+      allow update, delete: if false;
+
+      match /people/{personId} {
+        allow read: if true;
+        allow create: if request.resource.data.name is string
+                      && request.resource.data.name.size() <= 40
+                      && request.resource.data.slots is list
+                      && request.resource.data.slots.size() <= 6000;
+        allow update: if request.resource.data.slots is list
+                      && request.resource.data.slots.size() <= 6000
+                      && request.resource.data.get('noSlots', []).size() <= 6000
+                      && request.resource.data.pwHash == resource.data.pwHash;
+        allow delete: if isSuperAdmin();
+      }
+    }
+
+    match /announcementHistoryV1/{docId} {
+      allow read, write: if isAdmin();
+    }
+    match /announcementHistoryV2/{docId} {
+      allow read, write: if isAdmin();
+    }
+    match /announcementTemplatesV2/{docId} {
+      allow read, write: if isAdmin();
+    }
+  }
+}

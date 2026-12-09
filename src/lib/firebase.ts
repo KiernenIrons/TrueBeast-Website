@@ -39,6 +39,7 @@ import {
   GoogleAuthProvider,
   signInWithPopup,
   sendPasswordResetEmail,
+  sendEmailVerification,
   updateProfile,
   onAuthStateChanged as firebaseOnAuthStateChanged,
   type Auth,
@@ -1062,7 +1063,10 @@ export const FirebaseDB = {
     if (!_isConfigured() || !_auth) {
       throw new Error('Firebase is not configured.');
     }
-    return createUserWithEmailAndPassword(_auth, email, password);
+    const cred = await createUserWithEmailAndPassword(_auth, email, password);
+    // A verified email lets tickets sent before signing up show on the account.
+    sendEmailVerification(cred.user).catch(() => {});
+    return cred;
   },
 
   async googleSignIn(): Promise<UserCredential> {
