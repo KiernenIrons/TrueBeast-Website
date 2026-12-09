@@ -28,10 +28,10 @@ service cloud.firestore {
     function roleDoc() {
       return /databases/$(database)/documents/adminRoles/$(myEmail());
     }
-    // The Discord bot's own Firebase Auth account (kiernenyt+beastbot2@gmail.com),
+    // The Discord bot's own Firebase Auth account (kiernenyt+beastbot@gmail.com),
     // matched by uid so nobody can claim it by signing up with an email.
     function isBot() {
-      return signedIn() && request.auth.uid == 'IB8yzFX7oIcPys4YcsIA1u7DQ9s2';
+      return signedIn() && request.auth.uid == 'UzZz8Up9QTUMqNSY6I1EdFFRxJy2';
     }
     // Anyone Kiernen has granted at least one permission in Admin → Admin management.
     function isAdmin() {
