@@ -14,8 +14,12 @@ import {
   MessageCircle,
   Wrench,
   Gift,
+  ShoppingBag,
+  ArrowRight,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import PageLayout from '@/components/layout/PageLayout';
+import { ProductCard, useProducts } from '@/components/merch/ProductCard';
 import { SITE_CONFIG } from '@/config';
 import { useScrollReveal } from '@/hooks/useScrollReveal';
 import { GlassCard } from '@/components/shared/GlassCard';
@@ -227,6 +231,15 @@ function HeroSection() {
             <DiscordIcon size={20} className="text-indigo-400 group-hover:scale-110 transition-transform" />
             Join Discord
           </a>
+          <Link
+            to="/merch"
+            className="glass rounded-xl px-8 py-4 flex items-center gap-3 text-white font-semibold
+                       transition-all duration-300 hover:scale-105 hover:shadow-[0_0_30px_rgba(251,191,36,0.2)] group"
+            data-track="hero_shop_merch"
+          >
+            <ShoppingBag className="w-5 h-5 text-amber-400 group-hover:scale-110 transition-transform" />
+            Shop Merch
+          </Link>
         </div>
 
         {/* Stats Grid */}
@@ -453,6 +466,61 @@ function ContentSection() {
             View All Videos
             <ExternalLink className="w-4 h-4 text-gray-400 group-hover:text-white transition-colors" />
           </a>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Section: Merch
+// ---------------------------------------------------------------------------
+
+function MerchSection() {
+  const { products, loading } = useProducts();
+  const featured = products.filter((p) => p.availableForSale).slice(0, 4);
+  const hasProducts = !loading && featured.length > 0;
+
+  return (
+    <section id="merch" className="relative py-24 px-6">
+      <div className="max-w-[96rem] mx-auto">
+        <div className="reveal text-center mb-14">
+          <span className="text-amber-400 text-sm font-semibold uppercase tracking-widest mb-3 block">
+            Merch
+          </span>
+          <h2 className="font-display text-3xl sm:text-4xl lg:text-5xl font-bold text-gradient mb-4">
+            Rep the Squad
+          </h2>
+          <p className="text-gray-400 max-w-[36rem] mx-auto">
+            Official TrueBeast gear, made to order and shipped straight to your door.
+          </p>
+        </div>
+
+        {hasProducts ? (
+          <div className="reveal grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
+            {featured.map((p) => <ProductCard key={p.id} product={p} />)}
+          </div>
+        ) : (
+          <div className="reveal glass-strong rounded-3xl p-10 sm:p-14 text-center relative overflow-hidden">
+            <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-[28rem] h-[28rem] bg-gradient-to-b from-amber-500/15 to-transparent rounded-full blur-3xl pointer-events-none" />
+            <div className="relative">
+              <ShoppingBag className="w-10 h-10 text-amber-400 mx-auto mb-4" />
+              <p className="font-display font-bold text-2xl text-white mb-2">The first drop is on the way</p>
+              <p className="text-gray-400 max-w-md mx-auto">Hoodies, tees and more are being designed right now.</p>
+            </div>
+          </div>
+        )}
+
+        <div className="reveal text-center mt-10">
+          <Link
+            to="/merch"
+            className="glass rounded-xl px-8 py-4 inline-flex items-center gap-3 text-white font-semibold
+                       transition-all duration-300 hover:scale-105 group"
+          >
+            <ShoppingBag className="w-5 h-5 text-amber-400 group-hover:scale-110 transition-transform" />
+            {hasProducts ? 'Shop All Merch' : 'Visit the Merch Store'}
+            <ArrowRight className="w-4 h-4 text-gray-400 group-hover:text-white transition-colors" />
+          </Link>
         </div>
       </div>
     </section>
@@ -716,6 +784,7 @@ export default function Home() {
       <HeroSection />
       <AboutSection />
       <ContentSection />
+      <MerchSection />
       <CommunitySection />
       <ConnectSection />
     </PageLayout>

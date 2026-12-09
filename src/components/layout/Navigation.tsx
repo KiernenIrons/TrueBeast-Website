@@ -1,9 +1,10 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Menu, X, Sun, Moon, ChevronDown, Youtube, Shield, LogOut, LogIn } from 'lucide-react';
+import { Menu, X, Sun, Moon, ChevronDown, Youtube, Shield, LogOut, LogIn, ShoppingBag } from 'lucide-react';
 import { useTheme } from '@/hooks/useTheme';
 import { DiscordIcon } from '@/components/shared/DiscordIcon';
 import { useAuth } from '@/contexts/AuthContext';
+import { useCart } from '@/contexts/CartContext';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -33,6 +34,7 @@ const YOUTUBE_URL = 'https://www.youtube.com/@RealTrueBeast';
 const homeDropdownItems: DropdownItem[] = [
   { label: 'About', to: '/#about' },
   { label: 'Content', to: '/#content' },
+  { label: 'Merch', to: '/#merch' },
   { label: 'Discord', to: '/#discord' },
   { label: 'Connect', to: '/#connect' },
 ];
@@ -47,6 +49,11 @@ const navItems: NavItem[] = [
     label: 'Home',
     to: '/',
     dropdown: homeDropdownItems,
+  },
+  {
+    label: 'Merch',
+    to: '/merch',
+    color: 'text-amber-400 hover:text-amber-300',
   },
   { label: 'Giveaways', to: '/giveaways' },
   { label: 'Toolkit', to: '/tools' },
@@ -89,6 +96,21 @@ export default function Navigation() {
   const { isLight, toggle: toggleTheme } = useTheme();
   const location = useLocation();
   const { user, loading, login, logout } = useAuth();
+  const { count: cartCount, openCart } = useCart();
+
+  const cartButton = cartCount > 0 && (
+    <button
+      type="button"
+      onClick={openCart}
+      aria-label={`Open cart (${cartCount} items)`}
+      className={`${btnBase} p-2 relative text-amber-400 hover:text-amber-300`}
+    >
+      <ShoppingBag className="w-4 h-4" />
+      <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-black text-[10px] font-bold flex items-center justify-center">
+        {cartCount}
+      </span>
+    </button>
+  );
 
   const [scrolled, setScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -341,6 +363,7 @@ export default function Navigation() {
               <div className="flex items-center gap-2 justify-end">
                 {/* Desktop theme + auth */}
                 <div className="hidden lg:flex items-center gap-2">
+                  {cartButton}
                   <button
                     type="button"
                     onClick={toggleTheme}
@@ -385,6 +408,7 @@ export default function Navigation() {
 
                 {/* Mobile theme + hamburger */}
                 <div className="flex items-center gap-2 lg:hidden">
+                  {cartButton}
                   <button
                     type="button"
                     onClick={toggleTheme}

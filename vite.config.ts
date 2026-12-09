@@ -17,6 +17,12 @@ const OG_PAGES: { route: string; title: string; description: string; image: stri
     description: "Share one link. Everyone drags over when they're free, and the best time shows up instantly. Free, no sign-up.",
     image: 'https://truebeast.io/assets/images/og-meet.png',
   },
+  {
+    route: 'merch',
+    title: 'Merch | TrueBeast',
+    description: 'Official TrueBeast merch: hoodies, tees and more, made to order and shipped to your door.',
+    image: 'https://truebeast.io/assets/images/og-image.png',
+  },
 ]
 
 function ogPages() {

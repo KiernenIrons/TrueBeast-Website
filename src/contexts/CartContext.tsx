@@ -1,0 +1,247 @@
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { X, Minus, Plus, ShoppingBag, Lock, Loader2 } from 'lucide-react';
+import {
+  type Cart,
+  isShopifyConfigured,
+  fetchCart,
+  createCart,
+  addCartLine,
+  updateCartLine,
+  formatMoney,
+} from '@/lib/shopify';
+
+const CART_KEY = 'tb_shop_cart_id';
+
+interface CartContextValue {
+  cart: Cart | null;
+  count: number;
+  isOpen: boolean;
+  busy: boolean;
+  error: string;
+  openCart: () => void;
+  closeCart: () => void;
+  addToCart: (variantId: string, quantity: number) => Promise<void>;
+  setLineQuantity: (lineId: string, quantity: number) => Promise<void>;
+}
+
+const CartContext = createContext<CartContextValue | null>(null);
+
+export function useCart() {
+  const ctx = useContext(CartContext);
+  if (!ctx) throw new Error('useCart must be used inside CartProvider');
+  return ctx;
+}
+
+export function CartProvider({ children }: { children: ReactNode }) {
+  const [cart, setCart] = useState<Cart | null>(null);
+  const [isOpen, setIsOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const save = (c: Cart | null) => {
+    setCart(c);
+    try {
+      if (c) localStorage.setItem(CART_KEY, c.id);
+      else localStorage.removeItem(CART_KEY);
+    } catch { /* */ }
+  };
+
+  // Restore the visitor's cart. Shopify returns null once a cart has been
+  // checked out or has expired, which clears it here too.
+  useEffect(() => {
+    if (!isShopifyConfigured()) return;
+    let id: string | null = null;
+    try { id = localStorage.getItem(CART_KEY); } catch { /* */ }
+    if (!id) return;
+    fetchCart(id).then(save).catch(() => {});
+  }, []);
+
+  // Lock page scroll while the drawer is open, close it on Escape.
+  useEffect(() => {
+    if (!isOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setIsOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [isOpen]);
+
+  const run = useCallback(async (fn: () => Promise<Cart>) => {
+    setBusy(true);
+    setError('');
+    try {
+      save(await fn());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.');
+      throw e;
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  const addToCart = useCallback(
+    async (variantId: string, quantity: number) => {
+      await run(async () => {
+        if (cart) {
+          try {
+            return await addCartLine(cart.id, variantId, quantity);
+          } catch {
+            // The stored cart may have expired: start a fresh one.
+          }
+        }
+        return createCart(variantId, quantity);
+      });
+      setIsOpen(true);
+    },
+    [cart, run],
+  );
+
+  const setLineQuantity = useCallback(
+    async (lineId: string, quantity: number) => {
+      if (!cart) return;
+      await run(() => updateCartLine(cart.id, lineId, quantity)).catch(() => {});
+    },
+    [cart, run],
+  );
+
+  const value: CartContextValue = {
+    cart,
+    count: cart?.totalQuantity ?? 0,
+    isOpen,
+    busy,
+    error,
+    openCart: () => setIsOpen(true),
+    closeCart: () => setIsOpen(false),
+    addToCart,
+    setLineQuantity,
+  };
+
+  return (
+    <CartContext.Provider value={value}>
+      {children}
+      <CartDrawer />
+    </CartContext.Provider>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Drawer
+// ---------------------------------------------------------------------------
+
+function CartDrawer() {
+  const { cart, isOpen, busy, error, closeCart, setLineQuantity } = useCart();
+  const lines = cart?.lines ?? [];
+
+  return (
+    <div
+      className={`fixed inset-0 z-[90] transition-opacity duration-300 ${isOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
+      inert={!isOpen}
+    >
+      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={closeCart} />
+
+      <aside
+        role="dialog"
+        aria-label="Your cart"
+        className={`absolute right-0 top-0 h-full w-full max-w-md flex flex-col border-l border-white/10 shadow-2xl transition-transform duration-300 ${isOpen ? 'translate-x-0' : 'translate-x-full'}`}
+        style={{ background: 'rgba(12, 12, 18, 0.96)', backdropFilter: 'blur(32px)' }}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between px-6 py-5 border-b border-white/10">
+          <div className="flex items-center gap-2">
+            <ShoppingBag className="w-5 h-5 text-amber-400" />
+            <h2 className="font-display font-bold text-lg text-white">Your Cart</h2>
+            {busy && <Loader2 className="w-4 h-4 text-gray-500 animate-spin" />}
+          </div>
+          <button type="button" onClick={closeCart} aria-label="Close cart" className="text-gray-500 hover:text-white transition-colors">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Lines */}
+        <div className="flex-1 overflow-y-auto px-6 py-4">
+          {lines.length === 0 ? (
+            <div className="h-full flex flex-col items-center justify-center text-center gap-4">
+              <ShoppingBag className="w-12 h-12 text-gray-700" />
+              <p className="text-gray-400">Your cart is empty.</p>
+              <Link to="/merch" onClick={closeCart} className="glass rounded-xl px-6 py-3 text-sm font-semibold text-white hover:bg-white/10 transition-colors">
+                Browse merch
+              </Link>
+            </div>
+          ) : (
+            <ul className="flex flex-col gap-4">
+              {lines.map((line) => (
+                <li key={line.id} className="flex gap-4">
+                  <Link to={`/merch/${line.productHandle}`} onClick={closeCart} className="shrink-0">
+                    {line.image ? (
+                      <img src={line.image.url} alt={line.image.altText ?? line.productTitle} className="w-20 h-20 rounded-xl object-cover bg-white/5" />
+                    ) : (
+                      <div className="w-20 h-20 rounded-xl bg-white/5" />
+                    )}
+                  </Link>
+                  <div className="flex-1 min-w-0">
+                    <Link to={`/merch/${line.productHandle}`} onClick={closeCart} className="text-white text-sm font-semibold hover:text-amber-300 transition-colors line-clamp-2">
+                      {line.productTitle}
+                    </Link>
+                    {line.variantTitle !== 'Default Title' && (
+                      <p className="text-gray-500 text-xs mt-0.5">{line.variantTitle}</p>
+                    )}
+                    <div className="flex items-center justify-between mt-3">
+                      <div className="flex items-center rounded-lg border border-white/10">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setLineQuantity(line.id, line.quantity - 1)}
+                          aria-label="Decrease quantity"
+                          className="p-1.5 text-gray-400 hover:text-white disabled:opacity-40"
+                        >
+                          <Minus className="w-3.5 h-3.5" />
+                        </button>
+                        <span className="w-8 text-center text-sm text-white tabular-nums">{line.quantity}</span>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setLineQuantity(line.id, line.quantity + 1)}
+                          aria-label="Increase quantity"
+                          className="p-1.5 text-gray-400 hover:text-white disabled:opacity-40"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <span className="text-white text-sm font-semibold">
+                        {formatMoney({ amount: String(Number(line.price.amount) * line.quantity), currencyCode: line.price.currencyCode })}
+                      </span>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        {/* Footer */}
+        {lines.length > 0 && cart && (
+          <div className="px-6 py-5 border-t border-white/10 flex flex-col gap-3">
+            {error && <p className="text-red-400 text-sm">{error}</p>}
+            <div className="flex items-center justify-between">
+              <span className="text-gray-400">Subtotal</span>
+              <span className="text-white font-bold text-lg">{formatMoney(cart.subtotal)}</span>
+            </div>
+            <p className="text-gray-500 text-xs">Shipping and taxes are calculated at checkout.</p>
+            <a
+              href={cart.checkoutUrl}
+              className={`inline-flex items-center justify-center gap-2 bg-amber-400 hover:bg-amber-300 text-black font-bold rounded-xl py-4 transition-all hover:shadow-lg hover:shadow-amber-500/25 ${busy ? 'pointer-events-none opacity-60' : ''}`}
+            >
+              <Lock className="w-4 h-4" />
+              Checkout
+            </a>
+            <p className="text-gray-600 text-[11px] text-center">Secure checkout powered by Shopify</p>
+          </div>
+        )}
+      </aside>
+    </div>
+  );
+}
