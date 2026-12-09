@@ -96,9 +96,9 @@ export default function Merch() {
           </div>
         </div>
 
-        <div className="glass rounded-[28px] p-3.5 border border-white/5">
+        <div className="glass p-3.5 border border-white/5">
           {featured ? (
-            <Link to={`/merch/${featured.handle}`} className="group block relative rounded-[20px] overflow-hidden aspect-[5/4] bg-white/[0.03]">
+            <Link to={`/merch/${featured.handle}`} className="group block relative overflow-hidden aspect-[5/4] bg-white/[0.03]">
               <img
                 src={featured.images[0].url}
                 alt={featured.images[0].altText ?? featured.title}
@@ -110,7 +110,7 @@ export default function Merch() {
               </div>
             </Link>
           ) : (
-            <div className="rounded-[20px] aspect-[5/4] bg-white/[0.03] flex items-center justify-center">
+            <div className="aspect-[5/4] bg-white/[0.03] flex items-center justify-center">
               <img src="/assets/logos/tb.png" alt="" className="w-40 h-40 object-contain animate-float" />
             </div>
           )}

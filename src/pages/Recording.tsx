@@ -450,7 +450,7 @@ export default function Recording() {
             </>
           ) : job.state === 'done' ? (
             <div className="text-center py-2">
-              <div className="w-12 h-12 rounded-full mx-auto mb-3 flex items-center justify-center" style={{ background: 'rgba(34,197,94,.18)', color: 'rgb(34,197,94)' }}><Check /></div>
+              <div className="w-12 h-12 rounded-full mx-auto mb-3 flex items-center justify-center" style={{ background: 'rgba(255,255,255,.18)', color: 'rgb(255,255,255)' }}><Check /></div>
               <h2 className="text-xl font-semibold text-white">Your download is ready</h2>
               <p className="text-sm rec-muted mt-1 break-all">{job.fileName} · {fmtSize(job.size)}</p>
               <p className="text-sm rec-muted mt-3">It should start on its own. If it didn't:</p>

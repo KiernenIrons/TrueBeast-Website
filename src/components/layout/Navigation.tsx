@@ -341,7 +341,7 @@ export default function Navigation() {
         <div className="max-w-[96rem] mx-auto px-3 sm:px-6">
           <div
             className={`glass rounded-2xl px-6 py-4 transition-all duration-500 ${scrolled ? 'shadow-2xl shadow-black/50' : ''}`}
-            style={{ background: 'rgba(15, 15, 22, 0.38)', backdropFilter: 'blur(24px) saturate(180%)', WebkitBackdropFilter: 'blur(24px) saturate(180%)' }}
+            style={{ background: isLight ? 'rgba(255, 255, 255, 0.94)' : 'rgba(10, 10, 10, 0.94)', backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)' }}
           >
             {/* ---- Main row: Logo | Center nav | Right controls ---- */}
             <div className="grid items-center gap-2" style={{ gridTemplateColumns: 'auto 1fr auto' }}>
@@ -353,7 +353,7 @@ export default function Navigation() {
                   alt="TrueBeast"
                   width={1000}
                   height={245}
-                  className="h-8 sm:h-9 w-auto object-contain transition-transform duration-300 group-hover:scale-105 group-hover:-rotate-1"
+                  className="h-7 sm:h-8 w-auto object-contain transition-transform duration-300 group-hover:scale-105 group-hover:-rotate-1"
                 />
               </Link>
 
@@ -489,7 +489,7 @@ export default function Navigation() {
           <div
             className="relative rounded-2xl p-8 w-full max-w-sm border border-white/10 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
-            style={{ background: 'rgba(12, 12, 18, 0.95)', backdropFilter: 'blur(32px)' }}
+            style={{ background: isLight ? '#ffffff' : '#0a0a0a' }}
           >
             <div className="flex items-center justify-between mb-6">
               <div className="flex items-center gap-2">

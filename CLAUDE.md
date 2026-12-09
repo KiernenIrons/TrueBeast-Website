@@ -34,7 +34,9 @@ Env vars are set as Fly.io secrets (`flyctl secrets set KEY=value`). See `discor
 
 - `src/config.ts` — single source of truth: `SITE_CONFIG` holds all giveaways, tools, social links, Firebase config, YouTube API key
 - `src/pages/` — all route pages
-- `src/components/layout/Navigation.tsx` — 3-column navbar (logo | centered nav | auth controls); glass style `rgba(15, 15, 22, 0.38)` + `blur(24px) saturate(180%)` — do not change
+- `src/components/layout/Navigation.tsx` — 3-column navbar (TRUEBEAST wordmark | centered nav | auth controls); near-solid black bar `rgba(10, 10, 10, 0.94)` (white in light mode)
+- **Blackout theme** (Kiernen's choice, Dec 2026): black & white, square corners, Anton display headings (uppercase) + Inter body. Lives in `src/styles/globals.css`, scoped to `html.site-scale` (PageLayout pages), so games/overlays keep their colours. Decorative Tailwind hues (green, emerald, violet, purple, pink, cyan, amber, yellow…) are remapped to a neutral ramp there: `bg-green-500` renders white (black in light mode). Red/blue/indigo keep their colour (errors, YouTube, Discord). Don't reintroduce green/amber accents or gradient glows on site pages.
+- Brand assets in `public/assets/logos/`: `wordmark.png` (TRUEBEAST), `tb.png` (TB badge, also favicon/apple-touch icon)
 - `src/contexts/AuthContext.tsx` — Firebase Auth context (login/logout)
 - `src/lib/firebase.ts` — all Firebase/Firestore logic
 - Admin login: `kiernenyt@gmail.com` in Firebase Auth

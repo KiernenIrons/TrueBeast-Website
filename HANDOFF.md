@@ -39,7 +39,7 @@ You are continuing work on the TrueBeast website for Kiernen Irons (YouTube/gami
 
 **SPA routing note:** GitHub Pages serves a 404 for direct URL navigation (e.g. `/giveaways`). `public/404.html` encodes the path as `?p=` and `index.html` restores it via `window.history.replaceState`. This is working correctly.
 
-**Nav glass style:** `background: rgba(15, 15, 22, 0.38)` with `backdropFilter: blur(24px) saturate(180%)` — Kiernen approved this exact value, do not change it.
+**Theme:** the site uses the Blackout theme (black & white, square corners, Anton headings) since Dec 2026; see CLAUDE.md. The old green glass nav style was retired at Kiernen's request.
 
 **Bot commands:** `!!help`, `!!ping`, `!!ask` (AI), `!!afk`, `!!afkcheck`, `!!unafk` — owner-only: `!!say`, `!!dm`, `!!servers`, `!!restart`
 **Bot games:** `/imposter`, `/traitors`, `/escaperoom` (procedurally generated, co-op or race — see `discord-bot/GAME_ESCAPEROOM.md`)

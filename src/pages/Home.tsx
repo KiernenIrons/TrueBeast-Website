@@ -198,12 +198,12 @@ function HeroSection() {
             alt=""
             width={1000}
             height={245}
-            className="mx-auto w-full max-w-[52rem] h-auto drop-shadow-[0_12px_40px_rgba(0,0,0,0.55)]"
+            className="mx-auto w-full max-w-[18rem] sm:max-w-[26rem] h-auto"
           />
         </h1>
 
         {/* Subtitle */}
-        <p className="reveal text-xl sm:text-2xl text-gray-300 mb-4 font-display">
+        <p className="reveal text-3xl sm:text-5xl text-white mb-5 font-display">
           Hey, I'm Kiernen Irons
         </p>
 
@@ -220,7 +220,7 @@ function HeroSection() {
             target="_blank"
             rel="noopener noreferrer"
             className="glass-strong rounded-xl px-8 py-4 flex items-center gap-3 text-white font-semibold
-                       transition-all duration-300 hover:scale-105 hover:shadow-[0_0_30px_rgba(34,197,94,0.3)]
+                       transition-all duration-300 hover:scale-105 hover:shadow-[0_0_30px_rgba(255,255,255,0.3)]
                        group"
             data-track="hero_watch_latest"
           >
@@ -241,7 +241,7 @@ function HeroSection() {
           <Link
             to="/merch"
             className="glass rounded-xl px-8 py-4 flex items-center gap-3 text-white font-semibold
-                       transition-all duration-300 hover:scale-105 hover:shadow-[0_0_30px_rgba(34,197,94,0.2)] group"
+                       transition-all duration-300 hover:scale-105 hover:shadow-[0_0_30px_rgba(255,255,255,0.2)] group"
             data-track="hero_shop_merch"
           >
             <ShoppingBag className="w-5 h-5 text-green-400 group-hover:scale-110 transition-transform" />

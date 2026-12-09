@@ -74,7 +74,7 @@ function FeaturedGiveaway({ g }: { g: Giveaway }) {
       {/* Animated gradient border glow */}
       <div className="absolute inset-0 rounded-3xl bg-gradient-to-br from-green-500/20 via-emerald-500/5 to-yellow-500/10 pointer-events-none" />
       <div className="absolute -inset-[1px] rounded-3xl opacity-50 pointer-events-none"
-           style={{ background: 'conic-gradient(from 180deg, transparent 60%, rgba(34,197,94,0.3) 75%, transparent 90%)' }} />
+           style={{ background: 'conic-gradient(from 180deg, transparent 60%, rgba(255,255,255,0.3) 75%, transparent 90%)' }} />
 
       <div className="relative glass-strong rounded-3xl overflow-hidden">
         {/* Live banner */}

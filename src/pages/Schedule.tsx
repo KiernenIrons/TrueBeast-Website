@@ -112,7 +112,7 @@ function CountdownDigits({ countdown }: { countdown: Countdown }) {
           {i > 0 && (
             <span
               className="font-mono font-bold text-green-400 mt-[20px] md:mt-[22px] mx-0.5 md:mx-2 text-[2.5rem] sm:text-5xl md:text-7xl select-none"
-              style={{ textShadow: '0 0 18px rgba(74,222,128,0.5)' }}
+              style={{ textShadow: '0 0 18px rgba(255,255,255,0.5)' }}
               aria-hidden
             >
               :
@@ -124,7 +124,7 @@ function CountdownDigits({ countdown }: { countdown: Countdown }) {
             </span>
             <span
               className="font-mono font-bold text-green-400 tabular-nums leading-none text-[2.5rem] sm:text-5xl md:text-7xl"
-              style={{ textShadow: '0 0 24px rgba(74,222,128,0.6)' }}
+              style={{ textShadow: '0 0 24px rgba(255,255,255,0.6)' }}
             >
               {value}
             </span>
@@ -218,7 +218,7 @@ export default function Schedule() {
                     className={`w-2.5 h-2.5 rounded-full transition-all ${
                       isNext ? 'bg-green-400' : 'bg-white/15'
                     }`}
-                    style={isNext ? { boxShadow: '0 0 10px rgba(74,222,128,0.8)' } : undefined}
+                    style={isNext ? { boxShadow: '0 0 10px rgba(255,255,255,0.8)' } : undefined}
                   />
                   <span
                     className={`text-xs font-bold tracking-[0.15em] ${

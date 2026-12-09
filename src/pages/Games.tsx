@@ -8,8 +8,8 @@ const GAMES = [
     emoji: '🎮',
     description: 'Build your content empire from nothing. Click to earn Clout, buy buildings, unlock upgrades, prestige for Viral Chips, and compete on the global leaderboard.',
     url: '/games/clout-clicker',
-    gradient: 'from-green-600 via-emerald-500 to-green-400',
-    bgGlow: 'rgba(34,197,94,0.15)',
+    gradient: 'from-neutral-800 via-neutral-900 to-black',
+    bgGlow: 'rgba(255,255,255,0.15)',
     tags: ['Idle', 'Clicker', 'Leaderboard', 'Prestige'],
     features: ['15 Buildings', '180+ Upgrades', '300+ Achievements', 'Global Leaderboard'],
   },
@@ -19,8 +19,8 @@ const GAMES = [
     emoji: '🃏',
     description: 'Redeem "Open a Card Pack" with channel points live on stream to pull cards. Every pack lands here instantly — browse the leaderboard and everyone\'s full collection.',
     url: '/cards',
-    gradient: 'from-emerald-600 via-teal-500 to-green-400',
-    bgGlow: 'rgba(52,211,153,0.15)',
+    gradient: 'from-neutral-700 via-neutral-900 to-black',
+    bgGlow: 'rgba(255,255,255,0.15)',
     tags: ['Live', 'Collectible', 'Leaderboard', 'Channel Points'],
     features: ['Live Pack Openings', 'Public Collections', 'Rarity Tiers', 'Global Leaderboard'],
   },
@@ -48,13 +48,13 @@ export default function Games() {
           {GAMES.map((game) => (
             <Link key={game.id} to={game.url} className="group block">
               <div
-                className="glass-strong rounded-3xl overflow-hidden transition-all duration-500 group-hover:-translate-y-2 group-hover:shadow-[0_20px_60px_rgba(34,197,94,0.15)]"
+                className="glass-strong rounded-3xl overflow-hidden transition-all duration-500 group-hover:-translate-y-2 group-hover:shadow-[0_20px_60px_rgba(255,255,255,0.08)]"
               >
                 {/* Top gradient banner */}
                 <div className={`h-48 sm:h-56 bg-gradient-to-br ${game.gradient} relative overflow-hidden`}>
                   {/* Large emoji */}
                   <div className="absolute inset-0 flex items-center justify-center">
-                    <span className="text-[120px] sm:text-[160px] opacity-20 group-hover:opacity-30 group-hover:scale-110 transition-all duration-500">
+                    <span className="text-[120px] sm:text-[160px] opacity-60 grayscale group-hover:opacity-90 group-hover:grayscale-0 group-hover:scale-110 transition-all duration-500">
                       {game.emoji}
                     </span>
                   </div>
