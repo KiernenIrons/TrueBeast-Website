@@ -1,4 +1,5 @@
 require('dotenv').config();
+require('./firebase-auth');
 
 const PROJECT  = process.env.FIREBASE_PROJECT_ID;
 const API_KEY  = process.env.FIREBASE_API_KEY;

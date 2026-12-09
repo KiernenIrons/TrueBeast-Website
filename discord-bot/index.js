@@ -17,6 +17,7 @@
  */
 
 require('dotenv').config();
+require('./firebase-auth'); // signs Firestore requests in as the bot account (see firestore.rules)
 
 const {
     Client, GatewayIntentBits, Partials, ChannelType, PermissionFlagsBits,

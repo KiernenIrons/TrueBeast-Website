@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import PageLayout from '@/components/layout/PageLayout';
 import { FirebaseDB } from '@/lib/firebase';
+import { useAuth } from '@/contexts/AuthContext';
 import { SITE_CONFIG } from '@/config';
 
 // ---------------------------------------------------------------------------
@@ -208,6 +209,7 @@ function TicketLoading() {
 
 function TicketNotFound() {
   const [, setSearchParams] = useSearchParams();
+  const { user, openAuth } = useAuth();
 
   return (
     <div className="max-w-[64rem] mx-auto px-4 py-12 sm:py-20">
@@ -217,6 +219,15 @@ function TicketNotFound() {
         <p className="text-gray-400 mb-6">
           Ticket not found. Check the ID and try again.
         </p>
+        {!user && (
+          <p className="text-gray-400 text-sm mb-6 -mt-3">
+            Older tickets are private.{' '}
+            <button type="button" onClick={() => openAuth('signin')} className="font-semibold text-orange-300 hover:text-orange-200">
+              Sign in
+            </button>{' '}
+            with the email you sent it from to view it.
+          </p>
+        )}
         <button
           onClick={() => setSearchParams({})}
           className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-white font-medium transition-colors"
@@ -510,6 +521,7 @@ export default function Ticket() {
   const [ticket, setTicket] = useState<TicketData | null>(null);
   const [loading, setLoading] = useState(false);
   const [notFound, setNotFound] = useState(false);
+  const { user } = useAuth(); // re-fetch after signing in: older tickets need it
 
   useEffect(() => {
     if (!ticketId) {
@@ -537,7 +549,7 @@ export default function Ticket() {
         setNotFound(true);
       })
       .finally(() => setLoading(false));
-  }, [ticketId]);
+  }, [ticketId, user]);
 
   // Determine which state to render
   let content: React.ReactNode;

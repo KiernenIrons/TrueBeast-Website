@@ -309,7 +309,11 @@ function TicketForm() {
     e.preventDefault();
     setSubmitting(true);
 
-    const ticketId = 'TB-' + Date.now().toString(36).toUpperCase();
+    // Random, unguessable ID: anyone with it can open the ticket page, so it
+    // must not be derivable from the time it was sent (see firestore.rules).
+    const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    const ticketId = 'TB-' + Array.from(bytes, (b) => ALPHABET[b % ALPHABET.length]).join('');
     const now = new Date().toISOString();
 
     const ticket: Ticket = {

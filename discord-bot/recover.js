@@ -3,6 +3,7 @@
 // Run: node recover.js 2026-04-07   (restore that date's snapshot)
 
 require('dotenv').config();
+require('./firebase-auth');
 
 const PROJECT        = process.env.FIREBASE_PROJECT_ID;
 const API_KEY        = process.env.FIREBASE_API_KEY;

@@ -6731,15 +6731,50 @@ function AdminDashboard() {
 // Root Export
 // ═══════════════════════════════════════════════════════════════════════════
 
+// Admin-only gate. Accounts are open to everyone, so being signed in is not
+// enough: the account must be the super admin or have at least one permission
+// in Admin management. Firestore rules enforce the same thing server-side.
+function AdminGate({ signedIn }: { signedIn: boolean }) {
+  const { user, logout, openAuth } = useAuth();
+  return (
+    <PageLayout title="Admin Panel | TrueBeast">
+      <div className="min-h-[70vh] flex items-center justify-center px-4">
+        <GlassCard strong className="w-full max-w-md p-8 text-center space-y-4">
+          <div className="w-14 h-14 rounded-2xl bg-orange-500/10 border border-orange-500/20 flex items-center justify-center mx-auto">
+            <Lock01 className="w-7 h-7 text-orange-400" />
+          </div>
+          <h1 className="text-2xl font-bold font-display text-white">Admins only</h1>
+          {signedIn ? (
+            <>
+              <p className="text-gray-400 text-sm">
+                <span className="text-gray-200">{user?.email}</span> isn&apos;t an admin account. If you should have access, ask Kiernen to add this email in Admin management.
+              </p>
+              <div className="flex gap-2 justify-center pt-2">
+                <a href="/account" className="btn-secondary rounded-xl">My account</a>
+                <button type="button" onClick={logout} className="btn-secondary rounded-xl">Sign out</button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="text-gray-400 text-sm">Sign in with your admin account to manage the site.</p>
+              <button type="button" onClick={() => openAuth('signin')} className="btn-primary rounded-xl mx-auto">Sign in</button>
+            </>
+          )}
+        </GlassCard>
+      </div>
+    </PageLayout>
+  );
+}
+
 export default function Admin() {
-  const { user, loading } = useAuth();
-  if (loading) return (
+  const { user, loading, isAdmin, adminLoading } = useAuth();
+  if (loading || (user && adminLoading)) return (
     <PageLayout gradientVariant="green" title="Admin Panel | TrueBeast">
       <div className="min-h-[70vh] flex items-center justify-center">
         <div className="w-8 h-8 border-2 border-green-500 border-t-transparent rounded-full animate-spin" />
       </div>
     </PageLayout>
   );
-  if (!user) return <LoginScreen />;
+  if (!user || !isAdmin) return <AdminGate signedIn={!!user} />;
   return <AdminDashboard />;
 }

@@ -5,8 +5,9 @@ rules_version = '2';
 //
 // Since Dec 2026 anyone can create an account on the site, so "signed in" no
 // longer means "admin". Admin-only data checks isAdmin(); visitors only see
-// their own tickets. Collections the Discord bot writes with the API key (no
-// sign-in) stay open, unchanged.
+// their own tickets. The Discord bot signs in as its own Firebase account
+// (discord-bot/firebase-auth.js, BOT_FIREBASE_EMAIL) and isBot() gives it
+// access to everything; its collections are closed to everyone else.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -27,9 +28,15 @@ service cloud.firestore {
     function roleDoc() {
       return /databases/$(database)/documents/adminRoles/$(myEmail());
     }
-    // Anyone Kiernen has added in Admin → Admin management.
+    // The Discord bot's own account. Nobody else can sign up with this email
+    // because the bot's account already owns it.
+    function isBot() {
+      return signedIn() && myEmail() == 'kiernenyt+beastbot@gmail.com';
+    }
+    // Anyone Kiernen has granted at least one permission in Admin → Admin management.
     function isAdmin() {
-      return isSuperAdmin() || (signedIn() && myEmail() != null && exists(roleDoc()));
+      return isSuperAdmin() || (signedIn() && myEmail() != null && exists(roleDoc())
+        && get(roleDoc()).data.get('permissions', {}).values().hasAny([true]));
     }
     // Admins whose role includes "Admin Mgmt".
     function canManageAdmins() {
@@ -37,18 +44,35 @@ service cloud.firestore {
         && get(roleDoc()).data.get('permissions', {}).get('adminManagement', false) == true);
     }
 
+    // Bot: full access everywhere (it is a trusted server).
+    match /{document=**} {
+      allow read, write: if isBot();
+    }
+
+    // Tickets. New tickets have long random IDs ("TB-" + 16 characters), so
+    // the link itself is the secret. Older tickets used guessable time-based
+    // IDs, so only their owner (signed in) or an admin can open them.
+    function strongTicketId(id) {
+      return id.size() >= 19;
+    }
+    function ownsTicket() {
+      return (signedIn() && resource.data.get('uid', '') == request.auth.uid)
+        || (verifiedEmail() && resource.data.get('email', '') == myEmail());
+    }
     match /tickets/{ticketId} {
-      allow create: if true;
-      allow get:    if true;
-      // Owners list their own tickets (by account, or by verified email);
-      // admins list everything.
+      allow create: if strongTicketId(ticketId)
+        && (!('uid' in request.resource.data)
+            || (signedIn() && request.resource.data.uid == request.auth.uid));
+      allow get:    if strongTicketId(ticketId) || isAdmin() || ownsTicket();
+      // Owners list their own tickets; admins list everything.
       allow list:   if isAdmin()
         || (signedIn() && resource.data.uid == request.auth.uid)
         || (verifiedEmail() && resource.data.email == myEmail());
-      // Anyone with the ticket link can add a reply; admins can change anything.
+      // Whoever can open a ticket can add a reply; admins can change anything.
       allow update: if isAdmin() ||
-        request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['responses', 'updatedAt']);
+        ((strongTicketId(ticketId) || ownsTicket())
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['responses', 'updatedAt']));
       allow delete: if isAdmin();
     }
     match /reviews/{reviewId} {
@@ -75,17 +99,17 @@ service cloud.firestore {
       allow write: if canManageAdmins();
     }
     match /clout-clicker-saves/{uid} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+      allow read, write: if (request.auth != null && request.auth.uid == uid) || isAdmin();
       match /backups/{backupId} {
         allow read, write: if request.auth != null && request.auth.uid == uid;
       }
     }
     match /clout-clicker-peak/{uid} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+      allow read, write: if (request.auth != null && request.auth.uid == uid) || isAdmin();
     }
     match /clout-clicker-leaderboard/{uid} {
       allow read:  if true;
-      allow write: if request.auth != null && request.auth.uid == uid;
+      allow write: if (request.auth != null && request.auth.uid == uid) || isAdmin();
     }
     match /clout-clicker-events/{eventId} {
       allow read:  if true;
@@ -100,36 +124,37 @@ service cloud.firestore {
       allow update, delete: if false;
     }
     match /knowledgeBase/{doc} {
-      allow read:  if true;
-      allow write: if true;
+      allow read, write: if isAdmin();
     }
     match /unansweredQuestions/{docId} {
       allow create:      if true;
       allow read, write: if isAdmin();
     }
     match /taskCompletions/{doc} {
-      allow read, write: if true;
+      allow read, write: if isAdmin();
     }
     match /userStreaks/{doc} {
-      allow read, write: if true;
+      allow read, write: if isAdmin();
     }
     match /giveawayEntries/{doc} {
-      allow read, write: if true;
+      allow read, write: if isAdmin();
     }
     match /botConfig/{doc} {
-      allow read, write: if true;
+      // The home page reads the latest-videos list without signing in.
+      allow get:         if doc == 'youtubeSlots';
+      allow read, write: if isAdmin();
     }
     match /messageCounts/{userId} {
-      allow read, write: if true;
+      allow read, write: if isAdmin();
     }
     match /messageDays/{userId} {
-      allow read, write: if true;
+      allow read, write: if isAdmin();
     }
     match /voiceMinutes/{userId} {
-      allow read, write: if true;
+      allow read, write: if isAdmin();
     }
     match /botTimers/{docId} {
-      allow read, write: if true;
+      allow read, write: if isAdmin();
     }
     match /giveaway_entries/{entryId} {
       allow create:         if true;
@@ -137,19 +162,19 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
     match /discordCards/{id} {
-      allow read, write: if true;
+      allow read, write: if isAdmin();
     }
     match /announceDrafts/{id} {
-      allow read, write: if true;
+      allow read, write: if isAdmin();
     }
     match /cardSaves/{docId} {
       allow read, write: if isAdmin();
     }
     match /counting/{doc} {
-      allow read, write: if true;
+      allow read, write: if isAdmin();
     }
     match /rankAchievements/{userId} {
-      allow read, write: if true;
+      allow read, write: if isAdmin();
     }
     match /cardCatalog/{cardId} {
       allow read:  if true;

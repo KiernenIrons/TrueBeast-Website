@@ -45,8 +45,8 @@ export default function PageLayout({
 
       <Navigation />
 
-      {/* Main content -- pt-24 accounts for fixed navigation height */}
-      <main className="flex-1 pt-24">{children}</main>
+      {/* Main content -- pt-16 accounts for the fixed 64px navigation bar */}
+      <main className="flex-1 pt-16">{children}</main>
 
       {showFooter && <Footer />}
     </div>

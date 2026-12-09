@@ -10,6 +10,8 @@ interface AuthContextValue {
   loading: boolean;
   /** True for the super admin and anyone granted at least one admin permission. */
   isAdmin: boolean;
+  /** True while we're still checking whether the signed-in account is an admin. */
+  adminLoading: boolean;
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, password: string, name?: string) => Promise<void>;
   loginWithGoogle: () => Promise<void>;
@@ -27,6 +29,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [adminLoading, setAdminLoading] = useState(true);
   const [authModal, setAuthModal] = useState<AuthModalMode | null>(null);
 
   useEffect(() => {
@@ -41,17 +44,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     const email = user?.email;
-    if (!email) { setIsAdmin(false); return; }
-    if (email === SITE_CONFIG.email.adminEmail) { setIsAdmin(true); return; }
+    if (loading) return;
+    if (!email) { setIsAdmin(false); setAdminLoading(false); return; }
+    if (email === SITE_CONFIG.email.adminEmail) { setIsAdmin(true); setAdminLoading(false); return; }
     setIsAdmin(false);
+    setAdminLoading(true);
     FirebaseDB.getAdminRole(email)
       .then((role) => {
         const perms = (role?.permissions ?? {}) as Record<string, boolean>;
         if (!cancelled) setIsAdmin(Object.values(perms).some(Boolean));
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => { if (!cancelled) setAdminLoading(false); });
     return () => { cancelled = true; };
-  }, [user]);
+  }, [user, loading]);
 
   async function login(email: string, password: string) {
     await FirebaseDB.adminSignIn(email, password);
@@ -81,7 +87,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, isAdmin, login, register, loginWithGoogle, resetPassword, logout, authModal, openAuth, closeAuth }}
+      value={{ user, loading, isAdmin, adminLoading, login, register, loginWithGoogle, resetPassword, logout, authModal, openAuth, closeAuth }}
     >
       {children}
     </AuthContext.Provider>
