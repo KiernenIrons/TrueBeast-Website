@@ -34,7 +34,8 @@ Env vars are set as Fly.io secrets (`flyctl secrets set KEY=value`). See `discor
 
 - `src/config.ts` — single source of truth: `SITE_CONFIG` holds all giveaways, tools, social links, Firebase config, YouTube API key
 - `src/pages/` — all route pages
-- `src/components/layout/Navigation.tsx` — 3-column navbar (TRUEBEAST wordmark | centered nav | auth controls); near-solid black bar `rgba(10, 10, 10, 0.94)` (white in light mode)
+- `src/components/layout/Navigation.tsx` — 3-column navbar (TRUEBEAST wordmark | centered nav | auth controls); near-solid charcoal bar `rgba(27, 27, 28, 0.92)` (white in light mode)
+- Layout: normal website sizing. Content width `max-w-7xl mx-auto px-5 sm:px-8`; no full-screen sections; root font-size only grows on 2800px+ screens (Kiernen is on 1440p and hated the old 125% zoom). Charcoal palette (bg `#141415`, panels `#1b1b1c`), not pure black. Shared utilities in globals.css: `.btn-primary`, `.btn-secondary`, `.card-lift`, `.section-band` (alternating strip), `.hero-spotlight` (soft top glow). Keep glows subtle, not gimmicky.
 - **Blackout theme** (Kiernen's choice, Dec 2026): black & white, square corners, Anton display headings (uppercase) + Inter body. Lives in `src/styles/globals.css`, scoped to `html.site-scale` (PageLayout pages), so games/overlays keep their colours. Decorative Tailwind hues (green, emerald, violet, purple, pink, cyan, amber, yellow…) are remapped to a neutral ramp there: `bg-green-500` renders white (black in light mode). Red/blue/indigo keep their colour (errors, YouTube, Discord). Don't reintroduce green/amber accents or gradient glows on site pages.
 - Brand assets in `public/assets/logos/`: `wordmark.png` (TRUEBEAST), `tb.png` (TB badge, also favicon/apple-touch icon)
 - `src/contexts/AuthContext.tsx` — Firebase Auth context (login/logout)
