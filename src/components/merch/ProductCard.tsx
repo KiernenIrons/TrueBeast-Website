@@ -42,7 +42,7 @@ export function ProductCard({ product }: { product: ProductSummary }) {
   return (
     <Link to={`/merch/${product.handle}`} className="group block" data-track={`merch_${product.handle}`}>
       <div className="glass rounded-2xl overflow-hidden border border-white/5 transition-all duration-300 group-hover:-translate-y-1 group-hover:border-green-500/30 group-hover:shadow-[0_10px_40px_rgba(34,197,94,0.08)]">
-        <div className="relative aspect-square bg-white/[0.03] overflow-hidden">
+        <div className="relative aspect-square rounded-xl bg-white/[0.03] overflow-hidden">
           {main ? (
             <>
               <img
@@ -95,7 +95,7 @@ export function ProductCard({ product }: { product: ProductSummary }) {
 export function ProductCardSkeleton() {
   return (
     <div className="glass rounded-2xl overflow-hidden border border-white/5 animate-pulse">
-      <div className="aspect-square bg-white/[0.04]" />
+      <div className="aspect-square rounded-xl bg-white/[0.04]" />
       <div className="p-4 space-y-2">
         <div className="h-3 w-1/3 rounded bg-white/[0.06]" />
         <div className="h-4 w-3/4 rounded bg-white/[0.08]" />

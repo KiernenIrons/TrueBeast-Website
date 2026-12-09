@@ -33,49 +33,51 @@
 }
 
 /* ══════════════════════════════════════════════════════════════════════════ */
-/* BLACKOUT THEME                                                            */
-/* Black & white, square corners, Anton headings. Scoped to html.site-scale  */
-/* (set by PageLayout), so games and OBS overlays keep their own colours.    */
-/* Decorative hues are remapped to a neutral ramp: bg-green-500 is white in   */
-/* dark mode and black in light mode, text-green-400 is near-white, etc.     */
-/* Red (errors, YouTube), blue and indigo (Discord) keep their colour.       */
+/* STREAM GLOW THEME                                                         */
+/* Kiernen's stream lighting: deep plum, an orange → magenta → purple glow at */
+/* the top of the page, orange accent (#fb7c37), rounded corners, Barlow      */
+/* Condensed headings (uppercase) + Inter body. Scoped to html.site-scale     */
+/* (set by PageLayout), so games and OBS overlays keep their own colours.     */
+/* Accent hues (green, emerald, lime, orange, amber, yellow) all map to the   */
+/* orange ramp below; teal/cyan/sky map to violet. Violet, purple, pink,      */
+/* red, blue and indigo keep their own colours.                               */
 /* ══════════════════════════════════════════════════════════════════════════ */
 @layer base {
   html.site-scale {
     --font-sans: 'Inter', system-ui, sans-serif;
-    --font-display: 'Anton', 'Impact', 'Arial Narrow', sans-serif;
-    --radius-xs: 0; --radius-sm: 0; --radius-md: 0; --radius-lg: 0;
-    --radius-xl: 0; --radius-2xl: 0; --radius-3xl: 0; --radius-4xl: 0;
+    --font-display: 'Barlow Condensed', 'Arial Narrow', system-ui, sans-serif;
 
-    --bo-50: #ffffff; --bo-100: #ffffff; --bo-200: #f5f5f5; --bo-300: #f5f5f5;
-    --bo-400: #e5e5e5; --bo-500: #ffffff; --bo-600: #e5e5e5; --bo-700: #a3a3a3;
-    --bo-800: #404040; --bo-900: #262626; --bo-950: #0a0a0a;
+    --ac-50: #fff4ec; --ac-100: #ffe4d1; --ac-200: #ffc9a3; --ac-300: #ffa66d;
+    --ac-400: #fd8f4c; --ac-500: #fb7c37; --ac-600: #e5631f; --ac-700: #bd4b14;
+    --ac-800: #8f3912; --ac-900: #5e2710; --ac-950: #2a1209;
 
-    --color-green-50: var(--bo-50); --color-green-100: var(--bo-100); --color-green-200: var(--bo-200); --color-green-300: var(--bo-300); --color-green-400: var(--bo-400); --color-green-500: var(--bo-500); --color-green-600: var(--bo-600); --color-green-700: var(--bo-700); --color-green-800: var(--bo-800); --color-green-900: var(--bo-900); --color-green-950: var(--bo-950);
-    --color-emerald-50: var(--bo-50); --color-emerald-100: var(--bo-100); --color-emerald-200: var(--bo-200); --color-emerald-300: var(--bo-300); --color-emerald-400: var(--bo-400); --color-emerald-500: var(--bo-500); --color-emerald-600: var(--bo-600); --color-emerald-700: var(--bo-700); --color-emerald-800: var(--bo-800); --color-emerald-900: var(--bo-900); --color-emerald-950: var(--bo-950);
-    --color-lime-50: var(--bo-50); --color-lime-100: var(--bo-100); --color-lime-200: var(--bo-200); --color-lime-300: var(--bo-300); --color-lime-400: var(--bo-400); --color-lime-500: var(--bo-500); --color-lime-600: var(--bo-600); --color-lime-700: var(--bo-700); --color-lime-800: var(--bo-800); --color-lime-900: var(--bo-900); --color-lime-950: var(--bo-950);
-    --color-teal-50: var(--bo-50); --color-teal-100: var(--bo-100); --color-teal-200: var(--bo-200); --color-teal-300: var(--bo-300); --color-teal-400: var(--bo-400); --color-teal-500: var(--bo-500); --color-teal-600: var(--bo-600); --color-teal-700: var(--bo-700); --color-teal-800: var(--bo-800); --color-teal-900: var(--bo-900); --color-teal-950: var(--bo-950);
-    --color-cyan-50: var(--bo-50); --color-cyan-100: var(--bo-100); --color-cyan-200: var(--bo-200); --color-cyan-300: var(--bo-300); --color-cyan-400: var(--bo-400); --color-cyan-500: var(--bo-500); --color-cyan-600: var(--bo-600); --color-cyan-700: var(--bo-700); --color-cyan-800: var(--bo-800); --color-cyan-900: var(--bo-900); --color-cyan-950: var(--bo-950);
-    --color-sky-50: var(--bo-50); --color-sky-100: var(--bo-100); --color-sky-200: var(--bo-200); --color-sky-300: var(--bo-300); --color-sky-400: var(--bo-400); --color-sky-500: var(--bo-500); --color-sky-600: var(--bo-600); --color-sky-700: var(--bo-700); --color-sky-800: var(--bo-800); --color-sky-900: var(--bo-900); --color-sky-950: var(--bo-950);
-    --color-violet-50: var(--bo-50); --color-violet-100: var(--bo-100); --color-violet-200: var(--bo-200); --color-violet-300: var(--bo-300); --color-violet-400: var(--bo-400); --color-violet-500: var(--bo-500); --color-violet-600: var(--bo-600); --color-violet-700: var(--bo-700); --color-violet-800: var(--bo-800); --color-violet-900: var(--bo-900); --color-violet-950: var(--bo-950);
-    --color-purple-50: var(--bo-50); --color-purple-100: var(--bo-100); --color-purple-200: var(--bo-200); --color-purple-300: var(--bo-300); --color-purple-400: var(--bo-400); --color-purple-500: var(--bo-500); --color-purple-600: var(--bo-600); --color-purple-700: var(--bo-700); --color-purple-800: var(--bo-800); --color-purple-900: var(--bo-900); --color-purple-950: var(--bo-950);
-    --color-fuchsia-50: var(--bo-50); --color-fuchsia-100: var(--bo-100); --color-fuchsia-200: var(--bo-200); --color-fuchsia-300: var(--bo-300); --color-fuchsia-400: var(--bo-400); --color-fuchsia-500: var(--bo-500); --color-fuchsia-600: var(--bo-600); --color-fuchsia-700: var(--bo-700); --color-fuchsia-800: var(--bo-800); --color-fuchsia-900: var(--bo-900); --color-fuchsia-950: var(--bo-950);
-    --color-pink-50: var(--bo-50); --color-pink-100: var(--bo-100); --color-pink-200: var(--bo-200); --color-pink-300: var(--bo-300); --color-pink-400: var(--bo-400); --color-pink-500: var(--bo-500); --color-pink-600: var(--bo-600); --color-pink-700: var(--bo-700); --color-pink-800: var(--bo-800); --color-pink-900: var(--bo-900); --color-pink-950: var(--bo-950);
-    --color-orange-50: var(--bo-50); --color-orange-100: var(--bo-100); --color-orange-200: var(--bo-200); --color-orange-300: var(--bo-300); --color-orange-400: var(--bo-400); --color-orange-500: var(--bo-500); --color-orange-600: var(--bo-600); --color-orange-700: var(--bo-700); --color-orange-800: var(--bo-800); --color-orange-900: var(--bo-900); --color-orange-950: var(--bo-950);
-    --color-amber-50: var(--bo-50); --color-amber-100: var(--bo-100); --color-amber-200: var(--bo-200); --color-amber-300: var(--bo-300); --color-amber-400: var(--bo-400); --color-amber-500: var(--bo-500); --color-amber-600: var(--bo-600); --color-amber-700: var(--bo-700); --color-amber-800: var(--bo-800); --color-amber-900: var(--bo-900); --color-amber-950: var(--bo-950);
-    --color-yellow-50: var(--bo-50); --color-yellow-100: var(--bo-100); --color-yellow-200: var(--bo-200); --color-yellow-300: var(--bo-300); --color-yellow-400: var(--bo-400); --color-yellow-500: var(--bo-500); --color-yellow-600: var(--bo-600); --color-yellow-700: var(--bo-700); --color-yellow-800: var(--bo-800); --color-yellow-900: var(--bo-900); --color-yellow-950: var(--bo-950);
+    --color-green-50: var(--ac-50); --color-green-100: var(--ac-100); --color-green-200: var(--ac-200); --color-green-300: var(--ac-300); --color-green-400: var(--ac-400); --color-green-500: var(--ac-500); --color-green-600: var(--ac-600); --color-green-700: var(--ac-700); --color-green-800: var(--ac-800); --color-green-900: var(--ac-900); --color-green-950: var(--ac-950);
+    --color-emerald-50: var(--ac-50); --color-emerald-100: var(--ac-100); --color-emerald-200: var(--ac-200); --color-emerald-300: var(--ac-300); --color-emerald-400: var(--ac-400); --color-emerald-500: var(--ac-500); --color-emerald-600: var(--ac-600); --color-emerald-700: var(--ac-700); --color-emerald-800: var(--ac-800); --color-emerald-900: var(--ac-900); --color-emerald-950: var(--ac-950);
+    --color-lime-50: var(--ac-50); --color-lime-100: var(--ac-100); --color-lime-200: var(--ac-200); --color-lime-300: var(--ac-300); --color-lime-400: var(--ac-400); --color-lime-500: var(--ac-500); --color-lime-600: var(--ac-600); --color-lime-700: var(--ac-700); --color-lime-800: var(--ac-800); --color-lime-900: var(--ac-900); --color-lime-950: var(--ac-950);
+    --color-orange-50: var(--ac-50); --color-orange-100: var(--ac-100); --color-orange-200: var(--ac-200); --color-orange-300: var(--ac-300); --color-orange-400: var(--ac-400); --color-orange-500: var(--ac-500); --color-orange-600: var(--ac-600); --color-orange-700: var(--ac-700); --color-orange-800: var(--ac-800); --color-orange-900: var(--ac-900); --color-orange-950: var(--ac-950);
+    --color-amber-50: var(--ac-50); --color-amber-100: var(--ac-100); --color-amber-200: var(--ac-200); --color-amber-300: var(--ac-300); --color-amber-400: var(--ac-400); --color-amber-500: var(--ac-500); --color-amber-600: var(--ac-600); --color-amber-700: var(--ac-700); --color-amber-800: var(--ac-800); --color-amber-900: var(--ac-900); --color-amber-950: var(--ac-950);
+    --color-yellow-50: var(--ac-50); --color-yellow-100: var(--ac-100); --color-yellow-200: var(--ac-200); --color-yellow-300: var(--ac-300); --color-yellow-400: var(--ac-400); --color-yellow-500: var(--ac-500); --color-yellow-600: var(--ac-600); --color-yellow-700: var(--ac-700); --color-yellow-800: var(--ac-800); --color-yellow-900: var(--ac-900); --color-yellow-950: var(--ac-950);
+    --color-teal-300: var(--color-violet-300); --color-teal-400: var(--color-violet-400); --color-teal-500: var(--color-violet-500); --color-teal-600: var(--color-violet-600);
+    --color-cyan-300: var(--color-violet-300); --color-cyan-400: var(--color-violet-400); --color-cyan-500: var(--color-violet-500); --color-cyan-600: var(--color-violet-600);
+    --color-sky-300: var(--color-violet-300); --color-sky-400: var(--color-violet-400); --color-sky-500: var(--color-violet-500); --color-sky-600: var(--color-violet-600);
   }
 
+  /* Dark mode: warm lavender greys instead of cold blue-greys. */
+  html.site-scale:not(.light) {
+    --gl-200: #efe6ec; --gl-300: #e0d2db; --gl-400: #c5b1bf; --gl-500: #a6909f;
+    --gl-600: #7f6a7b; --gl-700: #5a4757; --gl-800: #3a2a38; --gl-900: #261a25; --gl-950: #170d16;
+    --color-gray-200: var(--gl-200); --color-gray-300: var(--gl-300); --color-gray-400: var(--gl-400); --color-gray-500: var(--gl-500); --color-gray-600: var(--gl-600); --color-gray-700: var(--gl-700); --color-gray-800: var(--gl-800); --color-gray-900: var(--gl-900); --color-gray-950: var(--gl-950);
+    --color-neutral-200: var(--gl-200); --color-neutral-300: var(--gl-300); --color-neutral-400: var(--gl-400); --color-neutral-500: var(--gl-500); --color-neutral-600: var(--gl-600); --color-neutral-700: var(--gl-700); --color-neutral-800: var(--gl-800); --color-neutral-900: var(--gl-900); --color-neutral-950: var(--gl-950);
+  }
+
+  /* Light mode: orange text needs to be darker to stay readable. */
   html.light.site-scale {
-    --bo-50: #fafafa; --bo-100: #f5f5f5; --bo-200: #e5e5e5; --bo-300: #262626;
-    --bo-400: #171717; --bo-500: #0a0a0a; --bo-600: #262626; --bo-700: #404040;
-    --bo-800: #d4d4d4; --bo-900: #e5e5e5; --bo-950: #ffffff;
+    --ac-200: #9a3d12; --ac-300: #b4481a; --ac-400: #c2501a;
   }
 
   html.site-scale .font-display {
     text-transform: uppercase;
-    letter-spacing: 0.015em;
-    font-synthesis: none; /* Anton has one weight: never fake-bold it */
+    letter-spacing: 0.01em;
   }
 }
 
@@ -91,7 +93,7 @@
 @layer base {
   body {
     font-family: var(--font-sans);
-    background: #141415;
+    background: #1b1019;
     color: #ffffff;
     overflow-x: hidden;
     -webkit-font-smoothing: antialiased;
@@ -101,12 +103,13 @@
   ::-webkit-scrollbar { width: 6px; }
   ::-webkit-scrollbar-track { background: transparent; }
   ::-webkit-scrollbar-thumb {
-    background: #404040;
+    background: #5a3c58;
+    border-radius: 999px;
   }
 
   ::selection {
-    background: #ffffff;
-    color: #0a0a0a;
+    background: #fb7c37;
+    color: #1a0c08;
   }
 
   html.light {
@@ -117,7 +120,7 @@
   }
 
   html.light body {
-    background: #fafafa;
+    background: #faf6f8;
     color: #0a0a0a;
   }
 
@@ -139,8 +142,8 @@
   }
 
   html.light ::selection {
-    background: #0a0a0a;
-    color: #ffffff;
+    background: #fb7c37;
+    color: #1a0c08;
   }
 
   /* Light mode: nav + footer text contrast */
@@ -160,39 +163,51 @@
 /* ══════════════════════════════════════════════════════════════════════════ */
 @layer components {
   /* ── Glass Effects ──────────────────────────────────────────────────── */
-  /* "Glass" panels are solid charcoal panels now: flat, thin grey outline,
-   * a touch lighter than the page so sections read clearly. */
+  /* Panels: plum, slightly see-through so the top glow tints them. Rounded by
+   * default; a rounded-* utility on the element still wins. */
   .glass {
-    background: #1b1b1c;
-    border: 1px solid #2b2b2d;
+    background: rgba(38, 23, 38, 0.88);
+    border: 1px solid #3f2943;
+    border-radius: 1rem;
   }
 
   .glass-strong {
-    background: #1f1f20;
-    border: 1px solid #323234;
+    background: rgba(45, 27, 45, 0.92);
+    border: 1px solid #4a3150;
+    border-radius: 1rem;
   }
 
   /* Alternating full-width section background, for rhythm down the page. */
   .section-band {
-    background: #18181a;
-    border-top: 1px solid #232325;
-    border-bottom: 1px solid #232325;
+    background: rgba(34, 21, 34, 0.85);
+    border-top: 1px solid #3a2537;
+    border-bottom: 1px solid #3a2537;
   }
   html.light .section-band {
-    background: #f1f1f2;
-    border-color: #e4e4e7;
+    background: #f4edf1;
+    border-color: #eadde5;
   }
 
-  /* Soft light falling from the top of the hero. */
+  /* Extra warm light behind the hero, on top of the page glow. */
   .hero-spotlight {
     position: absolute;
     inset: -7rem 0 auto 0; /* start behind the fixed nav so there's no hard edge */
     height: 680px;
     pointer-events: none;
-    background: radial-gradient(ellipse 55% 75% at 50% 0%, rgba(255, 255, 255, 0.07), transparent 70%);
+    background: radial-gradient(ellipse 45% 70% at 25% 0%, rgba(251, 124, 55, 0.10), transparent 70%);
   }
   html.light .hero-spotlight {
-    background: radial-gradient(ellipse 55% 75% at 50% 0%, rgba(0, 0, 0, 0.035), transparent 70%);
+    background: radial-gradient(ellipse 45% 70% at 25% 0%, rgba(251, 124, 55, 0.08), transparent 70%);
+  }
+
+  /* Sign-in dialog panel */
+  .auth-panel {
+    background: #221522;
+    border: 1px solid #452d4a;
+  }
+  html.light .auth-panel {
+    background: #ffffff;
+    border-color: #eadde5;
   }
 
   /* Buttons */
@@ -206,29 +221,31 @@
     font-size: 0.875rem;
     font-weight: 600;
     border: 1px solid transparent;
+    border-radius: 0.75rem;
     transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.25s ease, transform 0.2s ease;
   }
   .btn-primary {
-    background: #ffffff;
-    color: #0a0a0a;
+    background: #fb7c37;
+    color: #1a0c08;
+    font-weight: 700;
+    box-shadow: 0 0 24px rgba(251, 124, 55, 0.22);
   }
   .btn-primary:hover {
-    background: #e7e7e7;
-    box-shadow: 0 0 28px rgba(255, 255, 255, 0.22);
+    background: #ff8d4d;
+    box-shadow: 0 0 32px rgba(251, 124, 55, 0.42);
   }
   .btn-secondary {
-    background: rgba(255, 255, 255, 0.04);
-    border-color: rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.05);
+    border-color: #5a3c58;
     color: #ffffff;
   }
   .btn-secondary:hover {
     background: rgba(255, 255, 255, 0.09);
-    border-color: rgba(255, 255, 255, 0.32);
+    border-color: #85597f;
   }
-  html.light .btn-primary { background: #0a0a0a; color: #ffffff; }
-  html.light .btn-primary:hover { background: #27272a; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18); }
-  html.light .btn-secondary { background: #ffffff; border-color: #d4d4d8; color: #0a0a0a; }
-  html.light .btn-secondary:hover { border-color: #0a0a0a; }
+  html.light .btn-primary:hover { box-shadow: 0 6px 22px rgba(251, 124, 55, 0.35); }
+  html.light .btn-secondary { background: #ffffff; border-color: #dccbd5; color: #1a0c14; }
+  html.light .btn-secondary:hover { border-color: #fb7c37; }
 
   /* Card hover: lift + brighter outline + soft shadow. */
   .card-lift {
@@ -243,13 +260,13 @@
   }
   .card-lift:hover .glass,
   .glass.card-lift:hover {
-    border-color: rgba(255, 255, 255, 0.3);
-    box-shadow: 0 16px 40px -16px rgba(0, 0, 0, 0.7);
+    border-color: rgba(251, 124, 55, 0.5);
+    box-shadow: 0 16px 40px -16px rgba(0, 0, 0, 0.7), 0 0 30px -10px rgba(251, 124, 55, 0.25);
   }
   html.light .card-lift:hover .glass,
   html.light .glass.card-lift:hover {
-    border-color: rgba(0, 0, 0, 0.35);
-    box-shadow: 0 16px 40px -18px rgba(0, 0, 0, 0.25);
+    border-color: rgba(251, 124, 55, 0.6);
+    box-shadow: 0 16px 40px -18px rgba(60, 20, 40, 0.25);
   }
 
   /* Light mode: solid white panels. Must stay in this layer (after .glass)
@@ -257,7 +274,7 @@
   html.light .glass,
   html.light .glass-strong {
     background: #ffffff;
-    border: 1px solid #e5e5e5;
+    border: 1px solid #eadde5;
   }
 
   /* ── Scroll Reveal ──────────────────────────────────────────────────── */
@@ -283,11 +300,11 @@
 
   .glass-hover:hover {
     transform: translateY(-2px);
-    border-color: #ffffff;
+    border-color: rgba(251, 124, 55, 0.6);
   }
 
   html.light .glass-hover:hover {
-    border-color: #0a0a0a;
+    border-color: #fb7c37;
   }
 
   .glass-glow {
@@ -300,7 +317,7 @@
     inset: -1px;
     border-radius: inherit;
     padding: 1px;
-    background: linear-gradient(135deg, rgba(255,255,255,0.6), transparent, rgba(255,255,255,0.35));
+    background: linear-gradient(135deg, rgba(251,124,55,0.7), transparent, rgba(150,90,255,0.55));
     -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
     mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
     -webkit-mask-composite: xor;
@@ -313,18 +330,13 @@
     opacity: 1;
   }
 
-  html.light .glass-glow::before {
-    background: linear-gradient(135deg, rgba(0,0,0,0.5), transparent, rgba(0,0,0,0.3));
-  }
-
   /* ── Text Gradient ──────────────────────────────────────────────────── */
-  /* Blackout: "gradient" headings are plain solid text. */
+  /* The stream lights: orange into pink into purple. */
   .text-gradient {
-    color: #ffffff;
-  }
-
-  html.light .text-gradient {
-    color: #0a0a0a;
+    background: linear-gradient(90deg, #fb7c37, #f0607a 55%, #a77bff);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
   }
 
   .text-3d-hero {
@@ -333,14 +345,14 @@
 
   /* ── Nav Dropdown ────────────────────────────────────────────────────── */
   .nav-dropdown {
-    background: #1b1b1c;
-    border: 1px solid #323234;
+    background: #241624;
+    border: 1px solid #452d4a;
     box-shadow: 0 16px 40px -12px rgba(0, 0, 0, 0.6);
   }
 
   html.light .nav-dropdown {
     background: #ffffff;
-    border: 1px solid #e5e5e5;
+    border: 1px solid #eadde5;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
   }
 
@@ -411,27 +423,23 @@ html.perf-mode .glass-strong {
   -webkit-backdrop-filter: none !important;
 }
 
-/* Blackout: solid "accent" fills turn white (black in light mode), so text
- * that was white on them flips to the opposite colour. !important, and placed
- * after html.light .text-white in the same layer, so it wins in both themes.
- * Translucent fills (bg-green-500/10) are separate classes and are not affected. */
+/* Stream Glow: solid orange "accent" fills get dark text (white on orange is
+ * hard to read). !important, and placed after html.light .text-white in the
+ * same layer, so it wins in both themes. Violet/purple/pink fills keep white
+ * text. Translucent fills (bg-green-500/10) are separate classes. */
 @layer base {
 html.site-scale :is(
   .bg-green-400, .bg-green-500, .bg-green-600, .bg-emerald-400, .bg-emerald-500, .bg-emerald-600,
-  .bg-teal-500, .bg-teal-600, .bg-cyan-500, .bg-cyan-600, .bg-sky-500, .bg-sky-600,
-  .bg-violet-400, .bg-violet-500, .bg-violet-600, .bg-purple-500, .bg-purple-600,
-  .bg-fuchsia-500, .bg-fuchsia-600, .bg-pink-400, .bg-pink-500, .bg-pink-600,
-  .bg-orange-500, .bg-orange-600, .bg-amber-400, .bg-amber-500, .bg-amber-600,
+  .bg-orange-400, .bg-orange-500, .bg-orange-600, .bg-amber-400, .bg-amber-500, .bg-amber-600,
   .bg-yellow-400, .bg-yellow-500, .bg-yellow-600, .bg-lime-400, .bg-lime-500,
-  .from-green-500, .from-green-600, .from-emerald-500, .from-emerald-600, .from-violet-500,
-  .from-purple-500, .from-pink-500, .from-cyan-500, .from-orange-500, .from-amber-500, .from-yellow-500
+  .from-green-500, .from-green-600, .from-emerald-500, .from-emerald-600,
+  .from-orange-500, .from-amber-500, .from-yellow-500
 ),
 html.site-scale :is(
   .bg-green-400, .bg-green-500, .bg-green-600, .bg-emerald-500, .bg-emerald-600,
-  .bg-violet-500, .bg-violet-600, .bg-purple-600, .bg-pink-500, .bg-amber-600,
-  .from-green-500, .from-violet-500, .from-pink-500, .from-cyan-500, .from-orange-500
+  .bg-orange-500, .bg-amber-600, .from-green-500, .from-orange-500
 ) .text-white {
-  color: var(--bo-950) !important;
+  color: #1a0c08 !important;
 }
 }
 

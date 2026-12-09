@@ -107,7 +107,7 @@ function VideoCard({ video, featured = false }: { video: Video; featured?: boole
             loading={featured ? 'eager' : 'lazy'}
           />
           <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
-          <span className="absolute top-3 left-3 bg-black/75 text-[#fff] text-[11px] font-semibold uppercase tracking-wider px-2.5 py-1">
+          <span className="absolute top-3 left-3 bg-black/75 text-[#fff] text-[11px] font-semibold uppercase tracking-wider px-2.5 py-1 rounded-md">
             {video.category}
           </span>
           <div
@@ -214,7 +214,7 @@ function HeroSection({ latest }: { latest?: Video }) {
 
           <h1 className="font-display text-5xl lg:text-6xl text-white leading-[0.95]">
             Hey, I'm Kiernen.
-            <span className="block text-neutral-500">Gaming &amp; good vibes.</span>
+            <span className="block text-gradient pb-1">Gaming &amp; good vibes.</span>
           </h1>
 
           <p className="text-gray-400 text-lg leading-relaxed mt-6 max-w-xl">
@@ -224,7 +224,7 @@ function HeroSection({ latest }: { latest?: Video }) {
 
           <div className="flex flex-wrap gap-3 mt-8">
             <a href={social.youtube ?? '#'} target="_blank" rel="noopener noreferrer" className="btn-primary" data-track="hero_watch_latest">
-              <Youtube className="w-5 h-5 text-red-500" />
+              <Youtube className="w-5 h-5" />
               Watch on YouTube
             </a>
             <a href={social.discord ?? 'https://discord.gg/Nk8vekY'} target="_blank" rel="noopener noreferrer" className="btn-secondary" data-track="hero_join_discord">
@@ -243,7 +243,7 @@ function HeroSection({ latest }: { latest?: Video }) {
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label={s.label}
-                  className="w-10 h-10 flex items-center justify-center border border-white/10 text-gray-400 hover:text-white hover:border-white/30 hover:bg-white/5 transition-all"
+                  className="w-10 h-10 rounded-xl flex items-center justify-center border border-white/10 text-gray-400 hover:text-white hover:border-white/30 hover:bg-white/5 transition-all"
                 >
                   {s.icon}
                 </a>
@@ -254,7 +254,7 @@ function HeroSection({ latest }: { latest?: Video }) {
 
         {latest && (
           <div className="relative">
-            <div className="absolute -inset-6 bg-white/[0.04] blur-3xl rounded-full pointer-events-none" aria-hidden />
+            <div className="absolute -inset-6 bg-orange-500/[0.10] blur-3xl rounded-full pointer-events-none" aria-hidden />
             <div className="relative">
               <VideoCard video={latest} featured />
             </div>
@@ -380,14 +380,14 @@ function CommunitySection() {
             <ul className="grid sm:grid-cols-2 gap-x-6 gap-y-3 mt-6">
               {features.map((f) => (
                 <li key={f.text} className="flex items-center gap-3 text-sm text-gray-300">
-                  <span className="w-8 h-8 shrink-0 flex items-center justify-center bg-white/5 border border-white/10 text-gray-200">{f.icon}</span>
+                  <span className="w-8 h-8 shrink-0 rounded-lg flex items-center justify-center bg-white/5 border border-white/10 text-gray-200">{f.icon}</span>
                   {f.text}
                 </li>
               ))}
             </ul>
             <div className="flex flex-wrap gap-3 mt-8">
               <a href={SITE_CONFIG.social.discord ?? 'https://discord.gg/Nk8vekY'} target="_blank" rel="noopener noreferrer" className="btn-primary">
-                <DiscordIcon size={18} className="text-indigo-500" />
+                <DiscordIcon size={18} />
                 Join the Discord
               </a>
               <Link to="/submit-review" className="btn-secondary" data-track="review_cta">
@@ -399,7 +399,7 @@ function CommunitySection() {
 
           <div className="relative grid sm:grid-cols-2 gap-3">
             {reviews.map((r) => (
-              <figure key={r.name} className="bg-white/[0.03] border border-white/10 p-4">
+              <figure key={r.name} className="bg-white/[0.03] border border-white/10 rounded-xl p-4">
                 <div className="flex items-center gap-2.5 mb-2.5">
                   <span className="w-8 h-8 shrink-0 rounded-full bg-neutral-200 text-neutral-900 flex items-center justify-center text-xs font-bold">
                     {r.name.charAt(0).toUpperCase()}

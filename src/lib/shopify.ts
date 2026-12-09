@@ -236,12 +236,18 @@ export async function fetchCart(cartId: string): Promise<Cart | null> {
   return data.cart ? toCart(data.cart) : null;
 }
 
-export async function createCart(variantId: string, quantity: number): Promise<Cart> {
+/** buyerEmail (a signed-in visitor's) pre-fills checkout, so the order is filed under their email. */
+export async function createCart(variantId: string, quantity: number, buyerEmail?: string | null): Promise<Cart> {
   const data = await storefront<any>(
-    `mutation Create($lines: [CartLineInput!]) {
-      cartCreate(input: { lines: $lines }) { cart { ${CART_FIELDS} } userErrors { message } }
+    `mutation Create($input: CartInput!) {
+      cartCreate(input: $input) { cart { ${CART_FIELDS} } userErrors { message } }
     }`,
-    { lines: [{ merchandiseId: variantId, quantity }] },
+    {
+      input: {
+        lines: [{ merchandiseId: variantId, quantity }],
+        ...(buyerEmail ? { buyerIdentity: { email: buyerEmail } } : {}),
+      },
+    },
   );
   firstUserError(data.cartCreate.userErrors);
   return toCart(data.cartCreate.cart);

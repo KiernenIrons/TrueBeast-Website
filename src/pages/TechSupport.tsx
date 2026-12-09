@@ -15,6 +15,7 @@ import {
 import PageLayout from '@/components/layout/PageLayout';
 import { SITE_CONFIG } from '@/config';
 import { FirebaseDB } from '@/lib/firebase';
+import { useAuth } from '@/contexts/AuthContext';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -272,6 +273,17 @@ function TicketForm() {
 
   const [submitting, setSubmitting] = useState(false);
   const [submittedId, setSubmittedId] = useState<string | null>(null);
+  const { user } = useAuth();
+
+  // Signed in: fill in name and email so the ticket lands on their account.
+  useEffect(() => {
+    if (!user) return;
+    setFormData((prev) => ({
+      ...prev,
+      name: prev.name || user.displayName || '',
+      email: prev.email || user.email || '',
+    }));
+  }, [user]);
 
   // ---- helpers ----
 
@@ -307,6 +319,7 @@ function TicketForm() {
       createdAt: now,
       updatedAt: now,
       responses: [],
+      ...(user ? { uid: user.uid } : {}),
     };
 
     // Persist ticket ID locally

@@ -10,6 +10,7 @@ import {
   updateCartLine,
   formatMoney,
 } from '@/lib/shopify';
+import { useAuth } from '@/contexts/AuthContext';
 
 const CART_KEY = 'tb_shop_cart_id';
 
@@ -38,6 +39,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [isOpen, setIsOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const { user } = useAuth();
 
   const save = (c: Cart | null) => {
     setCart(c);
@@ -93,11 +95,11 @@ export function CartProvider({ children }: { children: ReactNode }) {
             // The stored cart may have expired: start a fresh one.
           }
         }
-        return createCart(variantId, quantity);
+        return createCart(variantId, quantity, user?.email);
       });
       setIsOpen(true);
     },
-    [cart, run],
+    [cart, run, user],
   );
 
   const setLineQuantity = useCallback(

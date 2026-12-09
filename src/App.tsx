@@ -13,6 +13,7 @@ const MerchProduct = lazy(() => import('./pages/MerchProduct'))
 const MerchTrack = lazy(() => import('./pages/MerchTrack'))
 const Games = lazy(() => import('./pages/Games'))
 const Admin = lazy(() => import('./pages/Admin'))
+const Account = lazy(() => import('./pages/Account'))
 const ResumeBuilder = lazy(() => import('./pages/tools/ResumeBuilder'))
 const MultiChat = lazy(() => import('./pages/tools/MultiChat'))
 const ButtonBoard = lazy(() => import('./pages/tools/ButtonBoard'))
@@ -65,6 +66,7 @@ export default function App() {
         <Route path="/games" element={<Games />} />
         <Route path="/games/clout-clicker" element={<CloutClicker />} />
         <Route path="/admin" element={<Admin />} />
+        <Route path="/account" element={<Account />} />
         <Route path="/schedule" element={<Schedule />} />
         <Route path="/cards" element={<CardsLeaderboard />} />
         <Route path="/cards/u/:login" element={<CardsProfile />} />

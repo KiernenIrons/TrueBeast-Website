@@ -1,10 +1,11 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Menu, X, Sun, Moon, ChevronDown, Youtube, Shield, LogOut, LogIn, ShoppingBag } from 'lucide-react';
+import { Menu, X, Sun, Moon, ChevronDown, Youtube, Shield, LogOut, LogIn, ShoppingBag, User as UserIcon, Package, LifeBuoy } from 'lucide-react';
 import { useTheme } from '@/hooks/useTheme';
 import { DiscordIcon } from '@/components/shared/DiscordIcon';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCart } from '@/contexts/CartContext';
+import AuthModal from '@/components/auth/AuthModal';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -98,7 +99,7 @@ const btnBase =
 export default function Navigation() {
   const { isLight, toggle: toggleTheme } = useTheme();
   const location = useLocation();
-  const { user, loading, login, logout } = useAuth();
+  const { user, loading, isAdmin, logout, openAuth } = useAuth();
   const { count: cartCount, openCart } = useCart();
 
   const cartButton = cartCount > 0 && (
@@ -119,12 +120,6 @@ export default function Navigation() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
 
-  // Login modal state
-  const [showLogin, setShowLogin] = useState(false);
-  const [loginEmail, setLoginEmail] = useState('');
-  const [loginPassword, setLoginPassword] = useState('');
-  const [loginError, setLoginError] = useState('');
-  const [loginLoading, setLoginLoading] = useState(false);
 
   const navRef = useRef<HTMLDivElement>(null);
   const dropdownTimeouts = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
@@ -183,34 +178,32 @@ export default function Navigation() {
     [location.pathname],
   );
 
-  // ---- Login / Logout ----
-  const handleLogin = useCallback(
-    async (e: React.FormEvent) => {
-      e.preventDefault();
-      setLoginError('');
-      setLoginLoading(true);
-      try {
-        await login(loginEmail, loginPassword);
-        setShowLogin(false);
-        setLoginEmail('');
-        setLoginPassword('');
-      } catch {
-        setLoginError('Invalid email or password.');
-      } finally {
-        setLoginLoading(false);
-      }
-    },
-    [login, loginEmail, loginPassword],
-  );
-
+  // ---- Account ----
   const handleLogout = useCallback(async () => {
+    setOpenDropdown(null);
     await logout();
   }, [logout]);
 
-  const openLoginModal = useCallback(() => {
-    setLoginError('');
-    setShowLogin(true);
-  }, []);
+  const openLoginModal = useCallback(() => openAuth('signin'), [openAuth]);
+
+  const displayName = user?.displayName || user?.email?.split('@')[0] || 'Account';
+  const initial = displayName.charAt(0).toUpperCase();
+
+  const accountLinks = [
+    { label: 'My account', to: '/account', icon: <UserIcon className="w-4 h-4" /> },
+    { label: 'Orders', to: '/account#orders', icon: <Package className="w-4 h-4" /> },
+    { label: 'Support tickets', to: '/account#tickets', icon: <LifeBuoy className="w-4 h-4" /> },
+    ...(isAdmin ? [{ label: 'Admin panel', to: '/admin', icon: <Shield className="w-4 h-4" /> }] : []),
+  ];
+
+  const avatar = (size: string) =>
+    user?.photoURL ? (
+      <img src={user.photoURL} alt="" referrerPolicy="no-referrer" className={`${size} rounded-full object-cover`} />
+    ) : (
+      <span className={`${size} rounded-full bg-orange-500 text-[#1a0c08] text-xs font-bold flex items-center justify-center`}>
+        {initial}
+      </span>
+    );
 
   // ---- Render a single desktop nav item ----
   const renderNavLink = (item: NavItem) => {
@@ -340,7 +333,7 @@ export default function Navigation() {
         <div className="max-w-7xl mx-auto px-3 sm:px-8">
           <div
             className={`glass rounded-2xl px-6 py-4 transition-all duration-500 ${scrolled ? 'shadow-2xl shadow-black/50' : ''}`}
-            style={{ background: isLight ? 'rgba(255, 255, 255, 0.94)' : 'rgba(27, 27, 28, 0.92)', backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)' }}
+            style={{ background: isLight ? 'rgba(255, 255, 255, 0.94)' : 'rgba(30, 17, 28, 0.86)', backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)' }}
           >
             {/* ---- Main row: Logo | Center nav | Right controls ---- */}
             <div className="grid items-center gap-2" style={{ gridTemplateColumns: 'auto 1fr auto' }}>
@@ -377,24 +370,57 @@ export default function Navigation() {
 
                   {!loading && (
                     user ? (
-                      <>
-                        <Link
-                          to="/admin"
-                          className={`${btnBase} text-purple-400 hover:text-purple-300 flex items-center gap-2`}
-                        >
-                          <Shield className="w-4 h-4" />
-                          Admin
-                        </Link>
+                      <div
+                        className="relative"
+                        onMouseEnter={() => openDropdownFor('account')}
+                        onMouseLeave={() => closeDropdownFor('account')}
+                      >
                         <button
                           type="button"
-                          onClick={handleLogout}
-                          className={`${btnBase} flex items-center gap-2`}
-                          aria-label="Log out"
+                          onClick={() => setOpenDropdown((cur) => (cur === 'account' ? null : 'account'))}
+                          aria-haspopup="menu"
+                          aria-expanded={openDropdown === 'account'}
+                          className={`${btnBase} flex items-center gap-2 !pl-1.5`}
                         >
-                          <LogOut className="w-4 h-4" />
-                          Logout
+                          {avatar('w-6 h-6')}
+                          <span className="max-w-[7rem] truncate">{displayName}</span>
+                          <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-300 ${openDropdown === 'account' ? 'rotate-180' : ''}`} />
                         </button>
-                      </>
+                        <div
+                          role="menu"
+                          className={`nav-dropdown absolute right-0 top-full mt-2 w-60 rounded-xl shadow-2xl py-2 z-50 transition-all duration-200 origin-top-right ${
+                            openDropdown === 'account' ? 'opacity-100 scale-100 pointer-events-auto' : 'opacity-0 scale-95 pointer-events-none'
+                          }`}
+                        >
+                          <div className="px-4 pt-1.5 pb-3 mb-1 border-b border-white/10">
+                            <div className="text-sm font-semibold text-white truncate">{displayName}</div>
+                            <div className="text-xs text-gray-400 truncate">{user.email}</div>
+                          </div>
+                          {accountLinks.map((l) => (
+                            <Link
+                              key={l.label}
+                              to={l.to}
+                              role="menuitem"
+                              onClick={() => setOpenDropdown(null)}
+                              className={`flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-white/5 transition-colors ${
+                                l.to === '/admin' ? 'text-orange-300 hover:text-orange-200' : 'text-gray-200 hover:text-white'
+                              }`}
+                            >
+                              {l.icon}
+                              {l.label}
+                            </Link>
+                          ))}
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={handleLogout}
+                            className="w-full flex items-center gap-3 px-4 py-2.5 mt-1 border-t border-white/10 text-sm text-gray-300 hover:text-white hover:bg-white/5 transition-colors"
+                          >
+                            <LogOut className="w-4 h-4" />
+                            Sign out
+                          </button>
+                        </div>
+                      </div>
                     ) : (
                       <button
                         type="button"
@@ -402,7 +428,7 @@ export default function Navigation() {
                         className={`${btnBase} flex items-center gap-2`}
                       >
                         <LogIn className="w-4 h-4" />
-                        Login
+                        Sign in
                       </button>
                     )
                   )}
@@ -444,32 +470,53 @@ export default function Navigation() {
                 <div className="border-t border-white/10 mt-2 pt-2">
                   {user ? (
                     <>
-                      <Link
-                        to="/admin"
-                        className="flex items-center gap-3 px-4 py-3 text-sm font-medium text-purple-400 hover:text-purple-300 hover:bg-white/5 rounded-xl transition-all"
-                        onClick={() => setMobileOpen(false)}
-                      >
-                        <Shield className="w-4 h-4" />
-                        Admin Panel
-                      </Link>
+                      <div className="flex items-center gap-3 px-4 py-3">
+                        {avatar('w-8 h-8')}
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-white truncate">{displayName}</div>
+                          <div className="text-xs text-gray-400 truncate">{user.email}</div>
+                        </div>
+                      </div>
+                      {accountLinks.map((l) => (
+                        <Link
+                          key={l.label}
+                          to={l.to}
+                          className={`flex items-center gap-3 px-4 py-3 text-sm font-medium hover:bg-white/5 rounded-xl transition-all ${
+                            l.to === '/admin' ? 'text-orange-300 hover:text-orange-200' : 'text-gray-200 hover:text-white'
+                          }`}
+                          onClick={() => setMobileOpen(false)}
+                        >
+                          {l.icon}
+                          {l.label}
+                        </Link>
+                      ))}
                       <button
                         type="button"
                         onClick={() => { handleLogout(); setMobileOpen(false); }}
                         className="w-full flex items-center gap-3 px-4 py-3 text-sm font-medium text-gray-200 hover:text-white hover:bg-white/5 rounded-xl transition-all"
                       >
                         <LogOut className="w-4 h-4" />
-                        Logout
+                        Sign out
                       </button>
                     </>
                   ) : (
-                    <button
-                      type="button"
-                      onClick={() => { openLoginModal(); setMobileOpen(false); }}
-                      className="w-full flex items-center gap-3 px-4 py-3 text-sm font-medium text-gray-200 hover:text-white hover:bg-white/5 rounded-xl transition-all"
-                    >
-                      <LogIn className="w-4 h-4" />
-                      Login
-                    </button>
+                    <div className="flex gap-2 px-2 py-2">
+                      <button
+                        type="button"
+                        onClick={() => { openAuth('signin'); setMobileOpen(false); }}
+                        className="btn-secondary flex-1 rounded-xl"
+                      >
+                        <LogIn className="w-4 h-4" />
+                        Sign in
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { openAuth('register'); setMobileOpen(false); }}
+                        className="btn-primary flex-1 rounded-xl"
+                      >
+                        Create account
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>
@@ -478,77 +525,7 @@ export default function Navigation() {
         </div>
       </nav>
 
-      {/* ---- Login Modal ---- */}
-      {showLogin && (
-        <div
-          className="fixed inset-0 z-[100] flex items-center justify-center p-4"
-          onClick={() => setShowLogin(false)}
-        >
-          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
-          <div
-            className="relative rounded-2xl p-8 w-full max-w-sm border border-white/10 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-            style={{ background: isLight ? '#ffffff' : '#1b1b1c' }}
-          >
-            <div className="flex items-center justify-between mb-6">
-              <div className="flex items-center gap-2">
-                <Shield className="w-5 h-5 text-purple-400" />
-                <h2 className="text-white font-semibold text-lg">Admin Login</h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowLogin(false)}
-                className="text-gray-500 hover:text-white transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleLogin} className="flex flex-col gap-4">
-              <div>
-                <label className="text-gray-400 text-xs font-semibold uppercase tracking-wider block mb-1.5">
-                  Email
-                </label>
-                <input
-                  type="email"
-                  value={loginEmail}
-                  onChange={(e) => setLoginEmail(e.target.value)}
-                  placeholder="admin@example.com"
-                  required
-                  autoFocus
-                  className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white text-sm placeholder:text-gray-600 focus:outline-none focus:border-purple-500/50 transition-colors"
-                />
-              </div>
-
-              <div>
-                <label className="text-gray-400 text-xs font-semibold uppercase tracking-wider block mb-1.5">
-                  Password
-                </label>
-                <input
-                  type="password"
-                  value={loginPassword}
-                  onChange={(e) => setLoginPassword(e.target.value)}
-                  placeholder="••••••••"
-                  required
-                  className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white text-sm placeholder:text-gray-600 focus:outline-none focus:border-purple-500/50 transition-colors"
-                />
-              </div>
-
-              {loginError && (
-                <p className="text-red-400 text-sm text-center">{loginError}</p>
-              )}
-
-              <button
-                type="submit"
-                disabled={loginLoading}
-                className="w-full bg-purple-600/20 border border-purple-500/30 hover:bg-purple-600/30 text-purple-300 font-semibold rounded-xl py-3 text-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed mt-1"
-              >
-                {loginLoading ? 'Signing in…' : 'Sign In'}
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
+      <AuthModal />
     </>
   );
 }

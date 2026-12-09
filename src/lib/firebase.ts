@@ -36,6 +36,10 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signOut,
+  GoogleAuthProvider,
+  signInWithPopup,
+  sendPasswordResetEmail,
+  updateProfile,
   onAuthStateChanged as firebaseOnAuthStateChanged,
   type Auth,
   type User,
@@ -1059,6 +1063,48 @@ export const FirebaseDB = {
       throw new Error('Firebase is not configured.');
     }
     return createUserWithEmailAndPassword(_auth, email, password);
+  },
+
+  async googleSignIn(): Promise<UserCredential> {
+    _ensureApp();
+    if (!_isConfigured() || !_auth) throw new Error('Firebase is not configured.');
+    return signInWithPopup(_auth, new GoogleAuthProvider());
+  },
+
+  async sendPasswordReset(email: string): Promise<void> {
+    _ensureApp();
+    if (!_isConfigured() || !_auth) throw new Error('Firebase is not configured.');
+    await sendPasswordResetEmail(_auth, email);
+  },
+
+  async setDisplayName(name: string): Promise<void> {
+    _ensureApp();
+    if (!_auth?.currentUser) return;
+    await updateProfile(_auth.currentUser, { displayName: name });
+  },
+
+  /**
+   * Tickets that belong to a signed-in user: ones submitted while signed in
+   * (tagged with their uid) plus ones sent from the same email before they
+   * had an account. Each query fails quietly if Firestore rules refuse it.
+   */
+  async getTicketsForUser(uid: string, email: string | null): Promise<Ticket[]> {
+    _ensureApp();
+    if (!_isConfigured() || !_db) return [];
+    const db = _db;
+    const run = async (field: string, value: string) => {
+      try {
+        const snap = await _withTimeout(getDocs(query(collection(db, 'tickets'), where(field, '==', value))));
+        return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Ticket);
+      } catch (err) {
+        console.warn(`FirebaseDB.getTicketsForUser(${field}) failed:`, (err as Error).message);
+        return [];
+      }
+    };
+    const lists = await Promise.all([run('uid', uid), email ? run('email', email) : Promise.resolve([])]);
+    const byId = new Map<string, Ticket>();
+    for (const t of lists.flat()) byId.set(t.id, t);
+    return [...byId.values()].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   },
 
   async adminSignOut(): Promise<void> {

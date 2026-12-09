@@ -1,9 +1,10 @@
 import { useTheme } from '@/hooks/useTheme';
 
 // ---------------------------------------------------------------------------
-// Blackout theme background: flat black (white in light mode) with a faint
-// film-grain texture. The variant prop is kept so pages can still pass one,
-// but every variant looks the same now.
+// Stream Glow background: deep plum page with Kiernen's stream lighting at
+// the top (orange on the left, magenta in the middle, purple on the right),
+// plus a faint film grain. The glow scrolls away with the page. The variant
+// prop is kept so pages can still pass one, but every variant looks the same.
 // ---------------------------------------------------------------------------
 
 export type GradientVariant = 'green' | 'purple' | 'blue' | 'gold';
@@ -14,6 +15,16 @@ interface GradientBackgroundProps {
 
 const NOISE_SVG = `url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")`;
 
+const GLOW_DARK =
+  'radial-gradient(1000px 640px at 12% -6%, rgba(222, 92, 40, 0.55), transparent 70%),' +
+  'radial-gradient(860px 620px at 52% -4%, rgba(168, 36, 104, 0.45), transparent 70%),' +
+  'radial-gradient(980px 680px at 92% -6%, rgba(100, 50, 196, 0.55), transparent 70%)';
+
+const GLOW_LIGHT =
+  'radial-gradient(1000px 600px at 12% -8%, rgba(251, 124, 55, 0.20), transparent 70%),' +
+  'radial-gradient(860px 560px at 52% -6%, rgba(220, 70, 140, 0.12), transparent 70%),' +
+  'radial-gradient(980px 640px at 92% -8%, rgba(120, 80, 230, 0.16), transparent 70%)';
+
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 export default function GradientBackground(_props: GradientBackgroundProps) {
   const { isLight } = useTheme();
@@ -23,7 +34,12 @@ export default function GradientBackground(_props: GradientBackgroundProps) {
       <div
         aria-hidden
         className="pointer-events-none"
-        style={{ position: 'fixed', inset: 0, zIndex: -2, background: isLight ? '#fafafa' : '#141415' }}
+        style={{ position: 'fixed', inset: 0, zIndex: -3, background: isLight ? '#faf6f8' : '#1b1019' }}
+      />
+      <div
+        aria-hidden
+        className="pointer-events-none"
+        style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 900, zIndex: -2, background: isLight ? GLOW_LIGHT : GLOW_DARK }}
       />
       <div
         aria-hidden

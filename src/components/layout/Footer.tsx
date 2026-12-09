@@ -2,7 +2,7 @@ import { SITE_CONFIG } from '@/config';
 
 export default function Footer() {
   return (
-    <footer className="glass mt-auto border-t border-white/[0.06]">
+    <footer className="glass rounded-none mt-auto border-t border-white/[0.06]">
       <div className="mx-auto max-w-7xl px-5 sm:px-8 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-sm text-white/50">
         {/* Copyright */}
         <div className="flex items-center gap-3">
