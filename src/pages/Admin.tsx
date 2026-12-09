@@ -30,6 +30,8 @@ import {
   Microphone01,
 } from '@untitledui/icons';
 import RecordingsTab from './admin/RecordingsTab';
+import SiteSettingsTab from './admin/SiteSettingsTab';
+import { Settings as SettingsIcon } from 'lucide-react';
 import { Tabs, TabList, TabPanel, Tab } from '@/components/application/tabs/tabs';
 import { Button } from '@/components/base/buttons/button';
 import { GlassCard } from '@/components/shared/GlassCard';
@@ -6610,6 +6612,7 @@ const TAB_ITEMS = [
   { id: 'analytics',        label: 'Analytics',        permKey: 'analytics' },
   { id: 'recordings',       label: 'Recordings',       permKey: 'recordings', superOnly: true }, // the bot's admin API only trusts the super admin
   { id: 'admin',            label: 'Admin',            permKey: 'adminManagement' },
+  { id: 'site-settings',    label: 'Site Settings',    permKey: 'siteSettings', superOnly: true }, // Kiernen only (firestore.rules: isSuperAdmin)
 ];
 
 const ADMIN_TAB_KEY = 'tb_admin_tab';
@@ -6685,6 +6688,7 @@ function AdminDashboard() {
     'analytics':        <BarChart01 className="w-4 h-4 mr-1.5 inline-block" />,
     'recordings':       <Microphone01 className="w-4 h-4 mr-1.5 inline-block" />,
     'admin':            <Users01   className="w-4 h-4 mr-1.5 inline-block" />,
+    'site-settings':    <SettingsIcon className="w-4 h-4 mr-1.5 inline-block" />,
   };
 
   return (
@@ -6720,6 +6724,7 @@ function AdminDashboard() {
             <TabPanel id="analytics"        className="mt-2"><AnalyticsTab /></TabPanel>
             <TabPanel id="recordings"       className="mt-2"><RecordingsTab /></TabPanel>
             <TabPanel id="admin"            className="mt-2"><AdminManagementTab /></TabPanel>
+            <TabPanel id="site-settings"    className="mt-2"><SiteSettingsTab /></TabPanel>
           </Tabs>
         </div>
       </BotProvider>

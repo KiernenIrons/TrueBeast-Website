@@ -139,6 +139,11 @@ service cloud.firestore {
     match /giveawayEntries/{doc} {
       allow read, write: if isAdmin();
     }
+    // Site-wide feature toggles (Admin → Site Settings). Everyone reads, only Kiernen writes.
+    match /siteSettings/{doc} {
+      allow read:  if true;
+      allow write: if isSuperAdmin();
+    }
     match /botConfig/{doc} {
       // The home page reads the latest-videos list without signing in.
       allow get:         if doc == 'youtubeSlots';
