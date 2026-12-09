@@ -32,8 +32,7 @@ const DISCORD_URL = 'https://discord.gg/Nk8vekY';
 const YOUTUBE_URL = 'https://www.youtube.com/@RealTrueBeast';
 
 const homeDropdownItems: DropdownItem[] = [
-  { label: 'About', to: '/#about' },
-  { label: 'Content', to: '/#content' },
+  { label: 'Videos', to: '/#content' },
   { label: 'Merch', to: '/#merch' },
   { label: 'Discord', to: '/#discord' },
   { label: 'Connect', to: '/#connect' },
@@ -338,10 +337,10 @@ export default function Navigation() {
           scrolled ? 'py-2' : 'py-4'
         }`}
       >
-        <div className="max-w-[96rem] mx-auto px-3 sm:px-6">
+        <div className="max-w-7xl mx-auto px-3 sm:px-8">
           <div
             className={`glass rounded-2xl px-6 py-4 transition-all duration-500 ${scrolled ? 'shadow-2xl shadow-black/50' : ''}`}
-            style={{ background: isLight ? 'rgba(255, 255, 255, 0.94)' : 'rgba(10, 10, 10, 0.94)', backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)' }}
+            style={{ background: isLight ? 'rgba(255, 255, 255, 0.94)' : 'rgba(27, 27, 28, 0.92)', backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)' }}
           >
             {/* ---- Main row: Logo | Center nav | Right controls ---- */}
             <div className="grid items-center gap-2" style={{ gridTemplateColumns: 'auto 1fr auto' }}>
@@ -489,7 +488,7 @@ export default function Navigation() {
           <div
             className="relative rounded-2xl p-8 w-full max-w-sm border border-white/10 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
-            style={{ background: isLight ? '#ffffff' : '#0a0a0a' }}
+            style={{ background: isLight ? '#ffffff' : '#1b1b1c' }}
           >
             <div className="flex items-center justify-between mb-6">
               <div className="flex items-center gap-2">

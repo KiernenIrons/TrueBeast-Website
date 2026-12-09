@@ -76,7 +76,7 @@ export default function Merch() {
             Rep the <span className="text-green-500">Beast.</span>
           </h1>
           <p className="text-gray-400 text-lg leading-relaxed max-w-md mt-5">
-            Hoodies, tees and more with the TrueBeast eye. Made to order and shipped straight to your door.
+            Official TrueBeast hoodies, tees and more. Made to order and shipped straight to your door.
           </p>
           <div className="flex flex-wrap gap-3 mt-8">
             <button type="button" onClick={scrollToShop} className={btnPrimary}>

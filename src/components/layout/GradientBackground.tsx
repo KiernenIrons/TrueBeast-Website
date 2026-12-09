@@ -23,7 +23,7 @@ export default function GradientBackground(_props: GradientBackgroundProps) {
       <div
         aria-hidden
         className="pointer-events-none"
-        style={{ position: 'fixed', inset: 0, zIndex: -2, background: isLight ? '#fafafa' : '#0a0a0a' }}
+        style={{ position: 'fixed', inset: 0, zIndex: -2, background: isLight ? '#fafafa' : '#141415' }}
       />
       <div
         aria-hidden

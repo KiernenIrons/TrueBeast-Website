@@ -91,7 +91,7 @@
 @layer base {
   body {
     font-family: var(--font-sans);
-    background: #0a0a0a;
+    background: #141415;
     color: #ffffff;
     overflow-x: hidden;
     -webkit-font-smoothing: antialiased;
@@ -160,15 +160,96 @@
 /* ══════════════════════════════════════════════════════════════════════════ */
 @layer components {
   /* ── Glass Effects ──────────────────────────────────────────────────── */
-  /* "Glass" panels are solid blackout panels now: flat, thin grey outline. */
+  /* "Glass" panels are solid charcoal panels now: flat, thin grey outline,
+   * a touch lighter than the page so sections read clearly. */
   .glass {
-    background: #0f0f0f;
-    border: 1px solid #262626;
+    background: #1b1b1c;
+    border: 1px solid #2b2b2d;
   }
 
   .glass-strong {
-    background: #121212;
-    border: 1px solid #2e2e2e;
+    background: #1f1f20;
+    border: 1px solid #323234;
+  }
+
+  /* Alternating full-width section background, for rhythm down the page. */
+  .section-band {
+    background: #18181a;
+    border-top: 1px solid #232325;
+    border-bottom: 1px solid #232325;
+  }
+  html.light .section-band {
+    background: #f1f1f2;
+    border-color: #e4e4e7;
+  }
+
+  /* Soft light falling from the top of the hero. */
+  .hero-spotlight {
+    position: absolute;
+    inset: -7rem 0 auto 0; /* start behind the fixed nav so there's no hard edge */
+    height: 680px;
+    pointer-events: none;
+    background: radial-gradient(ellipse 55% 75% at 50% 0%, rgba(255, 255, 255, 0.07), transparent 70%);
+  }
+  html.light .hero-spotlight {
+    background: radial-gradient(ellipse 55% 75% at 50% 0%, rgba(0, 0, 0, 0.035), transparent 70%);
+  }
+
+  /* Buttons */
+  .btn-primary,
+  .btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    padding: 0.8rem 1.4rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    border: 1px solid transparent;
+    transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.25s ease, transform 0.2s ease;
+  }
+  .btn-primary {
+    background: #ffffff;
+    color: #0a0a0a;
+  }
+  .btn-primary:hover {
+    background: #e7e7e7;
+    box-shadow: 0 0 28px rgba(255, 255, 255, 0.22);
+  }
+  .btn-secondary {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #ffffff;
+  }
+  .btn-secondary:hover {
+    background: rgba(255, 255, 255, 0.09);
+    border-color: rgba(255, 255, 255, 0.32);
+  }
+  html.light .btn-primary { background: #0a0a0a; color: #ffffff; }
+  html.light .btn-primary:hover { background: #27272a; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18); }
+  html.light .btn-secondary { background: #ffffff; border-color: #d4d4d8; color: #0a0a0a; }
+  html.light .btn-secondary:hover { border-color: #0a0a0a; }
+
+  /* Card hover: lift + brighter outline + soft shadow. */
+  .card-lift {
+    transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .card-lift:hover {
+    transform: translateY(-3px);
+  }
+  .card-lift .glass,
+  .glass.card-lift {
+    transition: border-color 0.3s ease, box-shadow 0.3s ease;
+  }
+  .card-lift:hover .glass,
+  .glass.card-lift:hover {
+    border-color: rgba(255, 255, 255, 0.3);
+    box-shadow: 0 16px 40px -16px rgba(0, 0, 0, 0.7);
+  }
+  html.light .card-lift:hover .glass,
+  html.light .glass.card-lift:hover {
+    border-color: rgba(0, 0, 0, 0.35);
+    box-shadow: 0 16px 40px -18px rgba(0, 0, 0, 0.25);
   }
 
   /* Light mode: solid white panels. Must stay in this layer (after .glass)
@@ -252,8 +333,9 @@
 
   /* ── Nav Dropdown ────────────────────────────────────────────────────── */
   .nav-dropdown {
-    background: #0a0a0a;
-    border: 1px solid #2e2e2e;
+    background: #1b1b1c;
+    border: 1px solid #323234;
+    box-shadow: 0 16px 40px -12px rgba(0, 0, 0, 0.6);
   }
 
   html.light .nav-dropdown {
@@ -367,14 +449,12 @@ html.perf-mode * {
 }
 
 /* ── Big-screen scaling ───────────────────────────────────────────────────
- * Tailwind sizes (text, spacing, max-w-[..rem]) are rem-based, so bumping the
- * root font size scales the whole UI up on large monitors. Only applied while
- * a PageLayout page is mounted (class set in PageLayout), so OBS overlays and
- * full-screen games keep their exact pixel sizes.
+ * Tailwind sizes are rem-based, so bumping the root font size scales the whole
+ * UI. Kept gentle on purpose: normal monitors (incl. 1440p) get standard
+ * sizing; only very wide/4K screens get a small bump. Only applied while a
+ * PageLayout page is mounted, so OBS overlays and games keep pixel sizes.
  */
 @layer base {
-  @media (min-width: 1600px) { html.site-scale { font-size: 17px; } }
-  @media (min-width: 1920px) { html.site-scale { font-size: 18px; } }
-  @media (min-width: 2300px) { html.site-scale { font-size: 20px; } }
-  @media (min-width: 3000px) { html.site-scale { font-size: 24px; } }
+  @media (min-width: 2800px) { html.site-scale { font-size: 18px; } }
+  @media (min-width: 3400px) { html.site-scale { font-size: 20px; } }
 }

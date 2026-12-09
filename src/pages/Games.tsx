@@ -29,7 +29,7 @@ const GAMES = [
 export default function Games() {
   return (
     <PageLayout gradientVariant="green" title="Games | TrueBeast">
-      <div className="max-w-[96rem] mx-auto px-4 sm:px-6 py-10 sm:py-16">
+      <div className="max-w-7xl mx-auto px-5 sm:px-8 py-10 sm:py-16">
         {/* Header */}
         <div className="text-center mb-10 sm:mb-16">
           <span className="text-green-400 text-sm font-semibold uppercase tracking-widest mb-3 block">
