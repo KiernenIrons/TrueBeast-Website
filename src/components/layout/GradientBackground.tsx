@@ -16,9 +16,9 @@ interface GradientBackgroundProps {
 const NOISE_SVG = `url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")`;
 
 const GLOW_DARK =
-  'radial-gradient(1000px 640px at 12% -6%, rgba(222, 92, 40, 0.55), transparent 70%),' +
-  'radial-gradient(860px 620px at 52% -4%, rgba(168, 36, 104, 0.45), transparent 70%),' +
-  'radial-gradient(980px 680px at 92% -6%, rgba(100, 50, 196, 0.55), transparent 70%)';
+  'radial-gradient(max(1000px, 42%) 680px at 12% -6%, rgba(226, 96, 42, 0.62), transparent 70%),' +
+  'radial-gradient(max(860px, 36%) 660px at 52% -4%, rgba(176, 40, 110, 0.52), transparent 70%),' +
+  'radial-gradient(max(980px, 42%) 720px at 92% -6%, rgba(104, 54, 204, 0.62), transparent 70%)';
 
 const GLOW_LIGHT =
   'radial-gradient(1000px 600px at 12% -8%, rgba(251, 124, 55, 0.20), transparent 70%),' +
