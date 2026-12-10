@@ -233,7 +233,7 @@ function PreferencesPanel() {
           on={prefs.hideSnow}
           onChange={(v) => setPref('hideSnow', v)}
           label="Hide seasonal effects"
-          hint={snow ? "Snow is falling on the site right now. Switch this on to hide it just for you." : 'Hides things like snow when they are switched on for the site.'}
+          hint={snow ? "Snow is falling on the site right now. Switch this on to hide it, and other holiday effects like fireworks, just for you." : 'Hides holiday effects like snow, fireworks and hearts just for you.'}
         />
       </div>
       <p className="text-xs text-gray-500 mt-5">These settings are saved in this browser.</p>

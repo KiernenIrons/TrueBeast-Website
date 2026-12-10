@@ -214,6 +214,16 @@
     background: linear-gradient(120deg, rgba(222,92,40,0.30), rgba(168,36,104,0.26) 45%, rgba(100,50,196,0.32)), #221422;
     box-shadow: 0 0 60px rgba(170, 70, 210, 0.20);
   }
+  .tb-countdown {
+    border: 1px solid #813a63;
+    background: linear-gradient(120deg, rgba(222,92,40,0.28), rgba(168,36,104,0.24) 45%, rgba(100,50,196,0.30)), rgba(34, 20, 34, 0.9);
+    box-shadow: 0 0 40px rgba(170, 70, 210, 0.16);
+  }
+  html.light .tb-countdown {
+    border-color: #dcc3d2;
+    background: linear-gradient(120deg, rgba(250,120,60,0.18), rgba(214,60,138,0.12) 45%, rgba(122,70,224,0.18)), #ffffff;
+    box-shadow: 0 8px 28px rgba(150, 70, 170, 0.12);
+  }
   html.light .tb-media {
     background: #efe6ea;
     border-color: #e3d6dd;

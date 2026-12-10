@@ -12,9 +12,18 @@ import { getFirestoreDb } from '@/lib/firebase';
 export interface SiteSettings {
   /** Gentle snowfall that settles on headings, images and cards. */
   snow: boolean;
+  /** New Year: fireworks bursting in the background now and then. */
+  fireworks: boolean;
+  /** New Year: a countdown strip under the header (December 1 to January 1). */
+  newYearCountdown: boolean;
+  /** Valentine's Day: hearts floating up the page. */
+  hearts: boolean;
+  /** Halloween: bats flitting across the page. */
+  bats: boolean;
 }
 
-const DEFAULTS: SiteSettings = { snow: false };
+const DEFAULTS: SiteSettings = { snow: false, fireworks: false, newYearCountdown: false, hearts: false, bats: false };
+const KEYS = Object.keys(DEFAULTS) as (keyof SiteSettings)[];
 const CACHE_KEY = 'tb_site_settings';
 const DOC_PATH = ['siteSettings', 'public'] as const;
 
@@ -41,7 +50,8 @@ function start() {
       // Offline, Firestore reports an empty doc from its cache: keep the localStorage value instead.
       if (snap.metadata.fromCache && !snap.exists()) return;
       const d = snap.data() ?? {};
-      state = { ...DEFAULTS, snow: d.snow === true };
+      state = { ...DEFAULTS };
+      for (const k of KEYS) state[k] = d[k] === true;
       localStorage.setItem(CACHE_KEY, JSON.stringify(state));
       listeners.forEach((l) => l());
     },

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Snowflake } from 'lucide-react';
+import { Snowflake, Sparkles, Timer, Heart, Moon } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { GlassCard } from '@/components/shared/GlassCard';
 import { saveSiteSettings, useSiteSettings, type SiteSettings } from '@/lib/siteSettings';
@@ -15,15 +15,33 @@ interface Feature {
   icon: React.ReactNode;
 }
 
-const THEME_FEATURES: Feature[] = [
+const GROUPS: { title: string; features: Feature[] }[] = [
   {
-    key: 'snow',
-    label: 'Snow',
-    description: 'Snow falls gently over the site and settles on headings, images and cards.',
-    icon: <Snowflake className="w-5 h-5" />,
+    title: 'Christmas & winter',
+    features: [
+      { key: 'snow', label: 'Snow', description: 'Snow falls gently over the site and settles on headings, images and cards.', icon: <Snowflake className="w-5 h-5" /> },
+    ],
+  },
+  {
+    title: 'New Year',
+    features: [
+      { key: 'newYearCountdown', label: 'Countdown', description: 'A countdown strip under the header from December 1. At midnight it says Happy New Year and sets off a fireworks finale. Preview it: add ?nyTest=15 to any page URL.', icon: <Timer className="w-5 h-5" /> },
+      { key: 'fireworks', label: 'Fireworks', description: 'Fireworks burst in the background every few seconds.', icon: <Sparkles className="w-5 h-5" /> },
+    ],
+  },
+  {
+    title: "Valentine's Day",
+    features: [
+      { key: 'hearts', label: 'Hearts', description: 'Hearts float gently up the page.', icon: <Heart className="w-5 h-5" /> },
+    ],
+  },
+  {
+    title: 'Halloween',
+    features: [
+      { key: 'bats', label: 'Bats', description: 'Bats flap across the page now and then.', icon: <Moon className="w-5 h-5" /> },
+    ],
   },
 ];
-
 export default function SiteSettingsTab() {
   const { user } = useAuth();
   const settings = useSiteSettings();
@@ -49,16 +67,17 @@ export default function SiteSettingsTab() {
     <div className="max-w-3xl space-y-6">
       <div>
         <h2 className="text-xl font-bold font-display text-white">Site settings</h2>
-        <p className="text-gray-400 text-sm mt-1">Turn site-wide features on and off. Changes show for everyone instantly.</p>
+        <p className="text-gray-400 text-sm mt-1">Turn site-wide holiday effects on and off. Changes show for everyone instantly. Visitors can hide effects for themselves in Account → Preferences.</p>
       </div>
 
       {error && (
         <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">{error}</div>
       )}
 
-      <section className="space-y-3">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-500">Themes</h3>
-        {THEME_FEATURES.map((f) => {
+      {GROUPS.map((g) => (
+      <section key={g.title} className="space-y-3">
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-500">{g.title}</h3>
+        {g.features.map((f) => {
           const on = settings[f.key];
           return (
             <GlassCard key={f.key} className="p-5 flex items-center gap-4">
@@ -84,6 +103,7 @@ export default function SiteSettingsTab() {
           );
         })}
       </section>
+      ))}
     </div>
   );
 }
