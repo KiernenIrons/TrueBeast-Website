@@ -22,14 +22,39 @@ const MAX_PILE = 9;     // px, tallest a drift gets
 const MELT = 0.0006;    // px per frame
 const LAND_CHANCE = 0.7;
 const LEDGE = 5;        // px; a bigger step between columns splits a drift
-const MAX_SLOPE = 1;    // steeper than 45°: snow slides off
+const MAX_SLOPE = 0.9;  // steeper than this: snow slides off
+
+// How deep snow can get on column j: full on flat ground, thinning to
+// nothing as the surface underneath gets steeper (rounded corners, curves).
+function pileCap(base: Float32Array, j: number): number {
+  const here = base[j];
+  const l = j > 0 && Number.isFinite(base[j - 1]) ? base[j - 1] : here;
+  const r = j < base.length - 1 && Number.isFinite(base[j + 1]) ? base[j + 1] : here;
+  const slope = Math.abs(r - l) / (2 * BIN);
+  return MAX_PILE * Math.max(0, 1 - slope / MAX_SLOPE) ** 1.5;
+}
 
 type Kind = 'text' | 'img' | 'box';
 interface Flake { x: number; y: number; r: number; vy: number; sway: number; phase: number; o: number }
-interface Surface { el: Element; kind: Kind }
+// clip: for a picture inside a rounded frame that clips it (overflow hidden),
+// the frame: its edges and corners are what you see, not the picture's box
+// (which may also be zoomed past the frame on hover).
+interface Surface { el: Element; kind: Kind; clip: Element | null }
+
+function clippingFrame(el: Element): Element | null {
+  let p = el.parentElement;
+  for (let i = 0; p && i < 3; i++, p = p.parentElement) {
+    const cs = getComputedStyle(p);
+    if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') return p;
+  }
+  return null;
+}
 interface Live { left: number; top: number; width: number; pile: Float32Array; base: Float32Array }
 
 const profiles = new WeakMap<Element, { key: string; prof: Float32Array }>();
+// Pictures with see-through areas (logos): snow follows the drawn shape.
+const shapedImages = new WeakSet<Element>();
+const imageShaped = (el: Element) => shapedImages.has(el);
 const scratch = document.createElement('canvas');
 const sctx = scratch.getContext('2d', { willReadFrequently: true });
 const range = document.createRange();
@@ -150,7 +175,11 @@ function surfaceProfile(s: Surface, r: DOMRect): Float32Array {
   if (cached && cached.key === key) return cached.prof;
   let prof: Float32Array;
   if (s.kind === 'text') prof = textProfile(el, r);
-  else prof = (s.kind === 'img' && imageProfile(el as HTMLImageElement, r.width, r.height)) || boxProfile(el, r.width, r.height);
+  else {
+    const shape = s.kind === 'img' ? imageProfile(el as HTMLImageElement, r.width, r.height) : null;
+    if (shape) shapedImages.add(el); else shapedImages.delete(el);
+    prof = shape || boxProfile(el, r.width, r.height);
+  }
   profiles.set(el, { key, prof });
   return prof;
 }
@@ -201,10 +230,14 @@ export default function SnowLayer() {
     let surfaces: Surface[] = [];
     const piles = new WeakMap<Element, Float32Array>();
     const refreshSurfaces = () => {
-      surfaces = [...document.querySelectorAll(TARGETS)].map((el) => ({
-        el,
-        kind: /^H[1-3]$/.test(el.tagName) ? 'text' : el instanceof HTMLImageElement ? 'img' : 'box',
-      }));
+      const els = [...document.querySelectorAll(TARGETS)];
+      const targeted = new Set(els);
+      surfaces = els.map((el) => {
+        const kind: Kind = /^H[1-3]$/.test(el.tagName) ? 'text' : el instanceof HTMLImageElement ? 'img' : 'box';
+        const frame = kind === 'img' ? clippingFrame(el) : null;
+        // A frame that is itself a snow surface (a card) already gets snow.
+        return { el, kind, clip: frame && !targeted.has(frame) ? frame : null };
+      });
     };
     refreshSurfaces();
     const refreshTimer = window.setInterval(refreshSurfaces, 1500);
@@ -256,9 +289,15 @@ export default function SnowLayer() {
       // Visible surfaces this frame.
       const live: Live[] = [];
       for (const s of surfaces) {
-        const r = s.el.getBoundingClientRect();
+        let r = s.el.getBoundingClientRect();
         if (r.width < 24 || r.height < 8 || r.bottom < 0 || r.top > h) continue;
-        const base = surfaceProfile(s, r);
+        let base = surfaceProfile(s, r);
+        if (s.clip && !imageShaped(s.el)) {
+          // Opaque picture in a clipping frame: settle on the frame instead.
+          r = s.clip.getBoundingClientRect();
+          if (r.width < 24 || r.height < 8) continue;
+          base = surfaceProfile({ el: s.clip, kind: 'box', clip: null }, r);
+        }
         let pile = piles.get(s.el);
         if (!pile || pile.length !== base.length) {
           pile = new Float32Array(base.length);
@@ -291,7 +330,7 @@ export default function SnowLayer() {
                 if (j < 0 || j >= L.pile.length) continue;
                 // Stay on this surface: no spilling over a ledge or into a gap.
                 if (!(Math.abs(L.base[j] - L.base[i]) < LEDGE)) continue;
-                L.pile[j] = Math.min(MAX_PILE, L.pile[j] + add * (1 - Math.abs(k) / 4));
+                L.pile[j] = Math.min(pileCap(L.base, j), L.pile[j] + add * (1 - Math.abs(k) / 4));
               }
               landed = true;
               break;
