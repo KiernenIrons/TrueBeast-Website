@@ -71,6 +71,10 @@ if (initialIsLight) {
 // bad measurement can't permanently kill glass effects across visits.
 const cachedPerf: string | null = localStorage.getItem(PERF_KEY);
 
+// The visitor chose "Reduce effects" (Account → Preferences): always on.
+const reducePref: boolean = localStorage.getItem('tb-reduce-effects') === '1';
+if (reducePref) root.classList.add(PERF_CLASS);
+
 // Respect OS "reduce motion" preference as an explicit opt-in.
 if (
   typeof window.matchMedia === 'function' &&
@@ -152,7 +156,7 @@ function measureFps(): void {
 
 window.addEventListener('load', () => {
   // If the device previously proved fast, skip measurement entirely.
-  if (cachedPerf === 'fast') return;
+  if (cachedPerf === 'fast' || reducePref) return;
   // Wait for Babel/React/fonts to finish their initial burst before measuring.
   setTimeout(measureFps, FPS_SETTLE_DELAY_MS);
 });

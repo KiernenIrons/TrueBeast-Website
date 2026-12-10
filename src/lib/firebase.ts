@@ -1137,13 +1137,19 @@ export const FirebaseDB = {
     await _withTimeout(setDoc(doc(_db, 'userProfiles', u.uid), { photo, updatedAt: new Date().toISOString() }));
   },
 
-  watchProfile(uid: string, cb: (profile: { photo: string | null } | null) => void): Unsubscribe {
+  /** Live profile doc. failed=true when the listener died (e.g. rules
+   * refused it); the caller can subscribe again later. */
+  watchProfile(uid: string, cb: (profile: { photo: string | null } | null, failed?: boolean) => void): Unsubscribe {
     _ensureApp();
     if (!_db) { cb(null); return () => {}; }
     return onSnapshot(
       doc(_db, 'userProfiles', uid),
-      (snap) => cb(snap.exists() ? { photo: (snap.data().photo as string | null) ?? null } : null),
-      () => cb(null),
+      (snap) => {
+        // Offline/cached "no doc yet" isn't an answer: wait for the server.
+        if (snap.metadata.fromCache && !snap.exists()) return;
+        cb(snap.exists() ? { photo: (snap.data().photo as string | null) ?? null } : null);
+      },
+      () => cb(null, true),
     );
   },
 

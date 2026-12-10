@@ -23,6 +23,8 @@ interface AuthContextValue {
   displayName: string;
   /** Re-read the account after changing the username or email. */
   refreshUser: () => Promise<void>;
+  /** Show a just-saved (or removed) photo straight away, before Firestore echoes it back. */
+  setLocalPhoto: (photo: string | null) => void;
   /** The site-wide sign-in / create-account dialog. */
   authModal: AuthModalMode | null;
   openAuth: (mode?: AuthModalMode) => void;
@@ -44,7 +46,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     setCustomPhoto(null);
     if (!user) return;
-    return FirebaseDB.watchProfile(user.uid, (p) => setCustomPhoto(p?.photo ?? null));
+    let unsub = () => {};
+    let retry = 0;
+    const listen = () => {
+      unsub = FirebaseDB.watchProfile(user.uid, (p, failed) => {
+        if (failed) { retry = window.setTimeout(listen, 8000); return; }
+        setCustomPhoto(p?.photo ?? null);
+      });
+    };
+    listen();
+    return () => { unsub(); window.clearTimeout(retry); };
   }, [user]);
 
   const refreshUser = useCallback(async () => {
@@ -52,7 +63,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setVersion((v) => v + 1);
   }, [user]);
 
-  const photo = customPhoto || user?.photoURL || null;
+  // customPhoto: a data URL, "" = the user removed their photo (show none,
+  // not even Google's), null = never set (use the sign-in provider's).
+  const photo = customPhoto === '' ? null : customPhoto || user?.photoURL || null;
   const displayName = user?.displayName || user?.email?.split('@')[0] || 'Account';
 
   useEffect(() => {
@@ -110,7 +123,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, isAdmin, adminLoading, login, register, loginWithGoogle, resetPassword, logout, photo, displayName, refreshUser, authModal, openAuth, closeAuth }}
+      value={{ user, loading, isAdmin, adminLoading, login, register, loginWithGoogle, resetPassword, logout, photo, displayName, refreshUser, setLocalPhoto: setCustomPhoto, authModal, openAuth, closeAuth }}
     >
       {children}
     </AuthContext.Provider>

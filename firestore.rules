@@ -139,19 +139,21 @@ service cloud.firestore {
     match /giveawayEntries/{doc} {
       allow read, write: if isAdmin();
     }
-    // Site-wide feature toggles (Admin → Site Settings). Everyone reads, only Kiernen writes.
-    // Profile photos (Account page): a small JPEG data URL per user. Anyone
-    // may view them; only the owner may set or remove theirs.
+    // Profile photos (Account page): a small JPEG data URL per user ('' = the
+    // user removed their photo). Anyone may view them; only the owner may set
+    // or remove theirs.
     match /userProfiles/{uid} {
       allow read: if true;
       allow create, update: if signedIn() && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['photo', 'updatedAt'])
         && (request.resource.data.photo == null
+            || request.resource.data.photo == ''
             || (request.resource.data.photo is string
                 && request.resource.data.photo.size() < 200000
                 && request.resource.data.photo.matches('data:image/jpeg;base64,.*')));
       allow delete: if signedIn() && request.auth.uid == uid;
     }
+    // Site-wide feature toggles (Admin → Site Settings). Everyone reads, only Kiernen writes.
     match /siteSettings/{doc} {
       allow read:  if true;
       allow write: if isSuperAdmin();

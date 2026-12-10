@@ -2,10 +2,11 @@ import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Camera, Check, KeyRound, Loader2, Mail, Trash2, UserRound } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { FirebaseDB } from '@/lib/firebase';
+import PhotoCropper from '@/pages/account/PhotoCropper';
 
 // ---------------------------------------------------------------------------
 // Profile & security on the Account page: photo, username, email, password.
-// Photos are cropped to a square and shrunk to a small JPEG in the browser,
+// Photos are positioned/zoomed in PhotoCropper and saved as a small JPEG
 // then saved to Firestore userProfiles/{uid} (see firestore.rules).
 // Email and password changes need the current password (Firebase asks for a
 // fresh sign-in). Google-only accounts manage those through Google.
@@ -65,66 +66,47 @@ function Card({ icon, title, children }: { icon: ReactNode; title: string; child
   );
 }
 
-/** Centre-crop to a square and shrink to a small JPEG data URL. */
-async function shrinkPhoto(file: File): Promise<string> {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const i = new Image();
-      i.onload = () => resolve(i);
-      i.onerror = () => reject(new Error("That file isn't a picture we can read."));
-      i.src = url;
-    });
-    const side = Math.min(img.naturalWidth, img.naturalHeight);
-    const size = Math.min(256, side);
-    const c = document.createElement('canvas');
-    c.width = c.height = size;
-    const ctx = c.getContext('2d');
-    if (!ctx) throw new Error("Your browser couldn't process the picture.");
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, size, size);
-    ctx.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, size, size);
-    let q = 0.86;
-    let out = c.toDataURL('image/jpeg', q);
-    while (out.length > 150_000 && q > 0.4) { q -= 0.12; out = c.toDataURL('image/jpeg', q); }
-    return out;
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-
 // ---------------------------------------------------------------------------
 
-function ProfileCard() {
-  const { user, photo, displayName, refreshUser } = useAuth();
+export function ProfileCard() {
+  const { user, photo, displayName, refreshUser, setLocalPhoto } = useAuth();
   const fileRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState(user?.displayName ?? '');
   const [busy, setBusy] = useState<'photo' | 'name' | null>(null);
   const [status, setStatus] = useState<Status>(null);
-  const hasCustomPhoto = !!photo && photo !== user?.photoURL;
+  const [cropFile, setCropFile] = useState<File | null>(null);
 
-  const pickPhoto = async (file: File | undefined) => {
+  const pickPhoto = (file: File | undefined) => {
+    if (fileRef.current) fileRef.current.value = '';
     if (!file) return;
     setStatus(null);
     if (!file.type.startsWith('image/')) { setStatus({ kind: 'error', text: 'Choose a picture file (JPG, PNG, GIF or WebP).' }); return; }
-    if (file.size > 15 * 1024 * 1024) { setStatus({ kind: 'error', text: 'That picture is over 15 MB. Try a smaller one.' }); return; }
+    if (file.size > 25 * 1024 * 1024) { setStatus({ kind: 'error', text: 'That picture is over 25 MB. Try a smaller one.' }); return; }
+    setCropFile(file);
+  };
+
+  const savePhoto = async (dataUrl: string) => {
     setBusy('photo');
     try {
-      await FirebaseDB.saveProfilePhoto(await shrinkPhoto(file));
+      await FirebaseDB.saveProfilePhoto(dataUrl);
+      setLocalPhoto(dataUrl);
+      setCropFile(null);
       setStatus({ kind: 'ok', text: 'Profile photo updated.' });
     } catch (err) {
+      setCropFile(null);
       setStatus({ kind: 'error', text: authError(err) });
     } finally {
       setBusy(null);
-      if (fileRef.current) fileRef.current.value = '';
     }
   };
 
+  // Saves "" (no photo at all), so a Google picture doesn't come back either.
   const removePhoto = async () => {
     setBusy('photo');
     setStatus(null);
     try {
-      await FirebaseDB.saveProfilePhoto(null);
+      await FirebaseDB.saveProfilePhoto('');
+      setLocalPhoto('');
       setStatus({ kind: 'ok', text: 'Profile photo removed.' });
     } catch (err) {
       setStatus({ kind: 'error', text: authError(err) });
@@ -132,7 +114,6 @@ function ProfileCard() {
       setBusy(null);
     }
   };
-
   const saveName = async (e: FormEvent) => {
     e.preventDefault();
     const clean = name.trim().replace(/\s+/g, ' ');
@@ -153,6 +134,9 @@ function ProfileCard() {
 
   return (
     <Card icon={<UserRound className="w-4.5 h-4.5" />} title="Profile">
+      {cropFile && (
+        <PhotoCropper file={cropFile} saving={busy === 'photo'} onCancel={() => setCropFile(null)} onSave={savePhoto} />
+      )}
       <div className="flex flex-col sm:flex-row gap-6 sm:gap-8">
         <div className="flex sm:flex-col items-center gap-4 shrink-0">
           {photo ? (
@@ -175,7 +159,7 @@ function ProfileCard() {
               {busy === 'photo' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4" />}
               Change photo
             </button>
-            {hasCustomPhoto && (
+            {photo && (
               <button type="button" onClick={removePhoto} disabled={busy === 'photo'} className="text-sm text-gray-400 hover:text-white inline-flex items-center justify-center gap-1.5 py-1">
                 <Trash2 className="w-3.5 h-3.5" /> Remove
               </button>
@@ -207,7 +191,7 @@ function ProfileCard() {
   );
 }
 
-function EmailCard() {
+export function EmailCard() {
   const { user } = useAuth();
   const [email, setEmail] = useState('');
   const [pw, setPw] = useState('');
@@ -277,7 +261,7 @@ function EmailCard() {
   );
 }
 
-function PasswordCard() {
+export function PasswordCard() {
   const { user, resetPassword } = useAuth();
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
@@ -346,14 +330,3 @@ function PasswordCard() {
   );
 }
 
-export default function ProfileSettings() {
-  return (
-    <div className="flex flex-col gap-5">
-      <ProfileCard />
-      <div className="grid md:grid-cols-2 gap-5 items-start">
-        <EmailCard />
-        <PasswordCard />
-      </div>
-    </div>
-  );
-}

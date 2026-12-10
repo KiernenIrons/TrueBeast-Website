@@ -105,7 +105,7 @@ export default function Navigation() {
 
   const accountLinks = [
     { label: 'My account', to: '/account', icon: <UserIcon className="w-4 h-4" /> },
-    { label: 'Profile & security', to: '/account#settings', icon: <KeyRound className="w-4 h-4" /> },
+    { label: 'Security', to: '/account#security', icon: <KeyRound className="w-4 h-4" /> },
     { label: 'Orders', to: '/account#orders', icon: <Package className="w-4 h-4" /> },
     { label: 'Support tickets', to: '/account#tickets', icon: <LifeBuoy className="w-4 h-4" /> },
     ...(isAdmin ? [{ label: 'Admin panel', to: '/admin', icon: <Shield className="w-4 h-4" /> }] : []),

@@ -794,7 +794,7 @@ export default function TechSupport() {
           {/* E. FAQ Accordion                                                  */}
           {/* ---------------------------------------------------------------- */}
           <div className="space-y-4">
-            <h2 className="text-2xl font-bold font-display text-white">Common Questions</h2>
+            <h2 id="faq" className="scroll-mt-24 text-2xl font-bold font-display text-white">Common Questions</h2>
 
             <div className="space-y-2">
               {FAQ_ITEMS.map((item, i) => {

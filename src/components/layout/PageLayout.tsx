@@ -1,9 +1,10 @@
-import { ReactNode, useLayoutEffect } from 'react';
+import { ReactNode, useEffect, useLayoutEffect } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { glowBackground, type GradientVariant } from '@/components/layout/GradientBackground';
 import { useTheme } from '@/hooks/useTheme';
 import SnowLayer from '@/components/effects/SnowLayer';
 import { useSiteSettings } from '@/lib/siteSettings';
+import { usePrefs } from '@/lib/prefs';
 import Footer from '@/components/layout/Footer';
 import Navigation from '@/components/layout/Navigation';
 
@@ -39,6 +40,16 @@ export default function PageLayout({
   }, []);
   const { isLight } = useTheme();
   const { snow } = useSiteSettings();
+  const { hideSnow } = usePrefs();
+
+  // Links like /tech-support#faq: scroll to the element once the page has
+  // rendered (the router doesn't do this by itself).
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (!id) return;
+    const t = window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }), 350);
+    return () => window.clearTimeout(t);
+  }, []);
 
   return (
     <div className="relative min-h-screen flex flex-col" style={glowBackground(isLight)}>
@@ -47,7 +58,7 @@ export default function PageLayout({
         <meta name="description" content={description} />
       </Helmet>
 
-      {snow && <SnowLayer />}
+      {snow && !hideSnow && <SnowLayer />}
 
       <Navigation />
 
