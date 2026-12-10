@@ -10,7 +10,7 @@ export default function Footer() {
   ].filter(Boolean) as { label: string; url: string }[];
 
   return (
-    <footer className="mt-auto border-t border-white/[0.08]">
+    <footer className="mt-auto border-t border-white/[0.08] tb-footer">
       <div className="mx-auto max-w-7xl px-5 sm:px-8 py-7 flex flex-col sm:flex-row items-center justify-between gap-4 text-sm text-gray-400">
         <p>&copy; 2026 TrueBeast</p>
         <nav aria-label="Social links" className="flex items-center gap-5">

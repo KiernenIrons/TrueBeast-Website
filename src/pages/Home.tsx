@@ -91,7 +91,7 @@ function TitleRow() {
         <h1 className="font-display font-extrabold text-5xl sm:text-6xl lg:text-[76px] leading-[0.95] text-white mt-3">
           Gaming &amp; good vibes.
         </h1>
-        <div className="w-24 h-[5px] rounded-full mt-4 bg-gradient-to-r from-[#fb7c37] to-[#e8606a]" aria-hidden />
+        <div className="w-24 h-[5px] rounded-full mt-4 bg-gradient-to-r from-[#fb7c37] to-[#e2508f]" aria-hidden />
       </div>
       <div className="flex flex-wrap gap-3">
         <a href={YOUTUBE_URL} target="_blank" rel="noopener noreferrer" className="btn-primary !px-6 !py-3.5 !text-[15px]" data-track="hero_watch_latest">
@@ -118,7 +118,7 @@ const SHORT_LABEL: Record<string, string> = {
 function LatestVideo({ video }: { video: Video }) {
   return (
     <a href={watchUrl(video.id)} target="_blank" rel="noopener noreferrer" className="group block" data-track="video_latest">
-      <div className="relative aspect-video rounded-[18px] overflow-hidden border border-white/10 bg-[#2f1d35]">
+      <div className="relative aspect-video rounded-[18px] overflow-hidden tb-media">
         <img
           src={thumb(video.id)}
           alt=""
@@ -146,10 +146,10 @@ function MoreVideo({ video }: { video: Video }) {
       href={watchUrl(video.id)}
       target="_blank"
       rel="noopener noreferrer"
-      className="group flex gap-3.5 rounded-[14px] p-2.5 bg-white/[0.035] border border-white/10 hover:border-orange-400/40 hover:bg-white/[0.06] transition-colors"
+      className="group flex gap-3.5 rounded-[14px] p-2.5 tb-row"
       data-track={`video_${video.category.toLowerCase().replace(/\s+/g, '_')}`}
     >
-      <div className="relative w-[140px] shrink-0 aspect-video rounded-[9px] overflow-hidden bg-[#2f1d35]">
+      <div className="relative w-[140px] shrink-0 aspect-video rounded-[9px] overflow-hidden tb-thumb">
         <img src={thumb(video.id, 'mqdefault')} alt="" loading="lazy" className="absolute inset-0 w-full h-full object-cover" />
       </div>
       <div className="flex flex-col justify-center gap-1.5 min-w-0">
@@ -190,8 +190,8 @@ function VideosSection({ slots }: { slots: VideoSlots }) {
 function MerchTile({ product }: { product: ProductSummary }) {
   const img = product.images[0];
   return (
-    <Link to={`/merch/${product.handle}`} className="group flex flex-col gap-2.5" data-track={`merch_${product.handle}`}>
-      <div className="relative aspect-[4/5] rounded-2xl overflow-hidden bg-[#2e1c35]">
+    <Link to={`/merch/${product.handle}`} className="group flex flex-col gap-2.5 tb-tile" data-track={`merch_${product.handle}`}>
+      <div className="relative aspect-[4/5] rounded-2xl overflow-hidden tb-thumb">
         {img && (
           <img
             src={img.url}
@@ -211,8 +211,8 @@ function MerchTile({ product }: { product: ProductSummary }) {
 
 function ComingSoonTile() {
   return (
-    <Link to="/merch" className="group flex flex-col gap-2.5">
-      <div className="relative aspect-[4/5] rounded-2xl overflow-hidden bg-[#2e1c35] flex items-center justify-center">
+    <Link to="/merch" className="group flex flex-col gap-2.5 tb-tile">
+      <div className="relative aspect-[4/5] rounded-2xl overflow-hidden tb-thumb flex items-center justify-center">
         <ThemeLogo kind="tb" alt="" className="w-16 h-16 opacity-25 transition-opacity group-hover:opacity-40" />
       </div>
       <div className="flex justify-between gap-3 font-semibold">
@@ -255,8 +255,7 @@ function DiscordBanner() {
   return (
     <section id="discord" className={`${WRAP} py-14 scroll-mt-20`}>
       <div
-        className="rounded-[22px] border border-[#813a63] px-6 py-8 sm:px-10 sm:py-9 flex flex-wrap items-center gap-6 sm:gap-8 shadow-[0_0_60px_rgba(170,70,210,0.20)]"
-        style={{ background: 'linear-gradient(120deg, rgba(222,92,40,0.30), rgba(168,36,104,0.26) 45%, rgba(100,50,196,0.32)), #221422' }}
+        className="tb-discord rounded-[22px] px-6 py-8 sm:px-10 sm:py-9 flex flex-wrap items-center gap-6 sm:gap-8"
       >
         <ThemeLogo kind="tb" alt="" className="w-[72px] h-[72px] object-contain" />
         <div className="flex-[1_1_360px]">

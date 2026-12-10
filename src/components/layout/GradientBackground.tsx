@@ -19,10 +19,10 @@ const GLOW_DARK =
   '#1b1019';
 
 const GLOW_LIGHT =
-  'radial-gradient(70vw 640px at 12% -80px, rgba(251, 124, 55, 0.24), transparent 70%),' +
-  'radial-gradient(60vw 600px at 52% -60px, rgba(220, 70, 140, 0.14), transparent 70%),' +
-  'radial-gradient(68vw 680px at 92% -80px, rgba(120, 80, 230, 0.18), transparent 70%),' +
-  '#faf6f8';
+  'radial-gradient(70vw 640px at 12% -80px, rgba(250, 120, 60, 0.30), transparent 70%),' +
+  'radial-gradient(60vw 600px at 52% -60px, rgba(214, 60, 138, 0.20), transparent 70%),' +
+  'radial-gradient(68vw 680px at 92% -80px, rgba(122, 70, 224, 0.26), transparent 70%),' +
+  '#fdfaf8';
 
 export function glowBackground(isLight: boolean): CSSProperties {
   return { background: isLight ? GLOW_LIGHT : GLOW_DARK, backgroundRepeat: 'no-repeat' };

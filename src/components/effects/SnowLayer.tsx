@@ -9,7 +9,7 @@ import { useTheme } from '@/hooks/useTheme';
 // snow settle on it.
 // ---------------------------------------------------------------------------
 
-const TARGETS = 'main h1, main h2, main img, main .glass, main [data-snow], footer [data-snow]';
+const TARGETS = 'main h1, main h2, main img, main .glass:not(input, textarea, select, button), main [data-snow], footer [data-snow]';
 const BIN = 3;          // px per height-map column
 const MAX_PILE = 9;     // px, tallest a drift gets
 const MELT = 0.0006;    // px per frame

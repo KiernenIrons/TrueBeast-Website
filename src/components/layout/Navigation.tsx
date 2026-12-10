@@ -178,7 +178,7 @@ export default function Navigation() {
         ref={navRef}
         className="fixed top-0 inset-x-0 z-50 border-b border-white/[0.08]"
         style={{
-          background: isLight ? 'rgba(255, 255, 255, 0.88)' : 'rgba(27, 16, 25, 0.62)',
+          background: isLight ? 'rgba(255, 255, 255, 0.78)' : 'rgba(27, 16, 25, 0.62)',
           backdropFilter: 'blur(14px)',
           WebkitBackdropFilter: 'blur(14px)',
         }}

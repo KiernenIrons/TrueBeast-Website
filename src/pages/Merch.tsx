@@ -18,7 +18,7 @@ const PERKS = [
 const btnPrimary =
   'inline-flex items-center justify-center gap-2 bg-green-500 hover:bg-green-400 text-green-950 font-bold rounded-xl px-7 py-4 text-[15px] transition-all hover:shadow-lg hover:shadow-green-500/25';
 const btnGlass =
-  'inline-flex items-center justify-center gap-2 border border-white/15 bg-white/5 hover:bg-white/10 text-white font-semibold rounded-xl px-7 py-4 text-[15px] transition-all';
+  'btn-secondary !px-7 !py-4 !text-[15px]';
 
 function ComingSoon() {
   return (

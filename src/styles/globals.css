@@ -72,7 +72,7 @@
 
   /* Light mode: orange text needs to be darker to stay readable. */
   html.light.site-scale {
-    --ac-200: #9a3d12; --ac-300: #b4481a; --ac-400: #c2501a;
+    --ac-200: #9a3d12; --ac-300: #b4481a; --ac-400: #c24e14;
   }
 
   html.site-scale .font-display {
@@ -119,16 +119,20 @@
     --glass-highlight: #0a0a0a;
   }
 
+  /* Light mode = mockup H ("soft white cards"): warm white page, the stream
+   * glow at the top, white cards with plum-tinted outlines and soft shadows,
+   * plum-black text, outlined secondary buttons. */
   html.light body {
-    background: #faf6f8;
-    color: #0a0a0a;
+    background: #fdfaf8;
+    color: #160d18;
   }
 
-  /* Light mode: text colours - ensure strong contrast */
-  html.light .text-white { color: #111 !important; }
-  html.light .text-gray-300 { color: #333 !important; }
-  html.light .text-gray-400 { color: #555 !important; }
-  html.light .text-gray-500 { color: #666 !important; }
+  /* Light mode: text colours - plum greys with strong contrast on white */
+  html.light .text-white { color: #160d18 !important; }
+  html.light .text-gray-300 { color: #3f2d3d !important; }
+  html.light .text-gray-400 { color: #4a3848 !important; }
+  html.light .text-gray-500 { color: #5e4a5c !important; }
+  html.light .text-gray-600 { color: #6b5668 !important; }
 
   /* Light mode panel overrides live in @layer components, next to .glass. */
 
@@ -138,7 +142,7 @@
   html.light .text-red-400 { color: #dc2626 !important; }
 
   html.light ::-webkit-scrollbar-thumb {
-    background: #a3a3a3;
+    background: #cdb9c6;
   }
 
   html.light ::selection {
@@ -147,15 +151,23 @@
   }
 
   /* Light mode: nav + footer text contrast */
-  html.light .text-white\/50 { color: #555 !important; }
-  html.light .text-gray-200 { color: #333 !important; }
-  html.light .border-white\/10 { border-color: rgba(0, 0, 0, 0.10) !important; }
-  html.light .border-white\/\[0\.06\] { border-color: rgba(0, 0, 0, 0.08) !important; }
-  html.light .bg-white\/5 { background-color: rgba(0, 0, 0, 0.04) !important; }
-  html.light .hover\:bg-white\/10:hover { background-color: rgba(0, 0, 0, 0.06) !important; }
-  html.light .hover\:text-white:hover { color: #111 !important; }
-  html.light .hover\:text-white\/80:hover { color: #333 !important; }
-  html.light .hover\:border-white\/20:hover { border-color: rgba(0, 0, 0, 0.15) !important; }
+  html.light .text-white\/50 { color: #5e4a5c !important; }
+  html.light .text-white\/70,
+  html.light .text-white\/80 { color: #3f2d3d !important; }
+  html.light .text-gray-200,
+  html.light .text-gray-200\/90 { color: #2e1f2d !important; }
+  html.light .border-white\/5,
+  html.light .border-white\/10,
+  html.light .border-white\/\[0\.06\],
+  html.light .border-white\/\[0\.08\] { border-color: #e3d6dd !important; }
+  html.light .border-white\/15,
+  html.light .border-white\/20 { border-color: #d6c4cf !important; }
+  html.light .bg-white\/5 { background-color: rgba(40, 20, 40, 0.04) !important; }
+  html.light .hover\:bg-white\/10:hover,
+  html.light .hover\:bg-white\/\[0\.06\]:hover { background-color: #f6eff2 !important; }
+  html.light .hover\:text-white:hover { color: #000 !important; }
+  html.light .hover\:text-white\/80:hover { color: #2e1f2d !important; }
+  html.light .hover\:border-white\/20:hover { border-color: #cdb9c6 !important; }
 }
 
 /* ══════════════════════════════════════════════════════════════════════════ */
@@ -184,8 +196,49 @@
     border-bottom: 1px solid #3a2537;
   }
   html.light .section-band {
-    background: #f4edf1;
-    border-color: #eadde5;
+    background: #f6eff2;
+    border-color: #e6d9df;
+  }
+
+  /* Home page media + banner (dark colours in dark mode, mockup H in light). */
+  .tb-media { background: #2f1d35; border: 1px solid rgba(255, 255, 255, 0.1); }
+  .tb-thumb { background: #2f1d35; }
+  .tb-row {
+    background: rgba(255, 255, 255, 0.035);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+  }
+  .tb-row:hover { border-color: rgba(251, 124, 55, 0.4); background: rgba(255, 255, 255, 0.06); }
+  .tb-discord {
+    border: 1px solid #813a63;
+    background: linear-gradient(120deg, rgba(222,92,40,0.30), rgba(168,36,104,0.26) 45%, rgba(100,50,196,0.32)), #221422;
+    box-shadow: 0 0 60px rgba(170, 70, 210, 0.20);
+  }
+  html.light .tb-media {
+    background: #efe6ea;
+    border-color: #e3d6dd;
+    box-shadow: 0 0 0 7px #ffffff, 0 0 0 8px #e3d6dd, 0 14px 36px rgba(40, 20, 40, 0.10);
+  }
+  html.light .tb-thumb { background: #efe6ea; }
+  html.light .tb-footer { background: #ffffff; }
+  html.light .tb-row {
+    background: #ffffff;
+    border-color: #e3d6dd;
+    box-shadow: 0 1px 2px rgba(40, 20, 40, 0.05), 0 6px 16px rgba(40, 20, 40, 0.05);
+  }
+  html.light .tb-row:hover { border-color: #fb7c37; background: #ffffff; }
+  html.light .tb-tile {
+    background: #ffffff;
+    border: 1px solid #e3d6dd;
+    border-radius: 18px;
+    padding: 8px 8px 14px;
+    box-shadow: 0 1px 2px rgba(40, 20, 40, 0.05), 0 8px 20px rgba(40, 20, 40, 0.06);
+  }
+  html.light .tb-tile > :last-child { padding: 0 6px; }
+  html.light .tb-discord {
+    border-color: #dcc3d2;
+    background: linear-gradient(120deg, rgba(250,120,60,0.20), rgba(214,60,138,0.14) 45%, rgba(122,70,224,0.20)), #ffffff;
+    box-shadow: 0 12px 40px rgba(150, 70, 170, 0.14);
   }
 
   /* Extra warm light behind the hero, on top of the page glow. */
@@ -243,9 +296,10 @@
     background: rgba(255, 255, 255, 0.09);
     border-color: #85597f;
   }
-  html.light .btn-primary:hover { box-shadow: 0 6px 22px rgba(251, 124, 55, 0.35); }
-  html.light .btn-secondary { background: #ffffff; border-color: #dccbd5; color: #1a0c14; }
-  html.light .btn-secondary:hover { border-color: #fb7c37; }
+  html.light .btn-primary { box-shadow: 0 6px 20px rgba(251, 124, 55, 0.32); }
+  html.light .btn-primary:hover { box-shadow: 0 8px 26px rgba(251, 124, 55, 0.45); }
+  html.light .btn-secondary { background: #ffffff; border: 1.5px solid #1d1220; color: #1d1220; font-weight: 700; }
+  html.light .btn-secondary:hover { background: #fff4ec; border-color: #1d1220; }
 
   /* Card hover: lift + brighter outline + soft shadow. */
   .card-lift {
@@ -274,8 +328,11 @@
   html.light .glass,
   html.light .glass-strong {
     background: #ffffff;
-    border: 1px solid #eadde5;
+    border: 1px solid #e3d6dd;
+    box-shadow: 0 1px 2px rgba(40, 20, 40, 0.05), 0 8px 24px rgba(40, 20, 40, 0.06);
   }
+  html.light :is(input, textarea, select, button).glass { box-shadow: none; }
+  html.light :is(input, textarea, select).glass:focus { border-color: #fb7c37; }
 
   /* ── Scroll Reveal ──────────────────────────────────────────────────── */
   .reveal {
@@ -352,8 +409,8 @@
 
   html.light .nav-dropdown {
     background: #ffffff;
-    border: 1px solid #eadde5;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+    border: 1px solid #e3d6dd;
+    box-shadow: 0 12px 32px rgba(40, 20, 40, 0.12);
   }
 
   /* ── Font Display ───────────────────────────────────────────────────── */
