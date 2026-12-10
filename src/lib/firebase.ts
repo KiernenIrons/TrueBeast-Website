@@ -29,6 +29,7 @@ import {
   orderBy,
   limit,
   addDoc,
+  onSnapshot,
   type Firestore,
 } from 'firebase/firestore';
 import {
@@ -41,6 +42,10 @@ import {
   sendPasswordResetEmail,
   sendEmailVerification,
   updateProfile,
+  updatePassword,
+  verifyBeforeUpdateEmail,
+  reauthenticateWithCredential,
+  EmailAuthProvider,
   onAuthStateChanged as firebaseOnAuthStateChanged,
   type Auth,
   type User,
@@ -1085,6 +1090,61 @@ export const FirebaseDB = {
     _ensureApp();
     if (!_auth?.currentUser) return;
     await updateProfile(_auth.currentUser, { displayName: name });
+  },
+
+  // -----------------------------------------------------------------------
+  // Account settings (Account page)
+  // -----------------------------------------------------------------------
+
+  /** True when the signed-in account has an email + password sign-in. */
+  hasPassword(user: User | null): boolean {
+    return !!user?.providerData.some((p) => p.providerId === 'password');
+  },
+
+  /** Re-check the current password; Firebase wants a fresh sign-in before
+   * changing the email or password. */
+  async _reauth(currentPassword: string): Promise<User> {
+    _ensureApp();
+    const u = _auth?.currentUser;
+    if (!u || !u.email) throw new Error('Not signed in.');
+    await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email, currentPassword));
+    return u;
+  },
+
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    const u = await this._reauth(currentPassword);
+    await updatePassword(u, newPassword);
+  },
+
+  /** Sends a confirmation link to the new address; the email only changes
+   * once that link is clicked. */
+  async changeEmail(currentPassword: string, newEmail: string): Promise<void> {
+    const u = await this._reauth(currentPassword);
+    await verifyBeforeUpdateEmail(u, newEmail, { url: `${window.location.origin}/account` });
+  },
+
+  async resendVerification(): Promise<void> {
+    _ensureApp();
+    if (_auth?.currentUser) await sendEmailVerification(_auth.currentUser);
+  },
+
+  /** Profile photo: a small JPEG data URL in userProfiles/{uid}, or null to
+   * remove it. Kept in Firestore (not Storage) so firestore.rules covers it. */
+  async saveProfilePhoto(photo: string | null): Promise<void> {
+    _ensureApp();
+    const u = _auth?.currentUser;
+    if (!u || !_db) throw new Error('Not signed in.');
+    await _withTimeout(setDoc(doc(_db, 'userProfiles', u.uid), { photo, updatedAt: new Date().toISOString() }));
+  },
+
+  watchProfile(uid: string, cb: (profile: { photo: string | null } | null) => void): Unsubscribe {
+    _ensureApp();
+    if (!_db) { cb(null); return () => {}; }
+    return onSnapshot(
+      doc(_db, 'userProfiles', uid),
+      (snap) => cb(snap.exists() ? { photo: (snap.data().photo as string | null) ?? null } : null),
+      () => cb(null),
+    );
   },
 
   /**

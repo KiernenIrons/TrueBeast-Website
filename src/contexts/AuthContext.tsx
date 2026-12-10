@@ -17,6 +17,12 @@ interface AuthContextValue {
   loginWithGoogle: () => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
   logout: () => Promise<void>;
+  /** Profile photo to show: the one uploaded on the site, else the sign-in provider's (Google). */
+  photo: string | null;
+  /** Username to show: display name, else the part of the email before @. */
+  displayName: string;
+  /** Re-read the account after changing the username or email. */
+  refreshUser: () => Promise<void>;
   /** The site-wide sign-in / create-account dialog. */
   authModal: AuthModalMode | null;
   openAuth: (mode?: AuthModalMode) => void;
@@ -31,6 +37,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isAdmin, setIsAdmin] = useState(false);
   const [adminLoading, setAdminLoading] = useState(true);
   const [authModal, setAuthModal] = useState<AuthModalMode | null>(null);
+  const [customPhoto, setCustomPhoto] = useState<string | null>(null);
+  // Bumped after profile edits: the Firebase User object changes in place.
+  const [, setVersion] = useState(0);
+
+  useEffect(() => {
+    setCustomPhoto(null);
+    if (!user) return;
+    return FirebaseDB.watchProfile(user.uid, (p) => setCustomPhoto(p?.photo ?? null));
+  }, [user]);
+
+  const refreshUser = useCallback(async () => {
+    await user?.reload().catch(() => {});
+    setVersion((v) => v + 1);
+  }, [user]);
+
+  const photo = customPhoto || user?.photoURL || null;
+  const displayName = user?.displayName || user?.email?.split('@')[0] || 'Account';
 
   useEffect(() => {
     const unsub = FirebaseDB.onAuthStateChanged((u) => {
@@ -87,7 +110,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, isAdmin, adminLoading, login, register, loginWithGoogle, resetPassword, logout, authModal, openAuth, closeAuth }}
+      value={{ user, loading, isAdmin, adminLoading, login, register, loginWithGoogle, resetPassword, logout, photo, displayName, refreshUser, authModal, openAuth, closeAuth }}
     >
       {children}
     </AuthContext.Provider>

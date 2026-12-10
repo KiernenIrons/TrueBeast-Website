@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react';
 import ThemeLogo from '@/components/brand/ThemeLogo';
 import { Link, useLocation } from 'react-router-dom';
 import {
-  Package, LifeBuoy, Shield, LogOut, ArrowRight, ExternalLink, Loader2, MessageSquare, Clock, Truck, Store,
+  Package, LifeBuoy, Shield, LogOut, ArrowRight, ExternalLink, Loader2, MessageSquare, Clock, Truck, Store, UserCog,
 } from 'lucide-react';
+import ProfileSettings from '@/pages/account/ProfileSettings';
 import PageLayout from '@/components/layout/PageLayout';
 import { useAuth } from '@/contexts/AuthContext';
 import { FirebaseDB, type Ticket } from '@/lib/firebase';
@@ -176,10 +177,10 @@ function TicketsPanel({ uid, email }: { uid: string; email: string | null }) {
 // ---------------------------------------------------------------------------
 
 export default function Account() {
-  const { user, loading, isAdmin, logout, openAuth } = useAuth();
+  const { user, loading, isAdmin, logout, openAuth, photo, displayName } = useAuth();
   const location = useLocation();
 
-  // Jump to #orders / #tickets when linked from the header menu.
+  // Jump to #settings / #orders / #tickets when linked from the header menu.
   useEffect(() => {
     if (!user || !location.hash) return;
     const t = setTimeout(() => document.getElementById(location.hash.slice(1))?.scrollIntoView({ behavior: 'smooth' }), 80);
@@ -216,7 +217,7 @@ export default function Account() {
     );
   }
 
-  const name = user.displayName || user.email?.split('@')[0] || 'there';
+  const name = displayName;
   const since = formatDate(user.metadata.creationTime ?? undefined);
 
   return (
@@ -224,8 +225,8 @@ export default function Account() {
       <section className={`${WRAP} pt-8 pb-16 sm:pt-12`}>
         {/* Profile header */}
         <div className="flex flex-col sm:flex-row sm:items-center gap-5 mb-10">
-          {user.photoURL ? (
-            <img src={user.photoURL} alt="" referrerPolicy="no-referrer" className="w-16 h-16 rounded-2xl object-cover" />
+          {photo ? (
+            <img src={photo} alt="" referrerPolicy="no-referrer" className="w-16 h-16 rounded-2xl object-cover" />
           ) : (
             <span className="w-16 h-16 rounded-2xl bg-orange-500 text-[#1a0c08] text-2xl font-bold flex items-center justify-center">
               {name.charAt(0).toUpperCase()}
@@ -250,6 +251,10 @@ export default function Account() {
         </div>
 
         <div className="flex flex-col gap-12">
+          <div>
+            <SectionTitle id="settings" icon={<UserCog className="w-4.5 h-4.5" />} title="Profile & security" />
+            <ProfileSettings />
+          </div>
           <div>
             <SectionTitle id="orders" icon={<Package className="w-4.5 h-4.5" />} title="Orders" />
             <OrdersPanel email={user.email} />

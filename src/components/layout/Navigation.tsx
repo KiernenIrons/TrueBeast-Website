@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import ThemeLogo from '@/components/brand/ThemeLogo';
 import { Link, useLocation } from 'react-router-dom';
-import { Menu, X, Sun, Moon, ChevronDown, Youtube, Shield, LogOut, LogIn, ShoppingBag, User as UserIcon, Package, LifeBuoy } from 'lucide-react';
+import { Menu, X, Sun, Moon, ChevronDown, Youtube, Shield, LogOut, LogIn, ShoppingBag, User as UserIcon, Package, LifeBuoy, KeyRound } from 'lucide-react';
 import { useTheme } from '@/hooks/useTheme';
 import { DiscordIcon } from '@/components/shared/DiscordIcon';
 import { useAuth } from '@/contexts/AuthContext';
@@ -57,7 +57,7 @@ const iconBtn =
 export default function Navigation() {
   const { isLight, toggle: toggleTheme } = useTheme();
   const location = useLocation();
-  const { user, loading, isAdmin, logout, openAuth } = useAuth();
+  const { user, loading, isAdmin, logout, openAuth, photo, displayName } = useAuth();
   const { count: cartCount, openCart } = useCart();
 
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -101,19 +101,19 @@ export default function Navigation() {
     await logout();
   }, [logout]);
 
-  const displayName = user?.displayName || user?.email?.split('@')[0] || 'Account';
   const initial = displayName.charAt(0).toUpperCase();
 
   const accountLinks = [
     { label: 'My account', to: '/account', icon: <UserIcon className="w-4 h-4" /> },
+    { label: 'Profile & security', to: '/account#settings', icon: <KeyRound className="w-4 h-4" /> },
     { label: 'Orders', to: '/account#orders', icon: <Package className="w-4 h-4" /> },
     { label: 'Support tickets', to: '/account#tickets', icon: <LifeBuoy className="w-4 h-4" /> },
     ...(isAdmin ? [{ label: 'Admin panel', to: '/admin', icon: <Shield className="w-4 h-4" /> }] : []),
   ];
 
   const avatar = (size: string) =>
-    user?.photoURL ? (
-      <img src={user.photoURL} alt="" referrerPolicy="no-referrer" className={`${size} rounded-full object-cover`} />
+    photo ? (
+      <img src={photo} alt="" referrerPolicy="no-referrer" className={`${size} rounded-full object-cover`} />
     ) : (
       <span className={`${size} rounded-full bg-orange-500 text-[#1a0c08] text-xs font-bold flex items-center justify-center`}>
         {initial}
