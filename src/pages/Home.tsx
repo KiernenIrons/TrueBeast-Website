@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import ThemeLogo from '@/components/brand/ThemeLogo';
 import { Link } from 'react-router-dom';
 import { Play } from 'lucide-react';
 import PageLayout from '@/components/layout/PageLayout';
@@ -212,7 +213,7 @@ function ComingSoonTile() {
   return (
     <Link to="/merch" className="group flex flex-col gap-2.5">
       <div className="relative aspect-[4/5] rounded-2xl overflow-hidden bg-[#2e1c35] flex items-center justify-center">
-        <img src="/assets/logos/tb.png" alt="" className="w-16 h-16 opacity-25 transition-opacity group-hover:opacity-40" />
+        <ThemeLogo kind="tb" alt="" className="w-16 h-16 opacity-25 transition-opacity group-hover:opacity-40" />
       </div>
       <div className="flex justify-between gap-3 font-semibold">
         <span className="text-white">Coming soon</span>
@@ -257,9 +258,9 @@ function DiscordBanner() {
         className="rounded-[22px] border border-[#813a63] px-6 py-8 sm:px-10 sm:py-9 flex flex-wrap items-center gap-6 sm:gap-8 shadow-[0_0_60px_rgba(170,70,210,0.20)]"
         style={{ background: 'linear-gradient(120deg, rgba(222,92,40,0.30), rgba(168,36,104,0.26) 45%, rgba(100,50,196,0.32)), #221422' }}
       >
-        <img src="/assets/logos/tb.png" alt="" className="w-[72px] h-[72px] object-contain" />
+        <ThemeLogo kind="tb" alt="" className="w-[72px] h-[72px] object-contain" />
         <div className="flex-[1_1_360px]">
-          <h2 className="font-display font-extrabold text-3xl sm:text-[32px] text-white">Join the pack on Discord</h2>
+          <h2 className="font-display font-extrabold text-3xl sm:text-[32px] text-white">Come hang out on Discord</h2>
           <p className="text-gray-200/90 mt-2">Game nights, giveaways, tech help and voice rooms you can make your own.</p>
         </div>
         <a href={DISCORD_URL} target="_blank" rel="noopener noreferrer" className="btn-primary !px-6 !py-3.5 !text-[15px]" data-track="discord_banner">

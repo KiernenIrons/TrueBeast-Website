@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import ThemeLogo from '@/components/brand/ThemeLogo';
 import { Link } from 'react-router-dom';
 import { ShoppingBag, Shirt, Lock, Package, Heart, Truck } from 'lucide-react';
 import PageLayout from '@/components/layout/PageLayout';
@@ -111,7 +112,7 @@ export default function Merch() {
             </Link>
           ) : (
             <div className="aspect-[5/4] rounded-xl bg-white/[0.03] flex items-center justify-center">
-              <img src="/assets/logos/tb.png" alt="" className="w-40 h-40 object-contain animate-float" />
+              <ThemeLogo kind="tb" alt="" className="w-40 h-40 object-contain animate-float" />
             </div>
           )}
         </div>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import ThemeLogo from '@/components/brand/ThemeLogo';
 import { Link, useLocation } from 'react-router-dom';
 import {
   Package, LifeBuoy, Shield, LogOut, ArrowRight, ExternalLink, Loader2, MessageSquare, Clock, Truck, Store,
@@ -200,7 +201,7 @@ export default function Account() {
       <PageLayout title="My account | TrueBeast">
         <section className={`${WRAP} py-16 sm:py-24`}>
           <div className="glass rounded-3xl p-8 sm:p-12 max-w-xl mx-auto text-center">
-            <img src="/assets/logos/tb.png" alt="" className="w-14 h-14 mx-auto mb-5" />
+            <ThemeLogo kind="tb" alt="" className="w-14 h-14 mx-auto mb-5" />
             <h1 className="font-display text-4xl text-white">Your TrueBeast account</h1>
             <p className="text-gray-400 mt-3 leading-relaxed">
               Sign in to see your merch orders and support tickets in one place.

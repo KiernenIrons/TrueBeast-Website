@@ -3751,7 +3751,7 @@ function CardMakerTab() {
                 <div>
                   <label className="text-xs text-gray-400 mb-1 block">Flavor Text</label>
                   <textarea value={form.flavorText} onChange={(e) => setForm((f) => ({ ...f, flavorText: e.target.value }))}
-                    className="w-full glass rounded-xl px-3 py-2 text-sm text-white resize-none" rows={3} placeholder="Runs with the pack, howls alone." />
+                    className="w-full glass rounded-xl px-3 py-2 text-sm text-white resize-none" rows={3} placeholder="A short line about this card." />
                 </div>
               </div>
 

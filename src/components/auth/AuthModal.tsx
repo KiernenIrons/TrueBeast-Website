@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import ThemeLogo from '@/components/brand/ThemeLogo';
 import { X, Loader2, Mail } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 
@@ -135,7 +136,7 @@ export default function AuthModal() {
           <X className="w-5 h-5" />
         </button>
 
-        <img src="/assets/logos/tb.png" alt="" className="w-11 h-11 mb-4" />
+        <ThemeLogo kind="tb" alt="" className="w-11 h-11 mb-4" />
         <h2 id="auth-title" className="font-display text-3xl text-white leading-none">
           {isRegister ? 'Create your account' : 'Welcome back'}
         </h2>

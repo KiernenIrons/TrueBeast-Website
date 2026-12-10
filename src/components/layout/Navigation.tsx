@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import ThemeLogo from '@/components/brand/ThemeLogo';
 import { Link, useLocation } from 'react-router-dom';
 import { Menu, X, Sun, Moon, ChevronDown, Youtube, Shield, LogOut, LogIn, ShoppingBag, User as UserIcon, Package, LifeBuoy } from 'lucide-react';
 import { useTheme } from '@/hooks/useTheme';
@@ -189,7 +190,7 @@ export default function Navigation() {
             className="shrink-0"
             aria-label="TrueBeast home"
           >
-            <img src="/assets/logos/wordmark.png" alt="TrueBeast" width={1000} height={245} className="h-6 sm:h-7 w-auto object-contain" />
+            <ThemeLogo kind="wordmark" alt="TrueBeast" className="h-6 sm:h-7 w-auto object-contain" />
           </Link>
 
           <div className="hidden lg:flex items-center gap-1 flex-1">{navItems.map(renderNavLink)}</div>

@@ -289,7 +289,7 @@ export default function Giveaways() {
               Give<span className="text-gradient">aways</span>
             </h1>
             <p className="text-gray-400 text-lg max-w-xl mx-auto leading-relaxed">
-              Prizes for the TrueBeast squad. Past winners, open giveaways, and what's coming next.
+              Prizes for the TrueBeast community. Past winners, open giveaways, and what's coming next.
             </p>
 
             {/* Quick stats */}
