@@ -303,12 +303,15 @@ export async function loadAnalytics(start: string | null, onStatus?: (msg: strin
   if (from > today) from = today;
 
   const days = daysBetween(from, today);
-  const saved = days.length > 1 ? await readSummaries(from, addDays(today, -1)) : new Map<string, DayStats>();
+  let summariesBlocked = false;
+  const saved = days.length > 1
+    ? await readSummaries(from, addDays(today, -1)).catch(() => { summariesBlocked = true; return new Map<string, DayStats>(); })
+    : new Map<string, DayStats>();
 
   // A day is "finished" an hour after it ends (late tabs still sending time-on-page).
   const finishedBefore = utcDay(Date.now() - 60 * 60 * 1000);
   const missing = days.filter((d) => d !== today && !saved.has(d));
-  let saveError: string | undefined;
+  let saveError: string | undefined = summariesBlocked ? 'analyticsDaily is not readable yet' : undefined;
 
   if (missing.length) {
     onStatus?.(`Summarising ${missing.length} day${missing.length === 1 ? '' : 's'} of history…`);
