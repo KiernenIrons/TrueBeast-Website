@@ -1,7 +1,10 @@
-// Synthesised puzzle sounds (no audio files): pick-up tick, snap clack, frame thunk, chat blip, party popper.
+// Synthesised puzzle sounds (no audio files). Everything is short and clicky, like a mechanical keyboard:
+// pick-up tick, put-down tap, click-clack when pieces join, a quick triple click when a piece locks into
+// the frame, a tiny chat tick and a confetti crackle at the end.
 import { getSettings } from './settings';
 
 let ctx: AudioContext | null = null;
+let noiseBuf: AudioBuffer | null = null;
 function ac() {
   if (!ctx) {
     const C = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -12,65 +15,62 @@ function ac() {
   return ctx;
 }
 
-function noise(a: AudioContext, dur: number) {
-  const buf = a.createBuffer(1, Math.max(1, Math.floor(a.sampleRate * dur)), a.sampleRate);
-  const d = buf.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
-  const s = a.createBufferSource(); s.buffer = buf; return s;
+function noise(a: AudioContext) {
+  if (!noiseBuf || noiseBuf.sampleRate !== a.sampleRate) {
+    noiseBuf = a.createBuffer(1, Math.floor(a.sampleRate * 0.2), a.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const s = a.createBufferSource(); s.buffer = noiseBuf; return s;
 }
 
-function out(a: AudioContext, vol: number) {
-  const g = a.createGain(); g.gain.value = vol; g.connect(a.destination); return g;
-}
-
-function tone(a: AudioContext, dest: AudioNode, type: OscillatorType, f0: number, f1: number, t0: number, dur: number, peak = 1) {
-  const o = a.createOscillator(); const g = a.createGain();
-  o.type = type; o.frequency.setValueAtTime(f0, t0); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t0 + dur);
-  g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(peak, t0 + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  o.connect(g); g.connect(dest); o.start(t0); o.stop(t0 + dur + 0.02);
-}
-
-function click(a: AudioContext, dest: AudioNode, t0: number, freq: number, dur: number, peak: number) {
-  const n = noise(a, dur); const f = a.createBiquadFilter(); const g = a.createGain();
-  f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 2.5;
-  g.gain.setValueAtTime(peak, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  n.connect(f); f.connect(g); g.connect(dest); n.start(t0);
+/** One click: a filtered noise transient plus a tiny pitched "tock" body. */
+function click(a: AudioContext, dest: AudioNode, t: number, { freq = 3000, body = 1800, len = 0.012, vol = 1, q = 1.2 } = {}) {
+  const n = noise(a), f = a.createBiquadFilter(), g = a.createGain();
+  f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  n.connect(f); f.connect(g); g.connect(dest);
+  n.start(t, Math.random() * 0.15); n.stop(t + len + 0.01);
+  if (body) {
+    const o = a.createOscillator(), og = a.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(body, t); o.frequency.exponentialRampToValueAtTime(body * 0.6, t + len * 1.4);
+    og.gain.setValueAtTime(vol * 0.55, t); og.gain.exponentialRampToValueAtTime(0.0001, t + len * 1.4);
+    o.connect(og); og.connect(dest); o.start(t); o.stop(t + len * 1.5 + 0.01);
+  }
 }
 
 export type PuzzleSound = 'pick' | 'drop' | 'snap' | 'frame' | 'chat' | 'party' | 'join';
 
-/** mine = caused by this player (uses the "pieces" volume); others use "other players" volume. */
+/** mine = caused by this player (uses the "your moves" volume); others use "other players" volume. */
 export function playSound(kind: PuzzleSound, mine = true) {
   const s = getSettings().sound;
   const vol = kind === 'chat' || kind === 'join' ? s.chat : (mine ? s.pieces : s.others);
   if (vol <= 0.001) return;
   const a = ac(); if (!a) return;
-  const t = a.currentTime + 0.005;
-  const o = out(a, vol * 0.9);
+  const t = a.currentTime + 0.004;
+  const out = a.createGain(); out.gain.value = vol; out.connect(a.destination);
+  const j = () => 1 + (Math.random() - 0.5) * 0.12; // a little pitch variety so repeats don't sound robotic
   switch (kind) {
-    case 'pick': click(a, o, t, 2600, 0.035, 0.35); break;
-    case 'drop': click(a, o, t, 1400, 0.05, 0.3); break;
-    case 'snap':
-      click(a, o, t, 1800, 0.06, 0.9);
-      tone(a, o, 'triangle', 1250, 520, t, 0.07, 0.45);
-      click(a, o, t + 0.035, 3200, 0.03, 0.3);
+    case 'pick': click(a, out, t, { freq: 4200 * j(), body: 2600 * j(), len: 0.01, vol: 0.45 }); break;
+    case 'drop': click(a, out, t, { freq: 2400 * j(), body: 1300 * j(), len: 0.014, vol: 0.4 }); break;
+    case 'snap': // click-clack
+      click(a, out, t, { freq: 3600 * j(), body: 2100 * j(), len: 0.012, vol: 1 });
+      click(a, out, t + 0.032, { freq: 2800 * j(), body: 1600 * j(), len: 0.014, vol: 0.75 });
       break;
-    case 'frame':
-      tone(a, o, 'sine', 300, 120, t, 0.16, 0.7);
-      click(a, o, t, 900, 0.08, 0.6);
+    case 'frame': // locks in: three quick rising clicks
+      [0, 0.045, 0.09].forEach((d, i) => click(a, out, t + d, { freq: 2800 + i * 700, body: 1500 + i * 450, len: 0.012, vol: 0.85 - i * 0.1 }));
+      click(a, out, t + 0.14, { freq: 6500, body: 0, len: 0.02, vol: 0.35, q: 3 });
       break;
-    case 'chat':
-      tone(a, o, 'sine', 880, 660, t, 0.12, 0.35);
-      tone(a, o, 'sine', 1320, 990, t + 0.06, 0.1, 0.2);
-      break;
-    case 'join': tone(a, o, 'sine', 520, 780, t, 0.14, 0.25); break;
+    case 'chat': click(a, out, t, { freq: 5200, body: 3100, len: 0.008, vol: 0.5 }); click(a, out, t + 0.06, { freq: 6000, body: 3600, len: 0.008, vol: 0.35 }); break;
+    case 'join': click(a, out, t, { freq: 3800, body: 2200, len: 0.01, vol: 0.5 }); break;
     case 'party': {
-      // popper: noise burst sweeping up, then a little arpeggio
-      const n = noise(a, 0.35); const f = a.createBiquadFilter(); const g = a.createGain();
-      f.type = 'bandpass'; f.Q.value = 1.2; f.frequency.setValueAtTime(600, t); f.frequency.exponentialRampToValueAtTime(5000, t + 0.25);
-      g.gain.setValueAtTime(1.2, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
-      n.connect(f); f.connect(g); g.connect(o); n.start(t);
-      [523, 659, 784, 1047].forEach((fr, i) => tone(a, o, 'triangle', fr, fr, t + 0.12 + i * 0.09, 0.25, 0.35));
+      // popper burst then a crackle of little confetti clicks
+      click(a, out, t, { freq: 1600, body: 900, len: 0.05, vol: 1.2, q: 0.7 });
+      for (let i = 0; i < 26; i++) {
+        const d = 0.05 + Math.random() * 0.9;
+        click(a, out, t + d, { freq: 3000 + Math.random() * 4000, body: Math.random() < 0.5 ? 0 : 2000 + Math.random() * 2000, len: 0.006 + Math.random() * 0.008, vol: 0.25 + Math.random() * 0.35 });
+      }
       break;
     }
   }

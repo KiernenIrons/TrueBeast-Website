@@ -11,12 +11,12 @@ export const KEY_ACTIONS = {
     ['zoomOut', 'Zoom out'], ['zoomIn', 'Zoom in'],
   ],
   actions: [
-    ['rotCCW', 'Rotate piece counter-clockwise'], ['rotCW', 'Rotate piece clockwise'],
-    ['organize', 'Organize pieces outside frame'], ['organizeAll', 'Organize all pieces'],
-    ['shuffle', 'Shuffle pieces outside frame'], ['shuffleAll', 'Shuffle all pieces'],
-    ['highlight', 'Highlight non-connected pieces'], ['center', 'Teleport to center'],
-    ['preview', 'Toggle puzzle preview'], ['zones', 'Organize pieces by zones'],
-    ['chat', 'Open chat'], ['fit', 'Fit everything on screen'],
+    ['rotCCW', 'Turn left'], ['rotCW', 'Turn right'],
+    ['organize', 'Tidy loose pieces'], ['organizeAll', 'Tidy everything'],
+    ['shuffle', 'Scatter loose pieces'], ['shuffleAll', 'Scatter everything'],
+    ['highlight', 'Spotlight loose pieces'], ['center', 'Jump to the frame'],
+    ['preview', 'Show the picture'], ['zones', 'Sort by colour & edges'],
+    ['chat', 'Type in chat'], ['fit', 'Zoom to fit'],
   ],
 } as const;
 export type KeyAction = typeof KEY_ACTIONS.movement[number][0] | typeof KEY_ACTIONS.actions[number][0];
@@ -87,7 +87,7 @@ export const DEFAULT_SETTINGS: PuzzleSettings = {
   players: { sizeMode: 'auto', size: 1, opacityMode: 'static', opacity: 1, usernames: 'always', showOwnCursor: false, chatBubbles: true },
   a11y: { autoHighlight: true, outline: true, shine: true, enlarge: true, reducedMotion: false, confetti: true, hideCursorDrag: false, shadows: true },
   perf: { distinct: 'auto', quality: 'auto', fpsCap: 0, lowLatency: false, debug: false },
-  bg: '#4e8d89',
+  bg: '#2a1a2b',
   ghost: false,
 };
 
@@ -107,7 +107,11 @@ function merge<T>(base: T, over: unknown): T {
 }
 
 function load(): PuzzleSettings {
-  try { return merge(DEFAULT_SETTINGS, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { return DEFAULT_SETTINGS; }
+  try {
+    const s = merge(DEFAULT_SETTINGS, JSON.parse(localStorage.getItem(KEY) || '{}'));
+    if (s.bg === '#4e8d89') s.bg = DEFAULT_SETTINGS.bg; // old default
+    return s;
+  } catch { return DEFAULT_SETTINGS; }
 }
 
 export function getSettings() { return current; }

@@ -2,10 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { Helmet } from 'react-helmet-async';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  Puzzle, Image as ImageIcon, Users, Share2, Settings, Maximize, Minimize, ChevronUp, ChevronDown, LayoutGrid, Frame,
-  Shuffle, Sparkles, Crosshair, Lock, Unlock, MessageSquare, MessageSquareOff, RotateCcw, Trash2, ExternalLink, X, Copy,
+  Image as ImageIcon, Users, Maximize, Minimize, ChevronUp, ChevronDown, LayoutGrid,
+  Shuffle, Sparkles, Crosshair, Lock, Unlock, MessageSquare, MessageSquareOff, RotateCcw, ExternalLink, X, Copy,
   Check, Send, Crown, UserPlus, Tv, ArrowLeft, Plus, Minus, Expand, BadgeCheck, Timer, Trophy, Ghost, UserMinus, HelpCircle,
-  Dices, KeyRound, Eye, EyeOff,
+  Dices, KeyRound, Eye, EyeOff, Wand2, Palette, Rows3, SlidersHorizontal,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import AuthModal from '@/components/auth/AuthModal';
@@ -15,15 +15,17 @@ import { getSettings, setSettings, subscribeSettings, useProfile, useSettings, k
 import { usePuzzleAccount } from '@/puzzle/account';
 import { cursorDef } from '@/puzzle/cursors';
 import SettingsModal from './SettingsModal';
-import { panel, iconBtn, fieldCls, primaryBtn, ghostBtn, Modal, ProfileEditor, CursorSwatch, RANGE_CSS, Check2 } from './ui';
+import { panel, iconBtn, fieldCls, primaryBtn, ghostBtn, Modal, ProfileEditor, CursorSwatch, RANGE_CSS, Check2, Eyebrow } from './ui';
 
 type Pop = 'menu' | 'org' | 'bg' | 'players' | 'share' | null;
 type OrgAction = 'organize' | 'organizeAll' | 'shuffle' | 'shuffleAll' | 'zones';
 const ORG_LABEL: Record<OrgAction, string> = {
-  organize: 'Organize pieces outside frame', organizeAll: 'Organize all pieces', zones: 'Organize pieces by zones',
-  shuffle: 'Shuffle pieces outside frame', shuffleAll: 'Shuffle all pieces',
+  zones: 'Sort by colour & edges', organize: 'Tidy loose pieces', organizeAll: 'Tidy everything',
+  shuffle: 'Scatter loose pieces', shuffleAll: 'Scatter everything',
 };
-const BG_SWATCHES = ['#4e8d89', '#2f6f4f', '#3b5b8c', '#5b3f7a', '#7a3f55', '#8a5a2b', '#1b1019', '#26262b', '#555a63', '#9aa3ad', '#d9d2c5', '#f3efe7'];
+// Backdrops: plums and warm darks from the site palette, then a few neutrals and lights
+const BG_SWATCHES = ['#2a1a2b', '#1b1019', '#3a2238', '#4b2741', '#2c1f45', '#41261c', '#1d2230', '#232026', '#4a4048', '#8c7a86', '#d8ccd3', '#f4eee9'];
+const tableBg = (c: string) => `radial-gradient(90% 60% at 15% -10%, rgba(222,92,40,0.16), transparent 60%), radial-gradient(80% 60% at 95% -10%, rgba(100,50,196,0.16), transparent 60%), ${c}`;
 
 function useEngine(engine: PuzzleEngine | null) {
   return useSyncExternalStore(
@@ -55,12 +57,53 @@ function CopyField({ value, label }: { value: string; label?: string }) {
   );
 }
 
-function MenuItem({ icon, children, onClick, hint, danger, disabled }: { icon: ReactNode; children: ReactNode; onClick: () => void; hint?: string; danger?: boolean; disabled?: boolean }) {
+function Kbd({ k }: { k: string }) {
+  if (!k || k === '—') return null;
+  return <span className="ml-auto shrink-0 rounded-md border border-white/[0.12] bg-black/25 px-1.5 py-0.5 text-[10px] font-mono text-[#c5b1bf]">{k}</span>;
+}
+
+function MenuItem({ icon, children, onClick, hint, danger, disabled, on }: { icon: ReactNode; children: ReactNode; onClick: () => void; hint?: string; danger?: boolean; disabled?: boolean; on?: boolean }) {
   return (
     <button type="button" disabled={disabled} onClick={onClick}
-      className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left text-[15px] transition-colors disabled:opacity-40 ${danger ? 'text-rose-300 hover:bg-rose-500/10' : 'hover:bg-white/[0.07]'}`}>
-      <span className="shrink-0 opacity-90">{icon}</span>
-      <span className="flex-1">{children}{hint && <span className="text-[#a99bb3]"> ({hint})</span>}</span>
+      className={`w-full flex items-center gap-3 px-2.5 py-2 rounded-xl text-left text-sm font-medium transition-colors disabled:opacity-35 ${danger ? 'text-rose-200 hover:bg-rose-500/15' : 'hover:bg-white/[0.07]'}`}>
+      <span className={`shrink-0 h-7 w-7 rounded-lg flex items-center justify-center ${on ? 'bg-[#fb7c37] text-[#1a0c08]' : danger ? 'bg-rose-500/15' : 'bg-white/[0.06] text-[#fb7c37]'}`}>{icon}</span>
+      <span className="flex-1">{children}</span>
+      {hint && <Kbd k={hint} />}
+    </button>
+  );
+}
+
+/** Big square action tile used in the Sort flyout. */
+function Tile({ icon, label, k, onClick, disabled }: { icon: ReactNode; label: string; k?: string; onClick: () => void; disabled?: boolean }) {
+  return (
+    <button type="button" disabled={disabled} onClick={onClick}
+      className="group relative flex flex-col items-start gap-2 rounded-2xl border border-white/[0.07] bg-white/[0.035] p-3 text-left transition-all hover:border-[#fb7c37]/50 hover:bg-[#fb7c37]/10 disabled:opacity-35 disabled:pointer-events-none">
+      <span className="h-8 w-8 rounded-xl bg-gradient-to-br from-[#fb7c37] to-[#c2367a] text-[#1a0c08] flex items-center justify-center shadow-[0_4px_14px_-4px_rgba(251,124,55,0.8)]">{icon}</span>
+      <span className="text-[13px] font-semibold leading-tight">{label}</span>
+      {k && k !== '—' && <span className="absolute top-2.5 right-2.5 text-[10px] font-mono text-[#a6909f]">{k}</span>}
+    </button>
+  );
+}
+
+/** Panel that slides out to the left of the dock. */
+function Flyout({ title, children, width = 'w-[300px]', action }: { title: ReactNode; children: ReactNode; width?: string; action?: ReactNode }) {
+  return (
+    <div className={`${panel} tb-pop absolute right-full mr-3 top-0 ${width} max-w-[calc(100vw-76px)] max-h-[calc(100vh-24px)] overflow-y-auto tb-scroll`}>
+      <div className="tb-glowtop flex items-center justify-between gap-2 px-4 pt-3.5 pb-2.5">
+        <div className="tb-display text-[19px] text-white">{title}</div>
+        {action}
+      </div>
+      <div className="px-3 pb-3">{children}</div>
+    </div>
+  );
+}
+
+function DockBtn({ tip, on, onClick, children, disabled, badge }: { tip: string; on?: boolean; onClick: () => void; children: ReactNode; disabled?: boolean; badge?: ReactNode }) {
+  return (
+    <button type="button" className="tb-dock-btn" data-on={on ? '1' : '0'} onClick={onClick} disabled={disabled} aria-label={tip}>
+      {children}
+      {badge !== undefined && <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-gradient-to-br from-[#fb7c37] to-[#c2367a] text-[#1a0c08] text-[10px] font-extrabold flex items-center justify-center ring-2 ring-[#1b1019]">{badge}</span>}
+      <span className="tb-tip">{tip}</span>
     </button>
   );
 }
@@ -68,10 +111,25 @@ function MenuItem({ icon, children, onClick, hint, danger, disabled }: { icon: R
 // ── Join gate ───────────────────────────────────────────────────────────────
 function Gate({ children }: { children: ReactNode }) {
   return (
-    <div className="fixed inset-0 bg-[#1b1019] flex items-center justify-center p-4 overflow-y-auto">
-      <div className="absolute inset-0 pointer-events-none" style={{ background: 'radial-gradient(ellipse at top, rgba(251,124,55,0.18), transparent 60%)' }} />
-      <div className={`${panel} relative w-full max-w-lg p-6`}>{children}</div>
+    <div className="fixed inset-0 bg-[#1b1019] overflow-y-auto text-[#f1e8ee]">
+      <style>{RANGE_CSS}</style>
+      <div className="fixed inset-0 pointer-events-none" style={{ background: 'radial-gradient(60% 50% at 20% 0%, rgba(222,92,40,0.45), transparent 70%), radial-gradient(50% 45% at 55% 0%, rgba(168,36,104,0.35), transparent 70%), radial-gradient(55% 50% at 92% 0%, rgba(100,50,196,0.45), transparent 70%)' }} />
+      <div className="relative min-h-full flex items-center justify-center p-4 sm:p-8">
+        <div className={`${panel} tb-pop w-full max-w-lg p-6`}>{children}</div>
+      </div>
     </div>
+  );
+}
+
+function GateTitle({ children }: { children: ReactNode }) {
+  return (
+    <>
+      <div className="flex items-center gap-2 mb-2">
+        <img src="/assets/logos/tb.png" alt="" className="h-6 w-6 object-contain" />
+        <Eyebrow>TrueBeast jigsaw</Eyebrow>
+      </div>
+      <h1 className="tb-display text-[34px] text-white mb-1 flex items-center gap-2">{children}</h1>
+    </>
   );
 }
 
@@ -96,7 +154,7 @@ export default function PuzzleRoom() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   const [pop, setPop] = useState<Pop>(null);
-  const [toolbarHidden, setToolbarHidden] = useState(false);
+  const [dockHidden, setDockHidden] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
@@ -193,10 +251,8 @@ export default function PuzzleRoom() {
     return (
       <Gate>
         <Helmet><title>Join puzzle | TrueBeast</title></Helmet>
-        <style>{RANGE_CSS}</style>
-        <div className="flex items-center gap-2 text-[#fb7c37] text-xs font-semibold uppercase tracking-widest mb-1"><Puzzle size={14} /> Jigsaw puzzle</div>
-        <h1 className="text-2xl font-semibold mb-1">Join as a guest</h1>
-        <p className="text-sm text-[#a99bb3] mb-4">Everyone in the room sees your name and cursor. You can change this any time in Settings → Players.</p>
+        <GateTitle>Hop in as a guest</GateTitle>
+        <p className="text-sm text-[#a6909f] mb-4">Pick a name and a cursor. Everyone at the table sees them, and you can swap them later in Settings.</p>
         <ProfileEditor compact />
         <button type="button" className={primaryBtn + ' w-full mt-4'} onClick={() => setStep('join')}>Join as {profile.name}</button>
         <AuthModal />
@@ -209,24 +265,23 @@ export default function PuzzleRoom() {
     return (
       <Gate>
         <Helmet><title>Puzzle | TrueBeast</title></Helmet>
-        <div className="flex items-center gap-2 text-[#fb7c37] text-xs font-semibold uppercase tracking-widest mb-2"><Puzzle size={14} /> Jigsaw puzzle</div>
         {needsPw ? (
           <form onSubmit={e => { e.preventDefault(); setPassword(pwDraft); }}>
-            <h1 className="text-2xl font-semibold mb-1 flex items-center gap-2"><KeyRound size={22} /> Password needed</h1>
-            <p className="text-sm text-[#a99bb3] mb-4">{password ? 'That password didn\'t work. Try again.' : 'Ask whoever invited you for the room password.'}</p>
+            <GateTitle><KeyRound size={26} className="text-[#fb7c37]" /> Locked table</GateTitle>
+            <p className="text-sm text-[#a6909f] mb-4">{password ? 'That password didn\'t work. Try again.' : 'Ask whoever invited you for the room password.'}</p>
             <input autoFocus type="password" className={fieldCls} value={pwDraft} onChange={e => setPwDraft(e.target.value)} placeholder="Room password" />
             <button type="submit" className={primaryBtn + ' w-full mt-3'} disabled={!pwDraft}>Join</button>
           </form>
         ) : error.code === 'registered' || (error.code === 'group' && !user) ? (
           <>
-            <h1 className="text-2xl font-semibold mb-1">Sign in to join</h1>
-            <p className="text-sm text-[#a99bb3] mb-4">{error.text}</p>
+            <GateTitle>Accounts only</GateTitle>
+            <p className="text-sm text-[#a6909f] mb-4">{error.text}</p>
             <button type="button" className={primaryBtn + ' w-full'} onClick={() => openAuth('signin')}>Sign in or create an account</button>
           </>
         ) : (
           <>
-            <h1 className="text-2xl font-semibold mb-1">{error.code === 'full' ? 'This puzzle is full' : error.code === 'kicked' ? 'Removed' : error.code === 'offline' ? 'Connection lost' : 'Can\'t open this puzzle'}</h1>
-            <p className="text-sm text-[#a99bb3] mb-4">{error.text}</p>
+            <GateTitle>{error.code === 'full' ? 'Table\'s full' : error.code === 'kicked' ? 'Removed' : error.code === 'offline' ? 'Lost connection' : 'Can\'t open this one'}</GateTitle>
+            <p className="text-sm text-[#a6909f] mb-4">{error.text}</p>
             {(error.code === 'full' || error.code === 'offline' || error.code === 'closed' || error.code === 'image') && (
               <button type="button" className={primaryBtn + ' w-full mb-2'} onClick={() => window.location.reload()}>Try again</button>
             )}
@@ -245,134 +300,124 @@ export default function PuzzleRoom() {
   void v;
 
   return (
-    <div className="fixed inset-0 overflow-hidden select-none text-[#ece4f0]" style={{ background: settings.bg }}>
+    <div className="fixed inset-0 overflow-hidden select-none text-[#f1e8ee]" style={{ background: tableBg(settings.bg) }}>
       <Helmet><title>{meta ? `${meta.name} | Puzzles | TrueBeast` : 'Puzzle | TrueBeast'}</title></Helmet>
       <style>{RANGE_CSS}</style>
       <canvas key={settings.perf.lowLatency ? 'll' : 'n'} ref={canvasRef} className="absolute inset-0 w-full h-full touch-none" />
 
       {/* Loading */}
       {!ready && (
-        <div className="absolute inset-0 flex items-center justify-center bg-[#1b1019]/70 z-20">
-          <div className={`${panel} px-6 py-5 w-72 text-center`}>
-            <Puzzle className="mx-auto mb-2 text-[#fb7c37] animate-pulse" />
-            <div className="text-sm mb-2">{status === 'loading' ? 'Cutting the pieces…' : 'Connecting…'}</div>
-            <div className="h-1.5 rounded-full bg-white/10 overflow-hidden"><div className="h-full bg-[#fb7c37] transition-all" style={{ width: `${Math.round((engine?.loadProgress || 0) * 100)}%` }} /></div>
+        <div className="absolute inset-0 flex items-center justify-center bg-[#1b1019]/80 z-20">
+          <div className={`${panel} tb-pop px-6 py-5 w-72 text-center`}>
+            <img src="/assets/logos/tb.png" alt="" className="h-10 w-10 mx-auto mb-2 object-contain animate-pulse" />
+            <div className="tb-display text-lg text-white">{status === 'loading' ? 'Cutting the pieces' : 'Finding the table'}</div>
+            <div className="mt-3 h-1.5 rounded-full bg-white/10 overflow-hidden"><div className="h-full bg-gradient-to-r from-[#fb7c37] to-[#c2367a] transition-all" style={{ width: `${Math.round((engine?.loadProgress || 0) * 100)}%` }} /></div>
           </div>
         </div>
       )}
       {engine && ready && !engine.connected && (
-        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 rounded-lg bg-amber-500/90 text-[#1b1019] text-sm font-medium px-3 py-1.5">Reconnecting…</div>
+        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-30 rounded-full bg-[#fb7c37] text-[#1a0c08] text-sm font-bold px-4 py-1.5 shadow-[0_0_20px_rgba(251,124,55,0.6)]">Reconnecting…</div>
       )}
 
-      {/* Toolbar */}
-      <div className="absolute top-0 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center" data-pop>
-        {!toolbarHidden && (
-          <div className={`${panel} rounded-t-none border-t-0 flex items-center gap-1.5 px-2 py-1.5`}>
-            <div className="relative">
-              <button type="button" className={iconBtn + ' border-0 bg-transparent'} onClick={() => setPop(pop === 'menu' ? null : 'menu')} title="Menu">
-                <img src="/assets/logos/tb.png" alt="TrueBeast" className="h-6 w-6 object-contain" />
-              </button>
-              {pop === 'menu' && (
-                <div className={`${panel} absolute left-0 top-11 w-64 p-1.5`}>
-                  <MenuItem icon={<ArrowLeft size={18} />} onClick={() => navigate('/games/puzzles')}>Back to lobby</MenuItem>
-                  <MenuItem icon={<Plus size={18} />} onClick={() => navigate('/games/puzzles/new')}>New puzzle</MenuItem>
-                  <MenuItem icon={<HelpCircle size={18} />} onClick={() => { setPop(null); setShowHelp(true); }}>How to play</MenuItem>
-                  {engine?.done && <MenuItem icon={<Trophy size={18} />} onClick={() => { setPop(null); setShowDone(true); }}>Results</MenuItem>}
-                </div>
-              )}
-            </div>
-            <span className="w-px h-6 bg-white/15" />
-            <div className="relative">
-              <button type="button" className={iconBtn + (pop === 'org' ? ' bg-white/15' : '')} onClick={() => setPop(pop === 'org' ? null : 'org')} title="Organize"><Puzzle size={18} /></button>
-              {pop === 'org' && (
-                <div className={`${panel} absolute left-1/2 -translate-x-1/2 sm:left-0 sm:translate-x-0 top-11 w-[300px] p-1.5`}>
-                  <div className="px-3 pt-1.5 pb-1 text-xs font-semibold text-[#a99bb3] uppercase tracking-wider">Organization</div>
-                  <MenuItem icon={<LayoutGrid size={18} />} disabled={!engine?.canAct} onClick={() => runOrg('zones')}>Organize pieces by zones</MenuItem>
-                  <MenuItem icon={<Frame size={18} />} disabled={!engine?.canAct} onClick={() => runOrg('organize')} hint={keyLabel(settings.controls.keys.organize)}>Organize pieces outside frame</MenuItem>
-                  <MenuItem icon={<Shuffle size={18} />} disabled={!engine?.canAct} onClick={() => runOrg('shuffle')} hint={keyLabel(settings.controls.keys.shuffle)}>Shuffle pieces outside frame</MenuItem>
-                  <MenuItem icon={<LayoutGrid size={18} />} disabled={!engine?.canAct} onClick={() => runOrg('organizeAll')} hint={keyLabel(settings.controls.keys.organizeAll)}>Organize all pieces</MenuItem>
-                  <MenuItem icon={<Dices size={18} />} disabled={!engine?.canAct} onClick={() => runOrg('shuffleAll')} hint={keyLabel(settings.controls.keys.shuffleAll)}>Shuffle all pieces</MenuItem>
-                  <div className="my-1 border-t border-white/10" />
-                  <MenuItem icon={<Sparkles size={18} />} onClick={() => { engine?.toggleHighlight(); setPop(null); }} hint={keyLabel(settings.controls.keys.highlight)}>{engine?.highlightOn ? 'Turn off highlight' : 'Toggle highlight'}</MenuItem>
-                  <MenuItem icon={<Crosshair size={18} />} onClick={() => { engine?.center(); setPop(null); }} hint={keyLabel(settings.controls.keys.center)}>Find center</MenuItem>
-                  <MenuItem icon={<Expand size={18} />} onClick={() => { engine?.fitAll(); setPop(null); }} hint={keyLabel(settings.controls.keys.fit)}>Show everything</MenuItem>
-                  <MenuItem icon={<Ghost size={18} />} disabled={!!meta?.mystery} onClick={() => setSettings(s => ({ ...s, ghost: !s.ghost }))}>{settings.ghost ? 'Hide ghost image in frame' : 'Show ghost image in frame'}</MenuItem>
-                  {mod && (
-                    <>
-                      <div className="my-1 border-t border-white/10" />
-                      <div className="px-3 pt-1.5 pb-1 text-xs font-semibold text-[#a99bb3] uppercase tracking-wider">Moderation</div>
-                      <MenuItem danger icon={meta?.locked ? <Unlock size={18} /> : <Lock size={18} />} onClick={() => engine?.mod('lock', { v: !meta?.locked })}>{meta?.locked ? 'Unlock puzzle' : 'Lock puzzle'}</MenuItem>
-                      <MenuItem danger icon={meta?.chatDisabled ? <MessageSquare size={18} /> : <MessageSquareOff size={18} />} onClick={() => engine?.mod('chat', { v: !!meta?.chatDisabled })}>{meta?.chatDisabled ? 'Enable chat' : 'Disable chat'}</MenuItem>
-                      <MenuItem danger icon={<RotateCcw size={18} />} onClick={() => { setPop(null); setShowSettings(true); }}>Restart or delete…</MenuItem>
-                    </>
-                  )}
-                </div>
-              )}
-            </div>
-            <button type="button" className={iconBtn + (showPreview ? ' bg-white/15' : '')} disabled={!meta || meta.mystery} onClick={() => setShowPreview(p => !p)} title={meta?.mystery ? 'Mystery puzzle: no preview' : `Preview (${keyLabel(settings.controls.keys.preview)})`}>
-              <ImageIcon size={18} />
-            </button>
-            <div className="relative">
-              <button type="button" className={iconBtn} onClick={() => setPop(pop === 'bg' ? null : 'bg')} title="Background colour (only you see this)">
-                <span className="h-5 w-5 rounded-[5px] border border-white/40" style={{ background: settings.bg }} />
-              </button>
-              {pop === 'bg' && (
-                <div className={`${panel} absolute left-1/2 -translate-x-1/2 top-11 w-60 p-3`}>
-                  <div className="text-xs text-[#a99bb3] mb-2">Background colour · only you see this</div>
-                  <div className="grid grid-cols-6 gap-1.5">
-                    {BG_SWATCHES.map(c => (
-                      <button key={c} type="button" onClick={() => setSettings(s => ({ ...s, bg: c }))} className={`h-8 rounded-md border-2 ${settings.bg === c ? 'border-white' : 'border-white/10'}`} style={{ background: c }} aria-label={c} />
-                    ))}
-                  </div>
-                  <label className="flex items-center gap-2 mt-3 text-sm cursor-pointer">
-                    <input type="color" value={settings.bg} onChange={e => setSettings(s => ({ ...s, bg: e.target.value }))} className="h-8 w-10 rounded bg-transparent cursor-pointer" />
-                    Custom colour
-                  </label>
-                </div>
-              )}
-            </div>
-            <span className="w-px h-6 bg-white/15" />
-            <div className="relative">
-              <button type="button" className={iconBtn + ' relative'} onClick={() => setPop(pop === 'players' ? null : 'players')} title="Players">
-                <Users size={18} />
-                <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#fb7c37] text-[#1b1019] text-[11px] font-bold flex items-center justify-center">{players.length}</span>
-              </button>
-              {pop === 'players' && engine && <PlayersPanel engine={engine} onInvite={() => setPop('share')} />}
-            </div>
-            <div className="relative">
-              <button type="button" className={iconBtn} onClick={() => setPop(pop === 'share' ? null : 'share')} title="Invite & share"><Share2 size={18} /></button>
-              {pop === 'share' && engine && <SharePanel engine={engine} />}
-            </div>
-            <button type="button" className={iconBtn} onClick={() => setShowSettings(true)} title="Settings"><Settings size={18} /></button>
-            <span className="w-px h-6 bg-white/15" />
-            <button type="button" className={iconBtn} onClick={toggleFullscreen} title="Fullscreen">{fullscreen ? <Minimize size={18} /> : <Maximize size={18} />}</button>
+      {/* Header card: menu badge, name, progress, timer */}
+      <div className="absolute top-3 left-3 z-30" data-pop>
+        <div className={`${panel} flex items-center gap-3 p-2 pr-4 w-[min(320px,calc(100vw-88px))]`}>
+          <button type="button" onClick={() => setPop(pop === 'menu' ? null : 'menu')} aria-label="Menu"
+            className={`h-12 w-12 shrink-0 rounded-xl flex items-center justify-center transition-all ${pop === 'menu' ? 'bg-[#fb7c37] shadow-[0_0_18px_rgba(251,124,55,0.7)]' : 'bg-gradient-to-br from-[#3a2238] to-[#241622] hover:from-[#4b2741]'}`}>
+            <img src="/assets/logos/tb.png" alt="TrueBeast" className="h-8 w-8 object-contain" />
+          </button>
+          {meta && ready ? <Hud engine={engine!} /> : <div className="tb-display text-lg text-white/70">Puzzle</div>}
+        </div>
+        {pop === 'menu' && (
+          <div className={`${panel} tb-pop absolute left-0 top-full mt-2 w-64 p-1.5`}>
+            <MenuItem icon={<ArrowLeft size={15} />} onClick={() => navigate('/games/puzzles')}>All puzzles</MenuItem>
+            <MenuItem icon={<Plus size={15} />} onClick={() => navigate('/games/puzzles/new')}>Start a new puzzle</MenuItem>
+            <MenuItem icon={<HelpCircle size={15} />} onClick={() => { setPop(null); setShowHelp(true); }}>How it works</MenuItem>
+            {engine?.done && <MenuItem icon={<Trophy size={15} />} onClick={() => { setPop(null); setShowDone(true); }}>Scoreboard</MenuItem>}
           </div>
         )}
-        <button type="button" onClick={() => { setToolbarHidden(h => !h); setPop(null); }}
-          className={`${panel} rounded-t-none border-t-0 h-5 w-8 flex items-center justify-center`} title={toolbarHidden ? 'Show toolbar' : 'Hide toolbar'}>
-          {toolbarHidden ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+        {meta?.locked && ready && (
+          <div className={`${panel} mt-2 px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-2`}><Lock size={13} className="text-[#fb7c37]" /> {mod ? 'Frozen for everyone but you' : 'The host froze this puzzle'}</div>
+        )}
+      </div>
+
+      {/* Dock (right side) */}
+      <div className="absolute top-3 right-3 z-30 flex flex-col items-end" data-pop>
+        <div className="relative">
+          {!dockHidden && (
+            <div className={`${panel} flex flex-col items-center gap-1 p-1.5`}>
+              <DockBtn tip="Sort & find pieces" on={pop === 'org'} onClick={() => setPop(pop === 'org' ? null : 'org')}><Wand2 size={19} /></DockBtn>
+              <DockBtn tip={meta?.mystery ? 'Mystery puzzle: no picture' : `Picture (${keyLabel(settings.controls.keys.preview)})`} on={showPreview} disabled={!meta || meta.mystery} onClick={() => setShowPreview(p => !p)}><ImageIcon size={19} /></DockBtn>
+              <DockBtn tip="Table colour" on={pop === 'bg'} onClick={() => setPop(pop === 'bg' ? null : 'bg')}>
+                <span className="h-[18px] w-[18px] rounded-md ring-2 ring-white/50" style={{ background: settings.bg }} />
+              </DockBtn>
+              <span className="my-0.5 h-px w-7 bg-white/10" />
+              <DockBtn tip="Players" on={pop === 'players'} onClick={() => setPop(pop === 'players' ? null : 'players')} badge={players.length}><Users size={19} /></DockBtn>
+              <DockBtn tip="Invite & stream" on={pop === 'share'} onClick={() => setPop(pop === 'share' ? null : 'share')}><UserPlus size={19} /></DockBtn>
+              <DockBtn tip="Settings" onClick={() => { setPop(null); setShowSettings(true); }}><SlidersHorizontal size={19} /></DockBtn>
+              <span className="my-0.5 h-px w-7 bg-white/10" />
+              <DockBtn tip={`Zoom in (${keyLabel(settings.controls.keys.zoomIn)})`} onClick={() => engine?.zoomBy(1.25)} disabled={!ready}><Plus size={19} /></DockBtn>
+              <DockBtn tip={`Zoom out (${keyLabel(settings.controls.keys.zoomOut)})`} onClick={() => engine?.zoomBy(0.8)} disabled={!ready}><Minus size={19} /></DockBtn>
+              <DockBtn tip="Zoom to fit" onClick={() => engine?.fitAll()} disabled={!ready}><Expand size={18} /></DockBtn>
+              <DockBtn tip={fullscreen ? 'Leave fullscreen' : 'Fullscreen'} onClick={toggleFullscreen}>{fullscreen ? <Minimize size={18} /> : <Maximize size={18} />}</DockBtn>
+            </div>
+          )}
+
+          {pop === 'org' && (
+            <Flyout title="Sort the table" width="w-[320px]">
+              <div className="grid grid-cols-2 gap-2">
+                <Tile icon={<Palette size={16} />} label="Sort by colour & edges" k={keyLabel(settings.controls.keys.zones)} disabled={!engine?.canAct} onClick={() => runOrg('zones')} />
+                <Tile icon={<Rows3 size={16} />} label="Tidy loose pieces" k={keyLabel(settings.controls.keys.organize)} disabled={!engine?.canAct} onClick={() => runOrg('organize')} />
+                <Tile icon={<Shuffle size={16} />} label="Scatter loose pieces" k={keyLabel(settings.controls.keys.shuffle)} disabled={!engine?.canAct} onClick={() => runOrg('shuffle')} />
+                <Tile icon={<LayoutGrid size={16} />} label="Tidy everything" k={keyLabel(settings.controls.keys.organizeAll)} disabled={!engine?.canAct} onClick={() => runOrg('organizeAll')} />
+                <Tile icon={<Dices size={16} />} label="Scatter everything" k={keyLabel(settings.controls.keys.shuffleAll)} disabled={!engine?.canAct} onClick={() => runOrg('shuffleAll')} />
+              </div>
+              <Eyebrow className="mt-4 mb-1 px-1">Find pieces</Eyebrow>
+              <MenuItem icon={<Sparkles size={15} />} on={engine?.highlightOn} onClick={() => { engine?.toggleHighlight(); setPop(null); }} hint={keyLabel(settings.controls.keys.highlight)}>Spotlight loose pieces</MenuItem>
+              <MenuItem icon={<Crosshair size={15} />} onClick={() => { engine?.center(); setPop(null); }} hint={keyLabel(settings.controls.keys.center)}>Jump to the frame</MenuItem>
+              <MenuItem icon={<Ghost size={15} />} on={settings.ghost} disabled={!!meta?.mystery} onClick={() => setSettings(s => ({ ...s, ghost: !s.ghost }))}>Faint picture in the frame</MenuItem>
+              {mod && (
+                <>
+                  <Eyebrow className="mt-4 mb-1 px-1">Host tools</Eyebrow>
+                  <MenuItem icon={meta?.locked ? <Unlock size={15} /> : <Lock size={15} />} on={meta?.locked} onClick={() => engine?.mod('lock', { v: !meta?.locked })}>{meta?.locked ? 'Unfreeze puzzle' : 'Freeze puzzle'}</MenuItem>
+                  <MenuItem icon={meta?.chatDisabled ? <MessageSquare size={15} /> : <MessageSquareOff size={15} />} on={meta?.chatDisabled} onClick={() => engine?.mod('chat', { v: !!meta?.chatDisabled })}>{meta?.chatDisabled ? 'Unmute chat' : 'Mute chat'}</MenuItem>
+                  <MenuItem danger icon={<RotateCcw size={15} />} onClick={() => { setPop(null); setShowSettings(true); }}>Restart or delete…</MenuItem>
+                </>
+              )}
+            </Flyout>
+          )}
+          {pop === 'bg' && (
+            <Flyout title="Table colour" width="w-[260px]">
+              <p className="text-xs text-[#a6909f] mb-2.5 px-1">Only changes your screen.</p>
+              <div className="grid grid-cols-6 gap-1.5">
+                {BG_SWATCHES.map(c => (
+                  <button key={c} type="button" onClick={() => setSettings(s => ({ ...s, bg: c }))} className={`h-8 rounded-lg transition-all ${settings.bg === c ? 'ring-2 ring-[#fb7c37] ring-offset-2 ring-offset-[#1f1320]' : 'ring-1 ring-white/10 hover:ring-white/40'}`} style={{ background: c }} aria-label={c} />
+                ))}
+              </div>
+              <label className="flex items-center gap-2.5 mt-3 px-1 text-sm font-medium cursor-pointer">
+                <span className="relative h-8 w-8 rounded-lg ring-1 ring-white/20 overflow-hidden" style={{ background: 'conic-gradient(#fb7c37,#c2367a,#6432c4,#1d6fd6,#2bb673,#f5c02a,#fb7c37)' }}>
+                  <input type="color" value={settings.bg} onChange={e => setSettings(s => ({ ...s, bg: e.target.value }))} className="absolute inset-0 opacity-0 cursor-pointer" />
+                </span>
+                Pick any colour
+              </label>
+            </Flyout>
+          )}
+          {pop === 'players' && engine && <PlayersPanel engine={engine} onInvite={() => setPop('share')} />}
+          {pop === 'share' && engine && <SharePanel engine={engine} />}
+        </div>
+        <button type="button" onClick={() => { setDockHidden(h => !h); setPop(null); }}
+          className={`${panel} mt-1.5 h-6 w-[54px] flex items-center justify-center text-[#c5b1bf] hover:text-white`} aria-label={dockHidden ? 'Show tools' : 'Hide tools'}>
+          {dockHidden ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
         </button>
       </div>
 
-      {/* HUD: name, progress, timer */}
-      {meta && ready && <Hud engine={engine!} />}
-
-      {/* Zoom controls */}
-      {ready && (
-        <div className="absolute bottom-3 right-3 z-20 flex flex-col gap-1.5">
-          <button type="button" className={`${iconBtn} ${panel}`} onClick={() => engine?.zoomBy(1.25)} title={`Zoom in (${keyLabel(settings.controls.keys.zoomIn)})`}><Plus size={18} /></button>
-          <button type="button" className={`${iconBtn} ${panel}`} onClick={() => engine?.zoomBy(0.8)} title={`Zoom out (${keyLabel(settings.controls.keys.zoomOut)})`}><Minus size={18} /></button>
-          <button type="button" className={`${iconBtn} ${panel}`} onClick={() => engine?.fitAll()} title="Show everything"><Expand size={18} /></button>
-          {meta?.hard && (
-            <div className={`${panel} text-[10px] text-center px-1 py-1 leading-tight`}>Hard<br />mode</div>
-          )}
-        </div>
+      {meta?.hard && ready && (
+        <div className="absolute bottom-3 right-3 z-20 tb-display text-[13px] tracking-[0.12em] rounded-full px-3 py-1 bg-gradient-to-r from-[#fb7c37] to-[#c2367a] text-[#1a0c08] shadow-[0_0_16px_-2px_rgba(251,124,55,0.6)]">Hard mode</div>
       )}
       {engine && engine.pocket.length > 0 && (
-        <div className={`${panel} absolute bottom-3 right-16 z-20 px-3 py-1.5 text-sm`}>Pocket: {engine.pocket.length}/10 · click empty space to place</div>
-      )}
-      {meta?.locked && ready && (
-        <div className={`${panel} absolute top-16 right-3 z-20 px-3 py-1.5 text-sm flex items-center gap-2`}><Lock size={14} /> {mod ? 'Locked for everyone else' : 'The owner locked this puzzle'}</div>
+        <div className={`${panel} absolute bottom-3 left-1/2 -translate-x-1/2 z-20 px-4 py-1.5 text-sm flex items-center gap-2`}>
+          <span className="tb-display text-[#fb7c37] text-base">{engine.pocket.length}/10</span> in your pocket · click open table to drop
+        </div>
       )}
 
       {/* Chat */}
@@ -384,25 +429,25 @@ export default function PuzzleRoom() {
       {showPreview && meta && !meta.mystery && <PreviewWindow engine={engine!} onClose={() => setShowPreview(false)} />}
 
       {/* Toasts */}
-      <div className="absolute top-20 left-1/2 -translate-x-1/2 z-[90] flex flex-col items-center gap-2 pointer-events-none">
-        {toasts.map(t => <div key={t.id} className={`${panel} px-4 py-2 text-sm`}>{t.text}</div>)}
+      <div className="absolute top-4 left-1/2 -translate-x-1/2 z-[90] flex flex-col items-center gap-2 pointer-events-none">
+        {toasts.map(t => <div key={t.id} className={`${panel} tb-pop px-4 py-2 text-sm font-medium border-l-2 !border-l-[#fb7c37]`}>{t.text}</div>)}
       </div>
 
       {confirm && engine && (
         <Modal title={ORG_LABEL[confirm]} onClose={() => setConfirm(null)} width="max-w-md"
           footer={<>
-            <button type="button" className={ghostBtn} onClick={() => setConfirm(null)}>Cancel</button>
-            <button type="button" className={primaryBtn} onClick={() => { engine.act(confirm); setConfirm(null); }}>{confirm.startsWith('shuffle') ? 'Shuffle' : 'Organize'}</button>
+            <button type="button" className={ghostBtn} onClick={() => setConfirm(null)}>Never mind</button>
+            <button type="button" className={primaryBtn} onClick={() => { engine.act(confirm); setConfirm(null); }}>{confirm.startsWith('shuffle') ? 'Scatter them' : 'Do it'}</button>
           </>}>
-          <p className="text-sm text-[#d8cde0]">
-            {confirm === 'zones' ? 'Sorts every loose piece around the frame: edge pieces together, then the rest grouped by colour.'
-              : confirm === 'organize' ? 'Lines up every loose piece that\'s outside the frame into neat rows around it.'
-              : confirm === 'organizeAll' ? 'Lines up every loose piece, including ones inside the frame, into neat rows around it.'
-              : confirm === 'shuffle' ? 'Scatters every loose piece and group outside the frame to random spots.'
-              : 'Scatters every loose piece and group to random spots around the frame.'}
-            {' '}This moves pieces for everyone in the room.
+          <p className="text-sm text-[#e6d9e2]">
+            {confirm === 'zones' ? 'Pulls every loose piece out around the frame: edges in one pile, the rest grouped by colour.'
+              : confirm === 'organize' ? 'Lays out every loose piece sitting outside the frame in tidy rows.'
+              : confirm === 'organizeAll' ? 'Lays out every loose piece in tidy rows, including the ones inside the frame.'
+              : confirm === 'shuffle' ? 'Throws every loose piece and group outside the frame to a random spot.'
+              : 'Throws every loose piece and group to a random spot around the frame.'}
+            {' '}Everyone at the table sees this happen.
           </p>
-          <p className="text-xs text-[#a99bb3] mt-2">Tip: hold {keyLabel(settings.controls.forceMod === 'ctrl' ? 'Ctrl' : settings.controls.forceMod === 'alt' ? 'Alt' : 'Shift')} with the hotkey to skip this.</p>
+          <p className="text-xs text-[#a6909f] mt-2">Hold {settings.controls.forceMod === 'ctrl' ? 'Ctrl' : settings.controls.forceMod === 'alt' ? 'Alt' : 'Shift'} with the hotkey to skip this check.</p>
         </Modal>
       )}
       {showSettings && <SettingsModal engine={engine} onClose={() => setShowSettings(false)} />}
@@ -413,25 +458,24 @@ export default function PuzzleRoom() {
   );
 }
 
-// ── HUD ─────────────────────────────────────────────────────────────────────
+// ── HUD (inside the header card) ────────────────────────────────────────────
 function Hud({ engine }: { engine: PuzzleEngine }) {
   const now = useNow(1000);
   const meta = engine.meta!;
   const p = engine.progress;
   const elapsed = meta.startedAt ? (meta.completedAt || now) - meta.startedAt : 0;
   return (
-    <div className={`${panel} absolute top-3 left-3 z-20 px-3 py-2 w-[min(280px,calc(100vw-24px))] hidden sm:block`}>
-      <div className="text-sm font-semibold truncate" title={meta.name}>{meta.name}</div>
-      {meta.credit && !meta.mystery && (
-        <div className="text-xs text-[#a99bb3] truncate">Photo by {meta.credit.url ? <a href={meta.credit.url} target="_blank" rel="noreferrer" className="text-[#fb7c37] hover:underline">{meta.credit.name}</a> : meta.credit.name}</div>
-      )}
-      <div className="flex items-center gap-2 mt-2">
-        <div className="flex-1 h-2 rounded-full bg-white/10 overflow-hidden"><div className="h-full rounded-full bg-[#fb7c37] transition-all duration-500" style={{ width: `${p * 100}%` }} /></div>
-        <span className="text-xs font-semibold tabular-nums">{Math.floor(p * 100)}%</span>
+    <div className="min-w-0 flex-1">
+      <div className="flex items-baseline gap-2">
+        <div className="tb-display text-[19px] text-white truncate" title={meta.name}>{meta.name}</div>
+        <span className="ml-auto tb-display text-[19px] text-[#fb7c37] tabular-nums">{Math.floor(p * 100)}%</span>
       </div>
-      <div className="flex items-center justify-between text-xs text-[#a99bb3] mt-1.5">
-        <span>{engine.pieceTotal} pieces{meta.hard ? ' · hard' : ''}{meta.mystery ? ' · mystery' : ''}</span>
-        <span className="flex items-center gap-1 tabular-nums"><Timer size={12} />{formatDuration(elapsed)}</span>
+      <div className="mt-1 h-1.5 rounded-full bg-white/10 overflow-hidden">
+        <div className="h-full rounded-full bg-gradient-to-r from-[#fb7c37] via-[#e0457f] to-[#8b4ae0] transition-all duration-500" style={{ width: `${p * 100}%` }} />
+      </div>
+      <div className="flex items-center gap-2 text-[11px] text-[#a6909f] mt-1">
+        <span className="truncate">{engine.pieceTotal} pieces{meta.mystery ? ' · mystery' : ''}{meta.credit && !meta.mystery ? <> · <span className="hidden sm:inline">photo </span>{meta.credit.url ? <a href={meta.credit.url} target="_blank" rel="noreferrer" className="text-[#fb7c37] hover:underline">{meta.credit.name}</a> : meta.credit.name}</> : null}</span>
+        <span className="ml-auto flex items-center gap-1 tabular-nums shrink-0"><Timer size={11} />{formatDuration(elapsed)}</span>
       </div>
     </div>
   );
@@ -443,23 +487,20 @@ function PlayersPanel({ engine, onInvite }: { engine: PuzzleEngine; onInvite: ()
   const statByName = new Map(engine.stats.map(s => [s.name, s.c]));
   const mod = engine.isMod;
   return (
-    <div className={`${panel} absolute right-0 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 top-11 w-[300px] p-2`}>
-      <div className="flex items-center justify-between px-2 pt-1 pb-2">
-        <div className="text-sm font-semibold">Players <span className="text-[#a99bb3] font-normal">{players.length}/{engine.meta?.maxPlayers}</span></div>
-        <button type="button" className={primaryBtn + ' !px-2.5 !py-1 text-xs'} onClick={onInvite}><UserPlus size={14} /> Invite</button>
-      </div>
-      <div className="max-h-[50vh] overflow-y-auto tb-scroll">
+    <Flyout title={<>At the table <span className="text-[#fb7c37]">{players.length}/{engine.meta?.maxPlayers}</span></>} width="w-[310px]"
+      action={<button type="button" className={primaryBtn + ' !px-2.5 !py-1 text-xs'} onClick={onInvite}><UserPlus size={14} /> Invite</button>}>
+      <div className="max-h-[55vh] overflow-y-auto tb-scroll space-y-1">
         {players.map(p => (
-          <div key={p.pid} className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-white/[0.05]">
-            <div className="w-9 h-9 rounded-lg bg-white/[0.05] flex items-center justify-center shrink-0"><CursorSwatch id={p.cursor} color={p.color} size={30} /></div>
+          <div key={p.pid} className="flex items-center gap-2.5 px-2 py-1.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.06]" style={{ boxShadow: `inset 3px 0 0 ${p.color}` }}>
+            <div className="w-9 h-9 rounded-lg bg-black/25 flex items-center justify-center shrink-0"><CursorSwatch id={p.cursor} color={p.color} size={30} /></div>
             <div className="min-w-0 flex-1">
-              <div className="text-sm truncate flex items-center gap-1" style={{ color: p.color }}>
+              <div className="text-sm font-semibold truncate flex items-center gap-1" style={{ color: p.color }}>
                 {p.name}
                 {p.verified && <BadgeCheck size={13} className="text-sky-300 shrink-0" />}
                 {p.owner && <Crown size={13} className="text-amber-300 shrink-0" />}
-                {p.pid === engine.you?.pid && <span className="text-[10px] text-[#a99bb3]">(you)</span>}
+                {p.pid === engine.you?.pid && <span className="text-[10px] font-bold uppercase tracking-wider text-[#a6909f]">you</span>}
               </div>
-              <div className="text-[11px] text-[#a99bb3]">{statByName.get(p.name) || 0} connections · {cursorDef(p.cursor).name}</div>
+              <div className="text-[11px] text-[#a6909f]">{statByName.get(p.name) || 0} joins · {cursorDef(p.cursor).name}</div>
             </div>
             {mod && p.pid !== engine.you?.pid && !p.owner && (
               <button type="button" title="Remove from puzzle" className="h-7 w-7 rounded-md hover:bg-rose-500/20 text-rose-300 flex items-center justify-center" onClick={() => engine.mod('kick', { p: p.pid })}><UserMinus size={14} /></button>
@@ -467,8 +508,8 @@ function PlayersPanel({ engine, onInvite }: { engine: PuzzleEngine; onInvite: ()
           </div>
         ))}
       </div>
-      {engine.spectators > 0 && <div className="px-2 pt-2 text-xs text-[#a99bb3] flex items-center gap-1"><Tv size={12} /> {engine.spectators} watching (overlays)</div>}
-    </div>
+      {engine.spectators > 0 && <div className="px-2 pt-2 text-xs text-[#a6909f] flex items-center gap-1"><Tv size={12} /> {engine.spectators} watching on stream overlays</div>}
+    </Flyout>
   );
 }
 
@@ -492,24 +533,25 @@ function SharePanel({ engine }: { engine: PuzzleEngine }) {
     return `${origin}/overlay/puzzle/${meta.id}?${q}`;
   }, [meta.obsKey, meta.id, o, view, origin]);
   return (
-    <div className={`${panel} absolute right-0 top-11 w-[min(360px,calc(100vw-16px))] p-4 max-h-[80vh] overflow-y-auto tb-scroll`}>
-      <div className="text-sm font-semibold mb-2 flex items-center gap-2"><UserPlus size={16} /> Invite players</div>
+    <Flyout title="Invite & stream" width="w-[360px]">
+      <div className="px-1">
+      <Eyebrow className="mb-1.5">Invite link</Eyebrow>
       <CopyField value={invite} />
       {engine.isMod && meta.password && <div className="mt-1"><Check2 checked={withPw} onChange={setWithPw} label="Include the password in the link" /></div>}
       <p className="text-xs text-[#a99bb3] mt-2">
         {meta.visibility === 'public' ? 'This puzzle is listed in the lobby.' : meta.visibility === 'unlisted' ? 'Only people with the link can find this puzzle.' : `Only members of ${meta.groupName || 'the group'} can join.`}
         {meta.hasPassword && !withPw ? ' They\'ll need the password.' : ''}
       </p>
-      <div className="border-t border-white/10 my-4" />
-      <div className="text-sm font-semibold mb-1 flex items-center gap-2"><Tv size={16} /> OBS overlay</div>
+      <div className="h-px bg-gradient-to-r from-white/15 to-transparent my-4" />
+      <Eyebrow className="mb-1.5 flex items-center gap-1.5"><Tv size={13} /> Stream overlay (OBS)</Eyebrow>
       {!meta.obsKey ? (
-        <p className="text-xs text-[#a99bb3]">Only the puzzle owner can make overlay links. Ask them for one.</p>
+        <p className="text-xs text-[#a6909f]">Only the host can make overlay links. Ask them for one.</p>
       ) : (
         <>
-          <p className="text-xs text-[#a99bb3] mb-3">Add as a <b>Browser source</b> in OBS (e.g. 1920×1080). It shows the puzzle live and doesn't take a player slot. Keep it private: anyone with it can watch.</p>
+          <p className="text-xs text-[#a6909f] mb-3">Paste this into a <b className="text-[#e6d9e2]">Browser source</b> (1920×1080 works well). It mirrors the table live without using a player slot. Keep the link to yourself: anyone who has it can watch.</p>
           <div className="grid grid-cols-5 gap-1 mb-3">
             {([['board', 'Board'], ['preview', 'Picture'], ['progress', 'Progress'], ['chat', 'Chat'], ['players', 'Players']] as const).map(([k, l]) => (
-              <button key={k} type="button" onClick={() => setView(k)} className={`rounded-md py-1.5 text-xs font-medium ${view === k ? 'bg-[#fb7c37] text-[#1b1019]' : 'bg-white/[0.06] hover:bg-white/10'}`}>{l}</button>
+              <button key={k} type="button" onClick={() => setView(k)} className={`rounded-lg py-1.5 text-xs font-semibold transition-all ${view === k ? 'bg-[#fb7c37] text-[#1a0c08] shadow-[0_4px_12px_-4px_rgba(251,124,55,0.8)]' : 'bg-white/[0.06] hover:bg-white/10'}`}>{l}</button>
             ))}
           </div>
           {view === 'board' && (
@@ -522,7 +564,7 @@ function SharePanel({ engine }: { engine: PuzzleEngine }) {
                 <div className="text-xs text-[#a99bb3] mb-1">Camera</div>
                 <div className="grid grid-cols-3 gap-1">
                   {([['table', 'Whole table'], ['frame', 'Frame only'], ['follow', 'Follow player']] as const).map(([k, l]) => (
-                    <button key={k} type="button" onClick={() => setO({ ...o, cam: k })} className={`rounded-md py-1.5 text-xs ${o.cam === k ? 'bg-white/20' : 'bg-white/[0.06] hover:bg-white/10'}`}>{l}</button>
+                    <button key={k} type="button" onClick={() => setO({ ...o, cam: k })} className={`rounded-lg py-1.5 text-xs font-semibold ${o.cam === k ? 'bg-white/20 text-white' : 'bg-white/[0.06] hover:bg-white/10'}`}>{l}</button>
                   ))}
                 </div>
                 {o.cam === 'follow' && (
@@ -537,11 +579,12 @@ function SharePanel({ engine }: { engine: PuzzleEngine }) {
           <CopyField value={obsUrl} />
           <div className="flex gap-2 mt-2">
             <a href={obsUrl} target="_blank" rel="noreferrer" className={ghostBtn + ' !py-1.5 text-xs flex-1'}><ExternalLink size={14} /> Open</a>
-            <button type="button" className={ghostBtn + ' !py-1.5 text-xs flex-1'} onClick={() => engine.mod('obsKey')} title="Old overlay links stop working">Reset key</button>
+            <button type="button" className={ghostBtn + ' !py-1.5 text-xs flex-1'} onClick={() => engine.mod('obsKey')} title="Old overlay links stop working">New link</button>
           </div>
         </>
       )}
-    </div>
+      </div>
+    </Flyout>
   );
 }
 
@@ -554,35 +597,35 @@ function Chat({ engine, open, setOpen, unread, inputRef }: { engine: PuzzleEngin
   useEffect(() => { const el = listRef.current; if (el) el.scrollTop = el.scrollHeight; }, [chat.length, open]);
   if (!open) {
     return (
-      <button type="button" onClick={() => setOpen(true)} className={`${panel} absolute bottom-3 left-3 z-20 h-10 px-3 flex items-center gap-2 text-sm`}>
-        <MessageSquare size={16} /> Chat
+      <button type="button" onClick={() => setOpen(true)} className={`${panel} absolute bottom-3 left-3 z-20 h-10 px-3.5 flex items-center gap-2 tb-display text-[15px] hover:text-white`}>
+        <MessageSquare size={16} className="text-[#fb7c37]" /> Chat
         {unread > 0 && <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#fb7c37] text-[#1b1019] text-[11px] font-bold flex items-center justify-center">{unread}</span>}
       </button>
     );
   }
   return (
-    <div className={`${panel} absolute bottom-3 left-3 z-20 w-[min(340px,calc(100vw-80px))] flex flex-col`}>
-      <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/10">
-        <span className="text-sm font-semibold flex items-center gap-2"><MessageSquare size={14} /> Chat {engine.meta?.chatDisabled && <span className="text-[10px] text-rose-300">(off)</span>}</span>
-        <button type="button" onClick={() => setOpen(false)} className="h-6 w-6 rounded hover:bg-white/10 flex items-center justify-center"><ChevronDown size={14} /></button>
+    <div className={`${panel} absolute bottom-3 left-3 z-20 w-[min(340px,calc(100vw-80px))] flex flex-col overflow-hidden`}>
+      <div className="tb-glowtop flex items-center justify-between px-3.5 py-2">
+        <span className="tb-display text-[15px] text-white flex items-center gap-2"><MessageSquare size={14} className="text-[#fb7c37]" /> Table chat {engine.meta?.chatDisabled && <span className="text-[10px] text-rose-300 normal-case">(muted)</span>}</span>
+        <button type="button" onClick={() => setOpen(false)} className="h-6 w-6 rounded-full hover:bg-white/10 flex items-center justify-center" aria-label="Hide chat"><ChevronDown size={14} /></button>
       </div>
       <div ref={listRef} className="h-44 sm:h-52 overflow-y-auto tb-scroll px-3 py-2 space-y-1 text-[13px] select-text">
-        {chat.length === 0 && <div className="text-[#a99bb3] text-xs">Say hi 👋</div>}
+        {chat.length === 0 && <div className="text-[#a6909f] text-xs">Nobody's said anything yet. Say hi!</div>}
         {chat.map(m => m.sys ? (
-          <div key={m.id} className="text-[#a99bb3] text-xs italic">{m.text}</div>
+          <div key={m.id} className="text-[#a6909f] text-xs"><span className="text-[#fb7c37]">›</span> {m.text}</div>
         ) : (
           <div key={m.id} className="break-words">
             <span className="font-semibold" style={{ color: m.col }}>{m.n}</span>
             {m.v ? <BadgeCheck size={11} className="inline text-sky-300 ml-0.5 -mt-0.5" /> : null}
-            <span className="text-[#a99bb3]">: </span>{m.text}
+            <span className="text-[#a6909f]"> </span><span className="text-[#efe4ec]">{m.text}</span>
           </div>
         ))}
       </div>
-      <form className="flex gap-1.5 p-2 border-t border-white/10" onSubmit={e => { e.preventDefault(); if (text.trim()) { engine.sendChat(text); setText(''); } }}>
+      <form className="flex gap-1.5 p-2 border-t border-white/[0.07]" onSubmit={e => { e.preventDefault(); if (text.trim()) { engine.sendChat(text); setText(''); } }}>
         <input ref={inputRef} value={text} onChange={e => setText(e.target.value)} maxLength={300} disabled={disabled}
           onKeyDown={e => { if (e.key === 'Escape') (e.target as HTMLInputElement).blur(); }}
-          placeholder={disabled ? 'Chat is turned off' : 'Message (Enter to chat)'} className={fieldCls + ' !py-1.5'} />
-        <button type="submit" className={iconBtn + ' shrink-0'} disabled={disabled || !text.trim()}><Send size={15} /></button>
+          placeholder={disabled ? 'The host muted chat' : 'Say something…'} className={fieldCls + ' !py-1.5'} />
+        <button type="submit" className={primaryBtn + ' !px-3 shrink-0'} disabled={disabled || !text.trim()} aria-label="Send"><Send size={15} /></button>
       </form>
     </div>
   );
@@ -608,14 +651,14 @@ function PreviewWindow({ engine, onClose }: { engine: PuzzleEngine; onClose: () 
   const src = apiUrl(meta.img);
   return (
     <div className={`${panel} absolute z-40 flex flex-col overflow-hidden`} style={{ left: pos.x, top: pos.y, width: size.w, height: size.h }}>
-      <div className="h-9 flex items-center justify-between pl-3 pr-1.5 cursor-move bg-white/[0.03] shrink-0"
+      <div className="tb-glowtop h-9 flex items-center justify-between pl-3 pr-1.5 cursor-move shrink-0"
         onPointerDown={e => { if ((e.target as HTMLElement).closest('button,a')) return; drag.current = { dx: e.clientX - pos.x, dy: e.clientY - pos.y, mode: 'move', sw: 0, sh: 0, sx: 0, sy: 0 }; }}>
-        <div className="text-sm truncate">
-          {meta.credit ? <>Puzzle by <span className="text-[#fb7c37]">{meta.credit.name}</span></> : meta.name}
+        <div className="tb-display text-[15px] truncate">
+          {meta.credit ? <>Photo · <span className="text-[#fb7c37]">{meta.credit.name}</span></> : meta.name}
         </div>
         <div className="flex gap-1">
           <a href={src} target="_blank" rel="noreferrer" className={iconBtn + ' !h-7 !w-7'} title="Open in new tab"><ExternalLink size={14} /></a>
-          <button type="button" className={iconBtn + ' !h-7 !w-7' + (settings.ghost ? ' bg-white/20' : '')} title="Show ghost image in frame" onClick={() => setSettings(s => ({ ...s, ghost: !s.ghost }))}>{settings.ghost ? <EyeOff size={14} /> : <Eye size={14} />}</button>
+          <button type="button" className={iconBtn + ' !h-7 !w-7' + (settings.ghost ? ' bg-white/20' : '')} title="Faint picture in the frame" onClick={() => setSettings(s => ({ ...s, ghost: !s.ghost }))}>{settings.ghost ? <EyeOff size={14} /> : <Eye size={14} />}</button>
           <button type="button" className={iconBtn + ' !h-7 !w-7 hover:!bg-rose-500/20'} title="Close" onClick={onClose}><X size={14} /></button>
         </div>
       </div>
@@ -634,18 +677,18 @@ function DoneModal({ engine, onClose }: { engine: PuzzleEngine; onClose: () => v
   const top = d.stats.slice(0, 10);
   const total = top.reduce((a, s) => a + s.c, 0) || 1;
   return (
-    <Modal title={<span className="flex items-center gap-2"><Trophy className="text-amber-300" size={20} /> Puzzle complete!</span>} onClose={onClose} width="max-w-md">
-      <img src={apiUrl(meta.thumb)} alt="" className="w-full rounded-lg mb-4" />
+    <Modal title={<span className="flex items-center gap-2"><Trophy className="text-[#fb7c37]" size={22} /> Finished!</span>} onClose={onClose} width="max-w-md">
+      <img src={apiUrl(meta.thumb)} alt="" className="w-full rounded-xl mb-4 ring-1 ring-white/10 shadow-[0_10px_30px_-10px_rgba(251,124,55,0.5)]" />
       <div className="grid grid-cols-3 gap-2 text-center mb-4">
-        <div className="rounded-lg bg-white/[0.05] py-2"><div className="text-lg font-semibold">{engine.pieceTotal}</div><div className="text-[11px] text-[#a99bb3]">pieces</div></div>
-        <div className="rounded-lg bg-white/[0.05] py-2"><div className="text-lg font-semibold tabular-nums">{formatDuration(time)}</div><div className="text-[11px] text-[#a99bb3]">time</div></div>
-        <div className="rounded-lg bg-white/[0.05] py-2"><div className="text-lg font-semibold">{d.stats.length}</div><div className="text-[11px] text-[#a99bb3]">puzzlers</div></div>
+        <div className="rounded-xl bg-white/[0.04] border border-white/[0.07] py-2"><div className="tb-display text-2xl text-[#fb7c37]">{engine.pieceTotal}</div><div className="text-[11px] text-[#a6909f]">pieces</div></div>
+        <div className="rounded-xl bg-white/[0.04] border border-white/[0.07] py-2"><div className="tb-display text-2xl text-[#fb7c37] tabular-nums">{formatDuration(time)}</div><div className="text-[11px] text-[#a6909f]">time</div></div>
+        <div className="rounded-xl bg-white/[0.04] border border-white/[0.07] py-2"><div className="tb-display text-2xl text-[#fb7c37]">{d.stats.length}</div><div className="text-[11px] text-[#a6909f]">puzzlers</div></div>
       </div>
       {top.length > 0 && (
         <div className="space-y-1.5 mb-4">
           {top.map((s, i) => (
             <div key={s.name + i} className="flex items-center gap-2 text-sm">
-              <span className="w-5 text-[#a99bb3] text-right">{i + 1}</span>
+              <span className={`w-5 text-right tb-display ${i === 0 ? 'text-[#fb7c37]' : 'text-[#a6909f]'}`}>{i + 1}</span>
               <span className="w-28 truncate" style={{ color: s.color }}>{s.name}</span>
               <div className="flex-1 h-2 rounded-full bg-white/10 overflow-hidden"><div className="h-full" style={{ width: `${(s.c / total) * 100}%`, background: s.color }} /></div>
               <span className="w-10 text-right tabular-nums text-[#d8cde0]">{s.c}</span>
@@ -654,7 +697,7 @@ function DoneModal({ engine, onClose }: { engine: PuzzleEngine; onClose: () => v
         </div>
       )}
       <div className="flex gap-2">
-        <button type="button" className={ghostBtn + ' flex-1'} onClick={onClose}>Admire it</button>
+        <button type="button" className={ghostBtn + ' flex-1'} onClick={onClose}>Keep looking</button>
         <Link to="/games/puzzles/new" className={primaryBtn + ' flex-1'}>New puzzle</Link>
       </div>
     </Modal>
@@ -668,18 +711,18 @@ function HelpModal({ onClose, hard }: { onClose: () => void; hard: boolean }) {
     ['Move around', 'Drag empty space, or ' + [s.keys.up, s.keys.left, s.keys.down, s.keys.right].map(keyLabel).join(' ')],
     ['Zoom', 'Mouse wheel, or ' + keyLabel(s.keys.zoomOut) + ' / ' + keyLabel(s.keys.zoomIn)],
     ['Rotate (hard mode)', `Click a piece, or ${keyLabel(s.keys.rotCCW)} / ${keyLabel(s.keys.rotCW)} while holding it`],
-    ['Pocket pieces', 'Right-click pieces to carry up to 10, right-click empty space to drop them'],
-    ['Find lost pieces', `${keyLabel(s.keys.highlight)} highlights loose pieces`],
-    ['Preview', `${keyLabel(s.keys.preview)} opens the picture (not in mystery puzzles)`],
+    ['Pocket pieces', 'Right-click pieces to carry up to 10, right-click open table to drop them'],
+    ['Find strays', `${keyLabel(s.keys.highlight)} spotlights every loose piece`],
+    ['See the picture', `${keyLabel(s.keys.preview)} (not in mystery puzzles)`],
     ['Chat', `${keyLabel(s.keys.chat)} to type`],
   ];
   return (
-    <Modal title="How to play" onClose={onClose} width="max-w-lg">
-      <p className="text-sm text-[#d8cde0] mb-3">Pieces snap together when you drop them next to the right neighbour. Edge pieces lock into the frame. Everyone in the room works on the same puzzle live.{hard ? ' This is a hard mode puzzle: pieces are rotated too.' : ''}</p>
-      <div className="divide-y divide-white/10 text-sm">
-        {rows.map(([k, val]) => <div key={k} className="flex gap-3 py-2"><span className="w-36 shrink-0 font-semibold">{k}</span><span className="text-[#d8cde0]">{val}</span></div>)}
+    <Modal title="How it works" onClose={onClose} width="max-w-lg">
+      <p className="text-sm text-[#e6d9e2] mb-3">Drop a piece next to its neighbour and it clicks into place. Pieces that belong in the frame lock there. Everyone at the table builds the same puzzle together, live.{hard ? ' Hard mode is on, so pieces also need turning.' : ''}</p>
+      <div className="space-y-1.5 text-sm">
+        {rows.map(([k, val]) => <div key={k} className="flex gap-3 rounded-xl bg-white/[0.035] px-3 py-2"><span className="w-32 shrink-0 font-semibold text-[#fb7c37]">{k}</span><span className="text-[#e6d9e2]">{val}</span></div>)}
       </div>
-      <p className="text-xs text-[#a99bb3] mt-3">Change every control in Settings → Controls.</p>
+      <p className="text-xs text-[#a6909f] mt-3">Every button and key can be changed in Settings.</p>
     </Modal>
   );
 }

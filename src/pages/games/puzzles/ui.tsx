@@ -1,42 +1,50 @@
 // Small building blocks shared by the puzzle room, settings and overlay.
 import { useEffect, useRef, type ReactNode } from 'react';
-import { Check, X, Lock, BadgeCheck, Sparkles } from 'lucide-react';
+import { X, Lock, BadgeCheck, Sparkles } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { CURSORS, cursorDef, drawCursor, MEMBER_CURSOR_COUNT } from '@/puzzle/cursors';
 import { PLAYER_COLORS, setProfile, useProfile } from '@/puzzle/settings';
 
+// TrueBeast "Stream Glow" look: deep plum glass, orange accent with a soft glow, Barlow Condensed headings.
 export const ACCENT = '#fb7c37';
-export const panel = 'bg-[#221a26]/95 border border-white/10 rounded-xl shadow-[0_20px_60px_rgba(0,0,0,0.5)] backdrop-blur text-[#ece4f0]';
-export const iconBtn = 'h-9 w-9 inline-flex items-center justify-center rounded-lg border border-white/15 bg-white/[0.04] hover:bg-white/10 text-[#ece4f0] transition-colors disabled:opacity-40 disabled:cursor-not-allowed';
-export const fieldCls = 'w-full rounded-lg bg-[#2d2433] border border-white/10 px-3 py-2 text-sm text-[#ece4f0] placeholder:text-[#8d7f97] focus:outline-none focus:border-[#fb7c37]/70';
-export const primaryBtn = 'inline-flex items-center justify-center gap-2 rounded-lg bg-[#fb7c37] hover:bg-[#ff8f51] text-[#1b1019] font-semibold px-4 py-2 text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
-export const ghostBtn = 'inline-flex items-center justify-center gap-2 rounded-lg border border-white/15 bg-white/[0.04] hover:bg-white/10 text-[#ece4f0] font-medium px-4 py-2 text-sm transition-colors disabled:opacity-50';
-export const dangerBtn = 'inline-flex items-center justify-center gap-2 rounded-lg border border-rose-400/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 font-medium px-4 py-2 text-sm transition-colors';
+export const display = 'tb-display';
+export const panel = 'tb-glass rounded-2xl text-[#f1e8ee]';
+export const iconBtn = 'h-9 w-9 inline-flex items-center justify-center rounded-xl bg-white/[0.05] hover:bg-[#fb7c37]/20 hover:text-white text-[#e6d9e2] transition-colors disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-white/[0.05]';
+export const fieldCls = 'w-full rounded-xl bg-[#140b13]/70 border border-white/[0.09] px-3 py-2 text-sm text-[#f1e8ee] placeholder:text-[#8f7a8a] focus:outline-none focus:border-[#fb7c37]/70 focus:shadow-[0_0_0_3px_rgba(251,124,55,0.15)]';
+export const primaryBtn = 'inline-flex items-center justify-center gap-2 rounded-xl bg-[#fb7c37] hover:bg-[#ff8d4d] text-[#1a0c08] font-bold px-4 py-2 text-sm transition-all shadow-[0_6px_20px_-6px_rgba(251,124,55,0.7)] hover:shadow-[0_8px_26px_-6px_rgba(251,124,55,0.9)] disabled:opacity-50 disabled:shadow-none disabled:cursor-not-allowed';
+export const ghostBtn = 'inline-flex items-center justify-center gap-2 rounded-xl border border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.09] hover:border-white/25 text-[#f1e8ee] font-semibold px-4 py-2 text-sm transition-colors disabled:opacity-50';
+export const dangerBtn = 'inline-flex items-center justify-center gap-2 rounded-xl border border-rose-400/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-200 font-semibold px-4 py-2 text-sm transition-colors';
 
+/** Small uppercase label used above groups. */
+export function Eyebrow({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return <div className={`tb-display text-[12px] tracking-[0.14em] text-[#fb7c37] ${className}`}>{children}</div>;
+}
+
+/** On/off switch row: label (and hint) on the left, pill switch on the right. */
 export function Check2({ checked, onChange, label, hint, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: ReactNode; hint?: ReactNode; disabled?: boolean }) {
   return (
-    <label className={`flex items-start gap-3 py-1.5 ${disabled ? 'opacity-50' : 'cursor-pointer'}`}>
-      <button
-        type="button" role="checkbox" aria-checked={checked} disabled={disabled}
-        onClick={() => onChange(!checked)}
-        className={`mt-0.5 h-5 w-5 shrink-0 rounded-md border flex items-center justify-center transition-colors ${checked ? 'bg-[#fb7c37] border-[#fb7c37] text-[#1b1019]' : 'border-white/25 bg-white/[0.04]'}`}
-      >
-        {checked && <Check size={14} strokeWidth={3} />}
-      </button>
-      <span className="min-w-0">
-        <span className="block text-sm text-[#ece4f0]">{label}</span>
-        {hint && <span className="block text-xs text-[#a99bb3] mt-0.5">{hint}</span>}
+    <div className={`flex items-center gap-4 py-2 ${disabled ? 'opacity-50' : 'cursor-pointer'}`} onClick={() => !disabled && onChange(!checked)}>
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-medium text-[#f1e8ee]">{label}</span>
+        {hint && <span className="block text-xs text-[#a6909f] mt-0.5 leading-snug">{hint}</span>}
       </span>
-    </label>
+      <button
+        type="button" role="switch" aria-checked={checked} disabled={disabled}
+        onClick={e => { e.stopPropagation(); onChange(!checked); }}
+        className={`relative h-6 w-11 shrink-0 rounded-full transition-all ${checked ? 'bg-[#fb7c37] shadow-[0_0_14px_rgba(251,124,55,0.55)]' : 'bg-white/[0.12]'}`}
+      >
+        <span className={`absolute top-1 h-4 w-4 rounded-full transition-all ${checked ? 'left-6 bg-[#1a0c08]' : 'left-1 bg-[#d8c8d2]'}`} />
+      </button>
+    </div>
   );
 }
 
 export function Seg<T extends string | number>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
   return (
-    <div className="flex rounded-lg bg-[#1a1320] p-1 gap-1">
+    <div className="flex rounded-xl bg-[#140b13]/70 border border-white/[0.07] p-1 gap-1">
       {options.map(([v, l]) => (
         <button key={String(v)} type="button" onClick={() => onChange(v)}
-          className={`flex-1 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${value === v ? 'bg-white/[0.12] text-white' : 'text-[#a99bb3] hover:text-white'}`}>
+          className={`flex-1 rounded-lg px-3 py-1.5 text-sm font-semibold transition-all ${value === v ? 'bg-[#fb7c37] text-[#1a0c08] shadow-[0_4px_14px_-4px_rgba(251,124,55,0.8)]' : 'text-[#a6909f] hover:text-white hover:bg-white/[0.05]'}`}>
           {l}
         </button>
       ))}
@@ -51,15 +59,15 @@ export function Range({ value, min, max, step = 0.01, onChange, ticks, format, d
   const pct = ((value - min) / (max - min)) * 100;
   return (
     <div className={disabled ? 'opacity-40 pointer-events-none' : ''}>
-      {label && <div className="text-sm text-center text-[#d8cde0] mb-1">{label}</div>}
+      {label && <div className="text-sm text-[#e6d9e2] mb-2">{label}</div>}
       <input
         type="range" min={min} max={max} step={step} value={value} disabled={disabled}
         onChange={e => onChange(Number(e.target.value))}
         className="tb-range w-full"
-        style={{ background: `linear-gradient(to right, ${ACCENT} ${pct}%, rgba(255,255,255,0.18) ${pct}%)` }}
+        style={{ background: `linear-gradient(to right, #c2367a 0%, ${ACCENT} ${pct}%, rgba(255,255,255,0.12) ${pct}%)` }}
       />
       {ticks && (
-        <div className="flex justify-between text-[11px] text-[#a99bb3] mt-1 px-0.5">
+        <div className="flex justify-between text-[11px] text-[#8f7a8a] mt-1.5 px-0.5 tabular-nums">
           {ticks.map(t => <span key={t}>{format ? format(t) : t}</span>)}
         </div>
       )}
@@ -70,45 +78,53 @@ export function Range({ value, min, max, step = 0.01, onChange, ticks, format, d
 export function SelectBox<T extends string>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
   return (
     <select value={value} onChange={e => onChange(e.target.value as T)} className={fieldCls + ' appearance-none cursor-pointer'}>
-      {options.map(([v, l]) => <option key={v} value={v} className="bg-[#2d2433]">{l}</option>)}
+      {options.map(([v, l]) => <option key={v} value={v} className="bg-[#241622]">{l}</option>)}
     </select>
   );
 }
 
+/** Section heading: orange bar + Barlow title, with a fading hairline. */
 export function Divider({ children }: { children: ReactNode }) {
   return (
-    <div className="flex items-center gap-3 my-5 text-[#ece4f0] text-[15px] font-medium">
-      <span className="flex-1 border-t border-dashed border-white/25" />{children}<span className="flex-1 border-t border-dashed border-white/25" />
+    <div className="flex items-center gap-2.5 mt-6 mb-3 first:mt-0">
+      <span className="h-4 w-1 rounded-full bg-gradient-to-b from-[#fb7c37] to-[#c2367a]" />
+      <span className="tb-display text-[17px] text-white">{children}</span>
+      <span className="flex-1 h-px bg-gradient-to-r from-white/15 to-transparent" />
     </div>
   );
+}
+
+/** A soft card that groups related settings. */
+export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return <div className={`rounded-2xl bg-white/[0.035] border border-white/[0.07] px-4 py-2 ${className}`}>{children}</div>;
 }
 
 export function Field({ label, hint, children }: { label: ReactNode; hint?: ReactNode; children: ReactNode }) {
   return (
     <div className="mb-3">
-      <div className="text-sm font-semibold text-[#ece4f0]">{label}</div>
-      {hint && <div className="text-xs text-[#a99bb3] mb-1.5">{hint}</div>}
+      <div className="text-sm font-semibold text-[#f1e8ee]">{label}</div>
+      {hint && <div className="text-xs text-[#a6909f] mb-1.5 leading-snug">{hint}</div>}
       <div className={hint ? '' : 'mt-1.5'}>{children}</div>
     </div>
   );
 }
 
 /** Modal shell. data-puzzle-modal makes the room ignore hotkeys while it's open. */
-export function Modal({ title, onClose, children, width = 'max-w-xl', footer }: { title: ReactNode; onClose: () => void; children: ReactNode; width?: string; footer?: ReactNode }) {
+export function Modal({ title, onClose, children, width = 'max-w-xl', footer, bare }: { title: ReactNode; onClose: () => void; children: ReactNode; width?: string; footer?: ReactNode; bare?: boolean }) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, [onClose]);
   return (
-    <div data-puzzle-modal className="fixed inset-0 z-[80] flex items-center justify-center bg-black/55 p-3 sm:p-6" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className={`${panel} w-full ${width} max-h-[92vh] flex flex-col`}>
-        <div className="flex items-center justify-between px-5 pt-4 pb-3">
-          <div className="text-lg font-medium">{title}</div>
-          <button type="button" onClick={onClose} className="h-8 w-8 rounded-lg hover:bg-white/10 flex items-center justify-center text-[#ece4f0]" aria-label="Close"><X size={18} /></button>
+    <div data-puzzle-modal className="fixed inset-0 z-[80] flex items-center justify-center bg-[#0d060c]/70 backdrop-blur-[2px] p-3 sm:p-6" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className={`${panel} tb-pop w-full ${width} max-h-[92vh] flex flex-col overflow-hidden`}>
+        <div className="tb-glowtop flex items-center justify-between px-5 pt-4 pb-3">
+          <div className="tb-display text-[22px] text-white">{title}</div>
+          <button type="button" onClick={onClose} className="h-8 w-8 rounded-full bg-white/[0.06] hover:bg-[#fb7c37] hover:text-[#1a0c08] flex items-center justify-center text-[#e6d9e2] transition-colors" aria-label="Close"><X size={16} /></button>
         </div>
-        <div className="px-5 pb-5 overflow-y-auto tb-scroll">{children}</div>
-        {footer && <div className="px-5 py-3 border-t border-white/10 flex justify-end gap-2">{footer}</div>}
+        {bare ? children : <div className="px-5 pb-5 overflow-y-auto tb-scroll">{children}</div>}
+        {footer && <div className="px-5 py-3 border-t border-white/[0.07] bg-black/15 flex justify-end gap-2">{footer}</div>}
       </div>
     </div>
   );
@@ -164,7 +180,7 @@ export function ProfileEditor({ onChange, compact }: { onChange?: () => void; co
         return (
           <button key={c.id} type="button" title={locked ? `${c.name}: sign in to unlock` : c.name}
             onClick={() => locked ? openAuth('register') : set({ cursor: c.id })}
-            className={`relative rounded-lg flex items-center justify-center p-1 border transition-colors ${profile.cursor === c.id ? 'border-[#fb7c37] bg-[#fb7c37]/15' : 'border-white/10 bg-white/[0.03] hover:bg-white/10'}`}>
+            className={`relative rounded-xl flex items-center justify-center p-1 border transition-all ${profile.cursor === c.id ? 'border-[#fb7c37] bg-[#fb7c37]/15 shadow-[0_0_14px_-2px_rgba(251,124,55,0.6)]' : 'border-white/[0.07] bg-white/[0.03] hover:bg-white/[0.08]'}`}>
             <span className={locked ? 'opacity-35 grayscale' : ''}><CursorSwatch id={c.id} color={profile.color} size={34} /></span>
             {locked && <span className="absolute bottom-0.5 right-0.5 w-4 h-4 rounded-full bg-[#1b1019] border border-white/20 flex items-center justify-center"><Lock size={9} /></span>}
           </button>
@@ -176,7 +192,7 @@ export function ProfileEditor({ onChange, compact }: { onChange?: () => void; co
     <div>
       {profile.registered ? (
         <Field label="Name">
-          <div className="flex items-center gap-2 rounded-lg bg-[#2d2433] border border-white/10 px-3 py-2 text-sm">
+          <div className="flex items-center gap-2 rounded-xl bg-[#140b13]/70 border border-white/[0.09] px-3 py-2 text-sm">
             <BadgeCheck size={15} className="text-sky-300 shrink-0" />
             <span className="font-semibold truncate">{profile.name}</span>
             <a href="/account#general" className="ml-auto text-xs text-[#fb7c37] hover:underline shrink-0">Change username</a>
@@ -185,8 +201,8 @@ export function ProfileEditor({ onChange, compact }: { onChange?: () => void; co
         </Field>
       ) : (
         <>
-          <div className="rounded-xl border border-[#fb7c37]/40 bg-[#fb7c37]/10 p-3 mb-3">
-            <div className="text-sm font-semibold flex items-center gap-1.5"><Sparkles size={15} className="text-[#fb7c37]" /> Make a free account</div>
+          <div className="rounded-2xl border border-[#fb7c37]/35 p-3.5 mb-3" style={{ background: 'linear-gradient(135deg, rgba(251,124,55,0.16), rgba(168,36,104,0.14) 60%, rgba(100,50,196,0.14))' }}>
+            <div className="tb-display text-[17px] text-white flex items-center gap-1.5"><Sparkles size={15} className="text-[#fb7c37]" /> Make a free account</div>
             <div className="text-xs text-[#d8cde0] mt-0.5">Play with your TrueBeast username and a verified badge, and unlock {MEMBER_CURSOR_COUNT} more cursors, including animated ones and the TrueBeast cursors.</div>
             <div className="flex gap-2 mt-2.5">
               <button type="button" className={primaryBtn + ' !py-1.5 text-xs'} onClick={() => openAuth('register')}>Create free account</button>
@@ -213,15 +229,15 @@ export function ProfileEditor({ onChange, compact }: { onChange?: () => void; co
         </div>
       </Field>
       <Field label="Cursor" hint={profile.registered ? 'Other players see this cursor. Animated ones move for everyone.' : 'Locked cursors unlock with a free account.'}>
-        <div className="text-xs uppercase tracking-wider text-[#a99bb3] mb-1">Static</div>
+        <Eyebrow className="mb-1.5">Classic</Eyebrow>
         {grid(statics)}
-        <div className="text-xs uppercase tracking-wider text-[#a99bb3] mt-3 mb-1">Animated</div>
+        <Eyebrow className="mt-3 mb-1.5">Animated</Eyebrow>
         {grid(animated)}
       </Field>
       {!compact && (
         <div className="flex flex-col items-center mt-2">
-          <div className="rounded-lg overflow-hidden"><CursorSwatch id={profile.cursor} color={profile.color} size={64} label={profile.name} bg="#4e8d89" /></div>
-          <div className="text-xs text-[#a99bb3] mt-1">Player preview</div>
+          <div className="rounded-2xl overflow-hidden border border-white/[0.08]"><CursorSwatch id={profile.cursor} color={profile.color} size={64} label={profile.name} bg="#2a1a2b" /></div>
+          <div className="text-xs text-[#a6909f] mt-1">How others see you</div>
         </div>
       )}
     </div>
@@ -230,7 +246,19 @@ export function ProfileEditor({ onChange, compact }: { onChange?: () => void; co
 
 export const RANGE_CSS = `
 .tb-range{-webkit-appearance:none;appearance:none;height:6px;border-radius:999px;outline:none}
-.tb-range::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;background:#fff;border:4px solid ${ACCENT};cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.4)}
-.tb-range::-moz-range-thumb{width:12px;height:12px;border-radius:50%;background:#fff;border:4px solid ${ACCENT};cursor:pointer}
-.tb-scroll::-webkit-scrollbar{width:8px}.tb-scroll::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18);border-radius:8px}
+.tb-range::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;background:#1a0c08;border:3px solid ${ACCENT};cursor:pointer;box-shadow:0 0 0 4px rgba(251,124,55,.18),0 0 12px rgba(251,124,55,.6)}
+.tb-range::-moz-range-thumb{width:12px;height:12px;border-radius:50%;background:#1a0c08;border:3px solid ${ACCENT};cursor:pointer;box-shadow:0 0 12px rgba(251,124,55,.6)}
+.tb-scroll::-webkit-scrollbar{width:8px}.tb-scroll::-webkit-scrollbar-thumb{background:rgba(251,124,55,.25);border-radius:8px}.tb-scroll::-webkit-scrollbar-thumb:hover{background:rgba(251,124,55,.45)}
+.tb-display{font-family:'Barlow Condensed',Inter,system-ui,sans-serif;font-weight:700;text-transform:uppercase;letter-spacing:.03em;line-height:1.05}
+.tb-glass{background:linear-gradient(180deg,rgba(43,25,40,.94),rgba(27,16,25,.94));border:1px solid rgba(255,255,255,.08);box-shadow:0 24px 60px -12px rgba(0,0,0,.65),inset 0 1px 0 rgba(255,255,255,.06);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.tb-glowtop{background:radial-gradient(120% 140% at 0% 0%,rgba(222,92,40,.22),transparent 55%),radial-gradient(120% 160% at 100% 0%,rgba(100,50,196,.22),transparent 55%)}
+.tb-pop{animation:tbPop .16s ease-out}
+@keyframes tbPop{from{opacity:0;transform:translateY(6px) scale(.985)}to{opacity:1;transform:none}}
+.tb-dock-btn{position:relative;height:42px;width:42px;display:inline-flex;align-items:center;justify-content:center;border-radius:14px;color:#e6d9e2;transition:background .15s,color .15s,box-shadow .15s}
+.tb-dock-btn:hover:not(:disabled){background:rgba(251,124,55,.16);color:#fff}
+.tb-dock-btn:disabled{opacity:.35;cursor:not-allowed}
+.tb-dock-btn[data-on="1"]{background:#fb7c37;color:#1a0c08;box-shadow:0 0 18px -2px rgba(251,124,55,.75)}
+.tb-dock-btn .tb-tip{position:absolute;right:calc(100% + 10px);top:50%;transform:translateY(-50%);white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .12s;font-size:12px;font-weight:600;padding:4px 8px;border-radius:8px;background:#120a11;color:#f1e8ee;border:1px solid rgba(255,255,255,.08)}
+.tb-dock-btn:hover .tb-tip{opacity:1}
+@media (hover:none){.tb-dock-btn .tb-tip{display:none}}
 `;
