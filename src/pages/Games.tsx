@@ -1,124 +1,109 @@
+import { useEffect, useState, type ComponentType } from 'react';
 import { Link } from 'react-router-dom';
+import { Puzzle, MousePointerClick, Layers, ArrowRight, Gamepad2 } from 'lucide-react';
 import PageLayout from '@/components/layout/PageLayout';
+import { PUZZLE_API } from '@/puzzle/api';
 
-const GAMES = [
+interface Game {
+  id: string;
+  name: string;
+  icon: ComponentType<{ size?: number; className?: string; strokeWidth?: number }>;
+  description: string;
+  url: string;
+  tags: string[];
+  badge?: string;
+  /** Tint for the banner glow */
+  tint: string;
+}
+
+const GAMES: Game[] = [
   {
     id: 'puzzles',
     name: 'Jigsaw Puzzles',
-    emoji: '🧩',
-    description: 'Live multiplayer jigsaw puzzles. Turn any picture into a puzzle, pick how many pieces, and solve it together with chat, custom animated cursors, groups and OBS overlays for streaming.',
+    icon: Puzzle,
+    description: 'Turn any picture into a jigsaw and solve it live with friends. Chat, custom cursors, hard mode and OBS overlays.',
     url: '/games/puzzles',
-    gradient: 'from-neutral-800 via-neutral-900 to-black',
-    bgGlow: 'rgba(255,255,255,0.15)',
-    tags: ['Multiplayer', 'Live', 'Co-op', 'New'],
-    features: ['Up to 1,500 Pieces', 'Normal & Hard Mode', 'Public Lobbies & Groups', 'OBS Overlays'],
+    tags: ['Multiplayer', 'Co-op'],
+    badge: 'New',
+    tint: '251,124,55',
   },
   {
     id: 'clout-clicker',
     name: 'Clout Clicker',
-    emoji: '🎮',
-    description: 'Build your content empire from nothing. Click to earn Clout, buy buildings, unlock upgrades, prestige for Viral Chips, and compete on the global leaderboard.',
+    icon: MousePointerClick,
+    description: 'Build a content empire from nothing. Buy buildings, unlock upgrades, prestige and climb the global leaderboard.',
     url: '/games/clout-clicker',
-    gradient: 'from-neutral-800 via-neutral-900 to-black',
-    bgGlow: 'rgba(255,255,255,0.15)',
-    tags: ['Idle', 'Clicker', 'Leaderboard', 'Prestige'],
-    features: ['15 Buildings', '180+ Upgrades', '300+ Achievements', 'Global Leaderboard'],
+    tags: ['Idle', 'Leaderboard'],
+    tint: '236,72,153',
   },
   {
     id: 'cards',
     name: 'Trading Cards',
-    emoji: '🃏',
-    description: 'Redeem "Open a Card Pack" with channel points live on stream to pull cards. Every pack lands here instantly — browse the leaderboard and everyone\'s full collection.',
+    icon: Layers,
+    description: 'Open card packs with channel points live on stream, then browse everyone\'s collection and the leaderboard.',
     url: '/cards',
-    gradient: 'from-neutral-700 via-neutral-900 to-black',
-    bgGlow: 'rgba(255,255,255,0.15)',
-    tags: ['Live', 'Collectible', 'Leaderboard', 'Channel Points'],
-    features: ['Live Pack Openings', 'Public Collections', 'Rarity Tiers', 'Global Leaderboard'],
+    tags: ['Live on stream', 'Collectible'],
+    tint: '168,85,247',
   },
 ];
 
-export default function Games() {
+function usePuzzleOnline() {
+  const [online, setOnline] = useState<number | null>(null);
+  useEffect(() => {
+    fetch(`${PUZZLE_API}/api/puzzles`).then(r => r.json()).then(d => setOnline(typeof d.online === 'number' ? d.online : null)).catch(() => {});
+  }, []);
+  return online;
+}
+
+function GameCard({ game, live }: { game: Game; live?: string | null }) {
+  const Icon = game.icon;
   return (
-    <PageLayout gradientVariant="green" title="Games | TrueBeast">
-      <div className="max-w-7xl mx-auto px-5 sm:px-8 py-10 sm:py-16">
-        {/* Header */}
-        <div className="text-center mb-10 sm:mb-16">
-          <span className="text-green-400 text-sm font-semibold uppercase tracking-widest mb-3 block">
-            Arcade
-          </span>
-          <h1 className="font-display text-5xl sm:text-6xl font-bold text-gradient mb-4">
-            Games
-          </h1>
-          <p className="text-gray-400 max-w-lg mx-auto text-lg">
-            Play games built by TrueBeast. Right in your browser.
-          </p>
+    <Link to={game.url} className="group glass rounded-2xl overflow-hidden card-lift flex flex-col">
+      <div className="relative h-28 overflow-hidden" style={{ background: `radial-gradient(120% 140% at 0% 0%, rgba(${game.tint},0.35), transparent 60%), rgba(255,255,255,0.02)` }}>
+        <Icon size={120} strokeWidth={1.25} className="absolute -right-4 -bottom-6 text-white/[0.07] group-hover:text-white/[0.12] group-hover:scale-105 transition-all duration-500" />
+        <div className="absolute left-5 top-5 w-12 h-12 rounded-xl flex items-center justify-center border border-white/10" style={{ background: `rgba(${game.tint},0.18)` }}>
+          <Icon size={24} className="text-white" />
         </div>
+        <div className="absolute right-4 top-4 flex gap-1.5">
+          {live && (
+            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-black/40 text-white flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />{live}
+            </span>
+          )}
+          {game.badge && <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-orange-500 text-[#1a0c08]">{game.badge}</span>}
+        </div>
+      </div>
+      <div className="p-5 flex flex-col flex-1">
+        <h2 className="font-display text-2xl font-bold text-white">{game.name}</h2>
+        <p className="text-sm text-gray-400 leading-relaxed mt-1.5 flex-1">{game.description}</p>
+        <div className="flex items-center justify-between mt-4">
+          <div className="flex flex-wrap gap-1.5">
+            {game.tags.map(t => (
+              <span key={t} className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-white/5 border border-white/10 text-gray-300">{t}</span>
+            ))}
+          </div>
+          <span className="text-sm font-semibold text-orange-400 flex items-center gap-1 shrink-0 group-hover:gap-2 transition-all">
+            Play <ArrowRight size={16} />
+          </span>
+        </div>
+      </div>
+    </Link>
+  );
+}
 
-        {/* Game Panels */}
-        <div className="grid gap-8">
-          {GAMES.map((game) => (
-            <Link key={game.id} to={game.url} className="group block">
-              <div
-                className="glass-strong rounded-3xl overflow-hidden transition-all duration-500 group-hover:-translate-y-2 group-hover:shadow-[0_20px_60px_rgba(255,255,255,0.08)]"
-              >
-                {/* Top gradient banner */}
-                <div className={`h-48 sm:h-56 bg-gradient-to-br ${game.gradient} relative overflow-hidden`}>
-                  {/* Large emoji */}
-                  <div className="absolute inset-0 flex items-center justify-center">
-                    <span className="text-[120px] sm:text-[160px] opacity-60 grayscale group-hover:opacity-90 group-hover:grayscale-0 group-hover:scale-110 transition-all duration-500">
-                      {game.emoji}
-                    </span>
-                  </div>
-                  {/* Floating decorations */}
-                  <div className="absolute top-6 left-6 w-16 h-16 rounded-2xl bg-white/10 backdrop-blur-sm animate-float" style={{ animationDelay: '0s' }} />
-                  <div className="absolute bottom-8 right-12 w-10 h-10 rounded-xl bg-white/10 backdrop-blur-sm animate-float" style={{ animationDelay: '1.5s' }} />
-                  <div className="absolute top-12 right-8 w-8 h-8 rounded-lg bg-white/10 backdrop-blur-sm animate-float" style={{ animationDelay: '3s' }} />
-                  {/* Play button overlay */}
-                  <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300">
-                    <div className="w-20 h-20 rounded-full bg-black/40 backdrop-blur-md flex items-center justify-center border border-white/20">
-                      <svg width="28" height="28" viewBox="0 0 24 24" fill="white"><polygon points="5 3 19 12 5 21 5 3" /></svg>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Content */}
-                <div className="p-5 sm:p-10">
-                  <div className="flex items-start justify-between gap-4 mb-4">
-                    <div className="min-w-0">
-                      <h2 className="text-2xl sm:text-3xl font-bold font-display text-white group-hover:text-green-400 transition-colors">
-                        {game.name}
-                      </h2>
-                      <div className="flex flex-wrap gap-2 mt-2">
-                        {game.tags.map((tag) => (
-                          <span key={tag} className="text-[10px] font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full bg-green-500/10 text-green-400 border border-green-500/20">
-                            {tag}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="flex-shrink-0 w-12 h-12 rounded-xl bg-green-500/10 border border-green-500/20 flex items-center justify-center group-hover:bg-green-500/20 transition-colors">
-                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-green-400">
-                        <path d="M5 12h14M12 5l7 7-7 7" />
-                      </svg>
-                    </div>
-                  </div>
-
-                  <p className="text-gray-400 leading-relaxed mb-6">
-                    {game.description}
-                  </p>
-
-                  {/* Feature pills */}
-                  <div className="flex flex-wrap gap-3">
-                    {game.features.map((f) => (
-                      <div key={f} className="flex items-center gap-2 glass rounded-xl px-4 py-2">
-                        <span className="w-1.5 h-1.5 rounded-full bg-green-500" />
-                        <span className="text-sm text-gray-300">{f}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </Link>
+export default function Games() {
+  const online = usePuzzleOnline();
+  return (
+    <PageLayout gradientVariant="green" title="Games | TrueBeast" description="Free browser games by TrueBeast: multiplayer jigsaw puzzles, Clout Clicker and live trading cards.">
+      <div className="max-w-7xl mx-auto px-5 sm:px-8 py-10 sm:py-14">
+        <div className="mb-8">
+          <span className="text-green-400 text-sm font-semibold uppercase tracking-widest mb-2 flex items-center gap-2"><Gamepad2 size={16} /> Arcade</span>
+          <h1 className="font-display text-4xl sm:text-5xl font-bold text-white">Games</h1>
+          <p className="text-gray-400 mt-2">Free games built by TrueBeast. Play right in your browser, no download.</p>
+        </div>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          {GAMES.map(g => (
+            <GameCard key={g.id} game={g} live={g.id === 'puzzles' && online ? `${online} playing` : null} />
           ))}
         </div>
       </div>
