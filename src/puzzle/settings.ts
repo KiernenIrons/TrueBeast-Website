@@ -87,11 +87,11 @@ export const DEFAULT_SETTINGS: PuzzleSettings = {
   touch: { doubleTapRotate: true, longPressPocket: true, dragPiecesOneFinger: true },
   sound: { pieces: 0.5, others: 0.24, chat: 0.3 },
   players: { sizeMode: 'auto', size: 1, opacityMode: 'static', opacity: 1, usernames: 'always', showOwnCursor: true, chatBubbles: true },
-  a11y: { autoHighlight: true, outline: true, shine: true, enlarge: true, reducedMotion: false, confetti: true, hideCursorDrag: false, shadows: true },
+  a11y: { autoHighlight: true, outline: true, shine: true, enlarge: false, reducedMotion: false, confetti: true, hideCursorDrag: false, shadows: true },
   perf: { distinct: 'auto', quality: 'auto', fpsCap: 0, lowLatency: false, debug: false },
   bg: '#2a1a2b',
   ghost: false,
-  rev: 2,
+  rev: 3,
 };
 
 const KEY = 'tb-puzzle-settings';
@@ -116,6 +116,8 @@ function load(): PuzzleSettings {
     if (s.bg === '#4e8d89') s.bg = DEFAULT_SETTINGS.bg; // old default
     // rev 2: your own custom cursor is shown by default (it used to be off)
     if ((raw?.rev || 0) < 2) { s.players = { ...s.players, showOwnCursor: true }; s.rev = 2; }
+    // rev 3: spotlight no longer enlarges pieces by default (it hid where they fit)
+    if ((raw?.rev || 0) < 3) { s.a11y = { ...s.a11y, enlarge: false }; s.rev = 3; }
     return s;
   } catch { return DEFAULT_SETTINGS; }
 }

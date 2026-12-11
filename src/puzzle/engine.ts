@@ -1101,11 +1101,12 @@ export class PuzzleEngine {
           ctx.globalAlpha = 1;
         }
         const single = g.pieces.length === 1 && !g.placed;
-        const enlarge = hl && single && s.a11y.enlarge;
+        // never enlarge a piece someone is carrying: you need to see exactly where it fits
+        const enlarge = hl && single && s.a11y.enlarge && !g.held;
         for (const p of g.pieces) {
           const pc = p % cols, pr = (p / cols) | 0;
           if (enlarge) {
-            const cx = (pc + 0.5) * pw, cy = (pr + 0.5) * ph, e = 1.18;
+            const cx = (pc + 0.5) * pw, cy = (pr + 0.5) * ph, e = 1.08;
             ctx.drawImage(this.sprites[p], cx - (pw / 2 + pad) * e, cy - (ph / 2 + pad) * e, sw * e, sh * e);
           } else ctx.drawImage(this.sprites[p], pc * pw - pad, pr * ph - pad, sw, sh);
         }
@@ -1113,9 +1114,9 @@ export class PuzzleEngine {
           const p = g.pieces[0], pc = p % cols, pr = (p / cols) | 0;
           ctx.save();
           ctx.translate(pc * pw, pr * ph);
-          if (enlarge) { ctx.translate(pw / 2, ph / 2); ctx.scale(1.18, 1.18); ctx.translate(-pw / 2, -ph / 2); }
-          if (s.a11y.shine) { ctx.fillStyle = `rgba(255,255,255,${0.12 + 0.12 * Math.sin(t / 220)})`; ctx.fill(this.paths[p]); }
-          if (s.a11y.outline) { ctx.lineWidth = 3 / this.cam.zoom; ctx.strokeStyle = '#ffe14d'; ctx.stroke(this.paths[p]); }
+          if (enlarge) { ctx.translate(pw / 2, ph / 2); ctx.scale(1.08, 1.08); ctx.translate(-pw / 2, -ph / 2); }
+          if (s.a11y.shine) { ctx.fillStyle = `rgba(255,255,255,${0.1 + 0.1 * Math.sin(t / 220)})`; ctx.fill(this.paths[p]); }
+          if (s.a11y.outline) { ctx.save(); ctx.clip(this.paths[p]); ctx.lineWidth = 4 / this.cam.zoom; ctx.strokeStyle = '#ffe14d'; ctx.stroke(this.paths[p]); ctx.restore(); }
           ctx.restore();
         }
         // someone else is holding it: outline in their colour

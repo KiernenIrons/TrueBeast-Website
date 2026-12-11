@@ -1,33 +1,85 @@
-// Generated list of the CC0 game sounds in public/sounds/puzzle (both packs by Kenney, kenney.nl).
-// id = "<pack>/<name>"; the picker page and sound.ts use it.
-export const SOUND_PACKS = {
-  interface: { label: 'Interface Sounds', ext: 'ogg', names: ['back_001','back_002','back_003','back_004','bong_001','click_001','click_002','click_003','click_004','click_005','close_001','close_002','close_003','close_004','confirmation_001','confirmation_002','confirmation_003','confirmation_004','drop_001','drop_002','drop_003','drop_004','error_001','error_002','error_003','error_004','error_005','error_006','error_007','error_008','glass_001','glass_002','glass_003','glass_004','glass_005','glass_006','glitch_001','glitch_002','glitch_003','glitch_004','maximize_001','maximize_002','maximize_003','maximize_004','maximize_005','maximize_006','maximize_007','maximize_008','maximize_009','minimize_001','minimize_002','minimize_003','minimize_004','minimize_005','minimize_006','minimize_007','minimize_008','minimize_009','open_001','open_002','open_003','open_004','pluck_001','pluck_002','question_001','question_002','question_003','question_004','scratch_001','scratch_002','scratch_003','scratch_004','scratch_005','scroll_001','scroll_002','scroll_003','scroll_004','scroll_005','select_001','select_002','select_003','select_004','select_005','select_006','select_007','select_008','switch_001','switch_002','switch_003','switch_004','switch_005','switch_006','switch_007','tick_001','tick_002','tick_004','toggle_001','toggle_002','toggle_003','toggle_004'] },
-  ui: { label: 'UI Clicks & Switches', ext: 'wav', names: ['click1','click2','click3','click4','click5','mouseclick1','mouserelease1','rollover1','rollover2','rollover3','rollover4','rollover5','rollover6','switch1','switch2','switch3','switch4','switch5','switch6','switch7','switch8','switch9','switch10','switch11','switch12','switch13','switch14','switch15','switch16','switch17','switch18','switch19','switch20','switch21','switch22','switch23','switch24','switch25','switch26','switch27','switch28','switch29','switch30','switch31','switch32','switch33','switch34','switch35','switch36','switch37','switch38'] },
-} as const;
+// Generated: the sound library in public/sounds/puzzle (all free to use; credits per pack).
+// A sound id is "<pack>/<name>", optionally "@<rate>" for a pitched variant (e.g. a higher party horn).
+export const SOUND_PACKS: Record<string, { label: string; credit: string; files: string[]; variants?: Record<string, [string, number][]> }> = {
+  party: {
+    label: "Celebration",
+    credit: "Party blower: public domain (Wikimedia Commons). Kazoo: NoiseCollector, CC BY 3.0. Others CC0 (OpenGameArt).",
+    files: ["party_horn.ogg","kazoo.wav","pop1.ogg","pop2.ogg","pop3.ogg","balloon_pop.ogg","fanfare.ogg","win_jingle.wav"],
+    variants: { party_horn: [["high", 1.25], ["low", 0.85]], kazoo: [["high", 1.3]] },
+  },
+  cards: {
+    label: "Card snaps",
+    credit: "CC0 (OpenGameArt, Cockatrice sounds)",
+    files: ["tap.wav","untap.wav","playcard.wav","draw.wav","passturn.wav","shuffle.wav"],
+  },
+  switches: {
+    label: "Clicks & switches",
+    credit: "CC0 (OpenGameArt)",
+    files: ["click_01.ogg","click_02.ogg","click_03.ogg","click_04.ogg","click_05.ogg","click_06.ogg","click_07.ogg","click_08.ogg","click_09.ogg","click_10.ogg","click_single.wav"],
+  },
+  clips: {
+    label: "Clickety clips",
+    credit: "CC0 (OpenGameArt, \"87 Clickety Clips\")",
+    files: ["clip_1.wav","clip_2.wav","clip_3.wav","clip_4.wav","clip_8.wav","clip_10.wav","clip_12.wav","clip_15.wav","clip_17.wav","clip_18.wav","clip_19.wav","clip_20.wav","clip_21.wav","clip_24.wav","clip_26.wav","clip_27.wav","clip_28.wav","clip_29.wav","clip_30.wav","clip_31.wav","clip_32.wav","clip_33.wav","clip_34.wav","clip_37.wav","clip_46.wav","clip_48.wav","clip_49.wav","clip_50.wav","clip_51.wav","clip_53.wav","clip_54.wav","clip_55.wav","clip_56.wav","clip_57.wav","clip_60.wav","clip_62.wav","clip_63.wav","clip_64.wav","clip_70.wav","clip_71.wav","clip_72.wav","clip_74.wav","clip_75.wav","clip_77.wav","clip_78.wav","clip_79.wav","clip_80.wav","clip_81.wav","clip_82.wav","clip_83.wav","clip_84.wav","clip_85.wav","clip_86.wav","clip_87.wav"],
+  },
+  buttons: {
+    label: "Button clicks",
+    credit: "jalastram, CC BY 3.0 (OpenGameArt)",
+    files: ["button_01.mp3","button_03.mp3","button_04.mp3","button_05.mp3","button_12.mp3","button_20.mp3","button_22.mp3","button_25.mp3","button_28.mp3","button_31.mp3","button_32.mp3","button_33.mp3","button_34.mp3","button_35.mp3","button_36.mp3","button_37.mp3","button_38.mp3","button_44.mp3","button_46.mp3","button_47.mp3","button_48.mp3","button_50.mp3","button_55.mp3","button_56.mp3","button_57.mp3","button_67.mp3","button_68.mp3","button_72.mp3","button_73.mp3","button_74.mp3","button_75.mp3","button_77.mp3","button_80.mp3","button_81.mp3","button_89.mp3","button_92.mp3","button_98.mp3","button_99.mp3"],
+  },
+  interface: {
+    label: "Kenney interface",
+    credit: "Kenney (kenney.nl), CC0",
+    files: ["bong_001.ogg","click_001.ogg","click_002.ogg","click_003.ogg","click_004.ogg","click_005.ogg","confirmation_001.ogg","confirmation_002.ogg","confirmation_003.ogg","confirmation_004.ogg","drop_001.ogg","drop_002.ogg","drop_003.ogg","drop_004.ogg","glass_001.ogg","glass_002.ogg","glass_003.ogg","glass_004.ogg","glass_005.ogg","glass_006.ogg","pluck_001.ogg","pluck_002.ogg","select_001.ogg","select_002.ogg","select_003.ogg","select_004.ogg","select_005.ogg","select_006.ogg","select_007.ogg","select_008.ogg","switch_001.ogg","switch_002.ogg","switch_003.ogg","switch_004.ogg","switch_005.ogg","switch_006.ogg","switch_007.ogg","tick_001.ogg","tick_002.ogg","tick_004.ogg","toggle_001.ogg","toggle_002.ogg","toggle_003.ogg","toggle_004.ogg"],
+  },
+  ui: {
+    label: "Kenney switches",
+    credit: "Kenney (kenney.nl), CC0",
+    files: ["click1.wav","click2.wav","click3.wav","click4.wav","click5.wav","mouseclick1.wav","mouserelease1.wav","switch1.wav","switch2.wav","switch3.wav","switch4.wav","switch5.wav","switch6.wav","switch7.wav","switch8.wav","switch9.wav","switch10.wav","switch11.wav","switch12.wav","switch13.wav","switch14.wav","switch15.wav","switch16.wav","switch17.wav","switch18.wav","switch19.wav","switch20.wav","switch21.wav","switch22.wav","switch23.wav","switch24.wav","switch25.wav","switch26.wav","switch27.wav","switch28.wav","switch29.wav","switch30.wav","switch31.wav","switch32.wav","switch33.wav","switch34.wav","switch35.wav","switch36.wav","switch37.wav","switch38.wav"],
+  },
+};
 
 export type SoundPack = keyof typeof SOUND_PACKS;
 
-export function soundUrl(id: string) {
-  const [pack, name] = id.split('/') as [SoundPack, string];
+function parse(id: string) {
+  const [base, rate] = id.split('@');
+  const [pack, name] = base.split('/');
   const p = SOUND_PACKS[pack];
-  return p ? `/sounds/puzzle/${pack}/${name}.${p.ext}` : '';
+  const file = p?.files.find(f => f.slice(0, f.lastIndexOf('.')) === name);
+  return { pack, name, file, rate: rate ? Number(rate) : 1 };
 }
+
+export function soundUrl(id: string) {
+  const { pack, file } = parse(id);
+  return file ? `/sounds/puzzle/${pack}/${file}` : '';
+}
+export function soundRate(id: string) { return parse(id).rate || 1; }
 
 export function isLibrarySound(id: string | undefined): id is string {
   if (!id) return false;
-  const [pack, name] = id.split('/') as [SoundPack, string];
-  return !!SOUND_PACKS[pack] && (SOUND_PACKS[pack].names as readonly string[]).includes(name);
+  const { pack, name, file, rate } = parse(id);
+  if (!file) return false;
+  return rate === 1 || !!SOUND_PACKS[pack].variants?.[name]?.some(v => v[1] === rate);
 }
 
-/** Every sound, grouped by the word before the number (click, drop, switch...). */
-export function soundGroups(): { pack: SoundPack; label: string; groups: [string, string[]][] }[] {
-  return (Object.keys(SOUND_PACKS) as SoundPack[]).map(pack => {
+export function soundLabel(id: string) {
+  if (id === 'synth') return 'Built-in click';
+  const { pack, name, rate } = parse(id);
+  const v = SOUND_PACKS[pack]?.variants?.[name]?.find(x => x[1] === rate);
+  return name.replace(/_/g, ' ') + (v ? ` (${v[0]})` : '');
+}
+
+/** Every sound grouped by its name stem (click, switch, pop...), packs in display order. */
+export function soundGroups(): { pack: string; label: string; credit: string; groups: [string, string[]][] }[] {
+  return Object.entries(SOUND_PACKS).map(([pack, p]) => {
     const m = new Map<string, string[]>();
-    for (const n of SOUND_PACKS[pack].names) {
-      const g = n.replace(/[_-]?\d+$/, '');
+    for (const f of p.files) {
+      const n = f.slice(0, f.lastIndexOf('.'));
+      const g = pack === 'party' || pack === 'cards' ? '' : n.replace(/[_.-]?\d+$/, '');
       if (!m.has(g)) m.set(g, []);
       m.get(g)!.push(`${pack}/${n}`);
+      for (const [, r] of p.variants?.[n] || []) m.get(g)!.push(`${pack}/${n}@${r}`);
     }
-    return { pack, label: SOUND_PACKS[pack].label, groups: [...m.entries()] };
+    return { pack, label: p.label, credit: p.credit, groups: [...m.entries()] };
   });
 }

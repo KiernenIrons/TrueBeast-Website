@@ -2,7 +2,7 @@
 // (public/sounds/puzzle, picked on /games/puzzles/sounds) or the built-in synthesised click.
 import { useSyncExternalStore } from 'react';
 import { getSettings } from './settings';
-import { isLibrarySound, soundUrl } from './soundLibrary';
+import { isLibrarySound, soundRate, soundUrl } from './soundLibrary';
 
 export type PuzzleSound = 'pick' | 'drop' | 'snap' | 'frame' | 'chat' | 'party' | 'join';
 
@@ -18,7 +18,7 @@ export const SOUND_ACTIONS: [PuzzleSound, string, string][] = [
 
 /** 'synth' = built-in click. Defaults for everyone; per-browser picks override them. */
 export const DEFAULT_SOUND_PICKS: Record<PuzzleSound, string> = {
-  pick: 'synth', drop: 'synth', snap: 'synth', frame: 'synth', chat: 'synth', join: 'synth', party: 'synth',
+  pick: 'synth', drop: 'synth', snap: 'synth', frame: 'synth', chat: 'synth', join: 'synth', party: 'party/party_horn',
 };
 
 const PICK_KEY = 'tb-puzzle-sounds';
@@ -55,16 +55,28 @@ function ac() {
   return ctx;
 }
 
-const buffers = new Map<string, AudioBuffer | 'loading' | 'error'>();
+// decoded samples, keyed by URL (pitched variants share one buffer)
+const buffers = new Map<string, AudioBuffer | Promise<AudioBuffer | null> | 'error'>();
+function fetchSample(a: AudioContext, id: string): Promise<AudioBuffer | null> {
+  const url = soundUrl(id);
+  const b = buffers.get(url);
+  if (b instanceof AudioBuffer) return Promise.resolve(b);
+  if (b === 'error' || !url) return Promise.resolve(null);
+  if (b) return b;
+  const p = fetch(url).then(r => r.arrayBuffer()).then(d => a.decodeAudioData(d))
+    .then(buf => { buffers.set(url, buf); return buf; })
+    .catch(() => { buffers.set(url, 'error'); return null; });
+  buffers.set(url, p);
+  return p;
+}
 function loadSample(a: AudioContext, id: string): AudioBuffer | null {
-  const b = buffers.get(id);
+  const b = buffers.get(soundUrl(id));
   if (b instanceof AudioBuffer) return b;
-  if (!b) {
-    buffers.set(id, 'loading');
-    fetch(soundUrl(id)).then(r => r.arrayBuffer()).then(d => a.decodeAudioData(d))
-      .then(buf => buffers.set(id, buf)).catch(() => buffers.set(id, 'error'));
-  }
+  if (!b) fetchSample(a, id);
   return null;
+}
+function playBuffer(a: AudioContext, buf: AudioBuffer, id: string, out: AudioNode, t: number) {
+  const s = a.createBufferSource(); s.buffer = buf; s.playbackRate.value = soundRate(id); s.connect(out); s.start(t);
 }
 /** Start loading the picked samples so the first play isn't silent. */
 export function preloadSounds() {
@@ -117,11 +129,9 @@ export function previewSound(id: string, kind: PuzzleSound = 'snap', vol = 0.7) 
   const t = a.currentTime + 0.004;
   if (id === 'synth') return synth(kind, a, out, t);
   const buf = loadSample(a, id);
-  if (buf) { const s = a.createBufferSource(); s.buffer = buf; s.connect(out); s.start(t); return; }
+  if (buf) return playBuffer(a, buf, id, out, t);
   // first time: play as soon as it's decoded
-  fetch(soundUrl(id)).then(r => r.arrayBuffer()).then(d => a.decodeAudioData(d)).then(b => {
-    buffers.set(id, b); const s = a.createBufferSource(); s.buffer = b; s.connect(out); s.start();
-  }).catch(() => {});
+  fetchSample(a, id).then(b => { if (b) playBuffer(a, b, id, out, a.currentTime); });
 }
 
 /** mine = caused by this player (uses the "your moves" volume); others use "other players" volume. */
@@ -135,7 +145,7 @@ export function playSound(kind: PuzzleSound, mine = true) {
   const id = picks[kind];
   if (id !== 'synth') {
     const buf = loadSample(a, id);
-    if (buf) { const src = a.createBufferSource(); src.buffer = buf; src.connect(out); src.start(t); return; }
+    if (buf) return playBuffer(a, buf, id, out, t);
   }
   synth(kind, a, out, t); // built-in click (also the stand-in while a sample is still loading)
 }

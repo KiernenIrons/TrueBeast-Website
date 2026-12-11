@@ -6,10 +6,10 @@ import { Helmet } from 'react-helmet-async';
 import { ArrowLeft, Play, Check, Copy, RotateCcw, Volume2 } from 'lucide-react';
 import PageLayout from '@/components/layout/PageLayout';
 import { SOUND_ACTIONS, previewSound, setSoundPick, resetSoundPicks, useSoundPicks, type PuzzleSound } from '@/puzzle/sound';
-import { soundGroups } from '@/puzzle/soundLibrary';
+import { soundGroups, soundLabel } from '@/puzzle/soundLibrary';
 
 const GROUPS = soundGroups();
-const label = (id: string) => id === 'synth' ? 'Built-in click' : id.split('/')[1].replace(/_/g, ' ');
+const label = soundLabel;
 
 export default function PuzzleSoundPicker() {
   const picks = useSoundPicks();
@@ -78,18 +78,19 @@ export default function PuzzleSoundPicker() {
 
         {GROUPS.map(pack => (
           <section key={pack.pack} className="mb-8">
-            <h2 className="font-display text-2xl text-white mb-3">{pack.label}</h2>
+            <h2 className="font-display text-2xl text-white">{pack.label}</h2>
+            <div className="text-[11px] text-gray-500 mb-3">{pack.credit}</div>
             <div className="space-y-4">
               {pack.groups.map(([g, ids]) => (
                 <div key={g}>
-                  <div className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-1.5 capitalize">{g.replace(/_/g, ' ')}</div>
+                  {g && <div className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-1.5 capitalize">{g.replace(/_/g, ' ')}</div>}
                   <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2">{ids.map(id => <Tile key={id} id={id} />)}</div>
                 </div>
               ))}
             </div>
           </section>
         ))}
-        <p className="text-xs text-gray-500">Sounds by Kenney (kenney.nl), CC0.</p>
+        <p className="text-xs text-gray-500">Credits are listed under each pack.</p>
       </div>
     </PageLayout>
   );
