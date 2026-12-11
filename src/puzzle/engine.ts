@@ -88,6 +88,10 @@ export class PuzzleEngine {
 
   private canvas: HTMLCanvasElement | null = null;
   private ctx: CanvasRenderingContext2D | null = null;
+  // Instant drawing: frames are drawn into this hidden canvas, then copied to the desynchronized screen canvas in one
+  // step, so the screen never shows a half-drawn frame (that showed up as pieces flickering)
+  private screenCtx: CanvasRenderingContext2D | null = null;
+  private back: HTMLCanvasElement | null = null;
   private hitCtx = document.createElement('canvas').getContext('2d')!;
   private cssW = 0; private cssH = 0; private dpr = 1;
   cam = { x: 0, y: 0, zoom: 0.3 };
@@ -470,13 +474,21 @@ export class PuzzleEngine {
     this.detachCanvas();
     this.canvas = canvas;
     const s = getSettings();
-    this.ctx = canvas.getContext('2d', { alpha: true, desynchronized: s.perf.lowLatency }) as CanvasRenderingContext2D;
+    if (s.perf.lowLatency) {
+      this.screenCtx = canvas.getContext('2d', { alpha: true, desynchronized: true }) as CanvasRenderingContext2D;
+      this.back = document.createElement('canvas');
+      this.ctx = this.back.getContext('2d', { alpha: true }) as CanvasRenderingContext2D;
+    } else {
+      this.screenCtx = null; this.back = null;
+      this.ctx = canvas.getContext('2d', { alpha: true }) as CanvasRenderingContext2D;
+    }
     const resize = () => {
       const r = canvas.getBoundingClientRect();
       this.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
       this.cssW = r.width; this.cssH = r.height;
       canvas.width = Math.max(1, Math.round(r.width * this.dpr));
       canvas.height = Math.max(1, Math.round(r.height * this.dpr));
+      if (this.back) { this.back.width = canvas.width; this.back.height = canvas.height; }
       this.dirty = true;
     };
     this.ro = new ResizeObserver(resize);
@@ -491,7 +503,7 @@ export class PuzzleEngine {
     cancelAnimationFrame(this.raf);
     this.ro?.disconnect(); this.ro = null;
     this.cleanups.forEach(f => f()); this.cleanups = [];
-    this.canvas = null; this.ctx = null;
+    this.canvas = null; this.ctx = null; this.screenCtx = null; this.back = null;
   }
 
   destroy() {
@@ -1064,6 +1076,14 @@ export class PuzzleEngine {
     if (!active && !this.dirty) return;
     this.dirty = false;
     this.draw(t, s);
+    if (this.screenCtx && this.back) {
+      // one 'copy' blit replaces the whole screen at once (also clears it for transparent overlays)
+      const sc = this.screenCtx;
+      sc.setTransform(1, 0, 0, 1, 0, 0);
+      sc.globalCompositeOperation = 'copy';
+      sc.drawImage(this.back, 0, 0);
+      sc.globalCompositeOperation = 'source-over';
+    }
   };
 
   private draw(t: number, s: PuzzleSettings) {
