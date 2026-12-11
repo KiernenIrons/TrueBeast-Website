@@ -49,6 +49,9 @@ const TICK_MS = 50;
 const SAVE_MS = 15 * SEC;
 const IDLE_EXPIRE = 30 * DAY;
 const DONE_EXPIRE = 7 * DAY;
+const UNTOUCHED_EXPIRE = 1 * HOUR;  // made but nobody ever moved a piece
+const BARELY_EXPIRE = 3 * DAY;      // started but under BARELY_PROGRESS done
+const BARELY_PROGRESS = 0.1;
 const CHAT_KEEP = 150;
 // Pocket size: 5 pieces, more for subscribers. Subscriptions aren't built yet (see TODO.md), so only the super admin gets the bigger pocket for now.
 const POCKET_FREE = 5, POCKET_SUB = 20;
@@ -208,9 +211,11 @@ function looseGroups(room, which, singlesOnly) {
 
 function scatter(room, list, randomRotate) {
     const cell = cellSize(room, 1.4);
-    const cells = shuffle(ringCells(room, Math.ceil(list.length * 1.35) + 8, cell));
+    const cells = shuffle(ringCells(room, Math.ceil(list.length * 1.35) + 8, cell)).slice(0, list.length);
+    // Random spots, then keep pieces away from the ones they really border (also used for the first deal)
+    spreadNeighbours(room, list, cells, [[0, list.length]], cell);
     list.forEach((g, i) => {
-        const [cx, cy] = cells[i % cells.length];
+        const [cx, cy] = cells[i];
         if (randomRotate && room.hard) g.r = Math.floor(Math.random() * 4);
         setGroupCenter(room, g, cx + (Math.random() - 0.5) * cell * 0.35, cy + (Math.random() - 0.5) * cell * 0.35);
     });
@@ -998,6 +1003,7 @@ function onConnection(ws, req) {
         room.clients.delete(c.pid);
         release(room, c);
         if (!c.spectator) {
+            room.lastActive = Date.now(); room.dirty = true; // empty-room timers count from when the last player left
             broadcast(room, { t: 'pl', p: c.pid });
             if (rooms.has(room.id)) sysChat(room, `${c.name} left`);
         } else broadcast(room, { t: 'spec', n: room.clients.size - playerCount(room) });
@@ -1044,8 +1050,13 @@ async function expire() {
     const now = Date.now();
     for (const room of [...rooms.values()]) {
         if (room.clients.size) continue;
-        if ((room.completedAt && now - Math.max(room.completedAt, room.lastActive) > DONE_EXPIRE) || now - room.lastActive > IDLE_EXPIRE) {
-            console.log(`[Puzzles] Expired ${room.id}`);
+        const idle = now - room.lastActive;
+        const why = room.completedAt ? (now - Math.max(room.completedAt, room.lastActive) > DONE_EXPIRE && 'finished')
+            : !room.startedAt ? (idle > UNTOUCHED_EXPIRE && 'abandoned, never started')
+            : progressOf(room) < BARELY_PROGRESS ? (idle > BARELY_EXPIRE && 'abandoned, barely started')
+            : (idle > IDLE_EXPIRE && 'idle');
+        if (why) {
+            console.log(`[Puzzles] Expired ${room.id} (${why})`);
             await deleteRoom(room, 'expired');
         }
     }

@@ -1,5 +1,10 @@
 # Beast Bot Changelog
 
+## [2026-12-11] — Shuffle keeps neighbours apart, abandoned puzzles expire sooner
+
+- `scatter` (shuffle, shuffle all and the first deal) now runs `spreadNeighbours` over the random spots
+- `expire`: puzzles nobody ever moved a piece in are deleted after 1 hour empty (`UNTOUCHED_EXPIRE`), puzzles under 10% done after 3 days empty (`BARELY_EXPIRE`). Finished (7 days) and idle (30 days) are unchanged. The empty timer now restarts when the last player leaves, not only on join
+
 ## [2026-12-11] — Puzzle pocket limit
 
 - Pocket now holds 5 pieces (`POCKET_FREE`), 20 for subscribers (`POCKET_SUB`). `isSubscriber()` is a placeholder (super admin only) until subscriptions exist (see TODO.md). The limit is sent to the client as `you.pocketMax` in the welcome message

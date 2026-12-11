@@ -399,6 +399,7 @@ async function partyReact(msg) {
 
 // ── Latest update notes (shown via /bot-updates) ─────────────────────────────
 const UPDATE_NOTES = [
+    { name: '🧹 Abandoned puzzles get cleared', value: 'Puzzles nobody started are removed after an hour empty, and barely-started ones after 3 days, so the lobby stays fresh. Shuffling also keeps matching pieces apart now.' },
     { name: '🎒 Puzzle pocket tidy-up', value: 'Your pocket now carries up to 5 pieces, stacked by your cursor with a counter showing how many you hold.' },
     { name: '🧩 Fairer puzzle sorting', value: 'Sorting pieces no longer lines up pieces that belong together. Sort tools mix them up so pieces never land next to their real neighbours.' },
     { name: '📺 One OBS link for every puzzle', value: 'Signed-in streamers get a single puzzle overlay link that follows them to whatever puzzle they join. Set it up in OBS once and never swap links again.' },
