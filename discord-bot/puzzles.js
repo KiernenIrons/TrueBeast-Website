@@ -53,6 +53,9 @@ const CHAT_KEEP = 150;
 const POCKET_MAX = 10;
 const HOLD_TIMEOUT = 90 * SEC;
 const CREATE_PER_HOUR = 8;
+// Cursors guests can use; the rest need a signed-in account (FREE_CURSOR_IDS in src/puzzle/cursors.ts)
+const FREE_CURSORS = new Set(['arrow', 'arrow-outline', 'watermelon', 'frog', 'fox', 'cat', 'dog', 'pizza', 'donut', 'puzzle', 'rainbow']);
+function allowedCursor(c, id) { const v = clean(id, 24) || 'arrow'; return c.user || FREE_CURSORS.has(v) ? v : 'arrow'; }
 
 const rooms = new Map();        // id → room
 const groups = new Map();       // id → community group
@@ -727,7 +730,7 @@ function handleMessage(c, msg) {
         case 'prof': {
             c.name = clean(msg.name, 24) || c.name;
             c.color = hexColor(msg.color, c.color);
-            c.cursor = clean(msg.cursor, 24) || c.cursor;
+            c.cursor = allowedCursor(c, msg.cursor);
             if (!c.spectator) broadcast(room, { t: 'pu', p: playerView(c) });
             return;
         }
@@ -790,7 +793,7 @@ async function handleJoin(c, msg) {
     if (c.ws.readyState !== 1) return;
     c.name = clean(msg.name, 24) || c.user?.name || 'Guest';
     c.color = hexColor(msg.color, '#fb7c37');
-    c.cursor = clean(msg.cursor, 24) || 'arrow';
+    c.cursor = allowedCursor(c, msg.cursor);
     const isOwner = safeEq(msg.ownerKey, room.ownerKey) || (!!c.user && c.user.uid === room.ownerUid);
     c.mod = isOwner || !!c.user?.admin || isGroupMod(room.groupId, c.user);
     c.spectator = !!msg.obs;

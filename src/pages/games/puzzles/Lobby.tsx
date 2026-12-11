@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, UsersRound, Search, Lock, BadgeCheck, RotateCw, HelpCircle, Users, Puzzle, Trophy, Loader2, Tv, MessageSquare, Sparkles, Radio } from 'lucide-react';
 import PageLayout from '@/components/layout/PageLayout';
+import { usePuzzleAccount } from '@/puzzle/account';
 import { api, apiUrl, recentRooms, ownedRoomIds, timeAgo, type RoomSummary } from '@/puzzle/api';
 
 type Filter = 'all' | 'live' | 'open' | 'done';
@@ -56,6 +57,7 @@ export function RoomCard({ r, mine }: { r: RoomSummary; mine?: boolean }) {
           <span className={`flex items-center gap-1 ${full ? 'text-red-400' : ''}`}><Users size={12} /> {r.players}/{r.maxPlayers}</span>
         </div>
         <div className="text-xs text-gray-500 mt-1 truncate">by {r.ownerName}{r.groupName ? ` · ${r.groupName}` : ''} · {timeAgo(r.lastActive)}</div>
+        {r.credit && !r.mystery && <div className="text-xs text-gray-500 mt-0.5 truncate">Photo by <span className="text-gray-300">{r.credit.name}</span></div>}
       </div>
     </Link>
   );
@@ -80,7 +82,7 @@ function LobbyRow({ r, mine }: { r: RoomSummary; mine?: boolean }) {
           {r.hard && <RotateCw size={12} className="text-gray-400 shrink-0" />}
           {r.mystery && <HelpCircle size={12} className="text-gray-400 shrink-0" />}
         </div>
-        <div className="text-xs text-gray-400 mt-0.5">{r.pieces} pieces · {pct}% done · by {r.ownerName}{r.groupName ? ` · ${r.groupName}` : ''}</div>
+        <div className="text-xs text-gray-400 mt-0.5 truncate">{r.pieces} pieces · {pct}% done · by {r.ownerName}{r.groupName ? ` · ${r.groupName}` : ''}{r.credit && !r.mystery ? ` · photo by ${r.credit.name}` : ''}</div>
         <div className="mt-1"><PlayerDots r={r} /></div>
       </div>
       <div className="text-right shrink-0 flex flex-col items-end gap-1.5">
@@ -96,6 +98,7 @@ function LobbyRow({ r, mine }: { r: RoomSummary; mine?: boolean }) {
 }
 
 export default function PuzzleLobby() {
+  usePuzzleAccount();
   const [rooms, setRooms] = useState<RoomSummary[] | null>(null);
   const [mine, setMine] = useState<RoomSummary[]>([]);
   const [online, setOnline] = useState(0);

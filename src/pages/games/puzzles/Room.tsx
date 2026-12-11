@@ -12,6 +12,7 @@ import AuthModal from '@/components/auth/AuthModal';
 import { PuzzleEngine, type EngineEvent } from '@/puzzle/engine';
 import { apiUrl, addRecentRoom, formatDuration, getRoomKeys, forgetRecentRoom } from '@/puzzle/api';
 import { getSettings, setSettings, subscribeSettings, useProfile, useSettings, keyLabel } from '@/puzzle/settings';
+import { usePuzzleAccount } from '@/puzzle/account';
 import { cursorDef } from '@/puzzle/cursors';
 import SettingsModal from './SettingsModal';
 import { panel, iconBtn, fieldCls, primaryBtn, ghostBtn, Modal, ProfileEditor, CursorSwatch, RANGE_CSS, Check2 } from './ui';
@@ -79,11 +80,15 @@ export default function PuzzleRoom() {
   const { id = '' } = useParams();
   const [params] = useSearchParams();
   const navigate = useNavigate();
+  usePuzzleAccount();
   const { user, loading: authLoading, openAuth } = useAuth();
   const profile = useProfile();
   const settings = useSettings();
 
-  const [step, setStep] = useState<'profile' | 'join'>(profile.set ? 'join' : 'profile');
+  // Signed-in players go straight in with their username; guests pick a guest name first (once)
+  const [guestReady, setGuestReady] = useState(profile.set);
+  const step: 'wait' | 'profile' | 'join' = authLoading ? 'wait' : user || guestReady ? 'join' : 'profile';
+  const setStep = (_: 'join') => setGuestReady(true);
   const [password, setPassword] = useState(params.get('pw') || '');
   const [pwDraft, setPwDraft] = useState('');
   const [engine, setEngine] = useState<PuzzleEngine | null>(null);
@@ -190,11 +195,10 @@ export default function PuzzleRoom() {
         <Helmet><title>Join puzzle | TrueBeast</title></Helmet>
         <style>{RANGE_CSS}</style>
         <div className="flex items-center gap-2 text-[#fb7c37] text-xs font-semibold uppercase tracking-widest mb-1"><Puzzle size={14} /> Jigsaw puzzle</div>
-        <h1 className="text-2xl font-semibold mb-1">Pick how you look</h1>
+        <h1 className="text-2xl font-semibold mb-1">Join as a guest</h1>
         <p className="text-sm text-[#a99bb3] mb-4">Everyone in the room sees your name and cursor. You can change this any time in Settings → Players.</p>
         <ProfileEditor compact />
-        <button type="button" className={primaryBtn + ' w-full mt-4'} onClick={() => setStep('join')}>Join puzzle</button>
-        {!user && <p className="text-xs text-center text-[#a99bb3] mt-3">Have an account? <button type="button" className="text-[#fb7c37] underline" onClick={() => openAuth('signin')}>Sign in</button> to get a verified badge and join members-only puzzles.</p>}
+        <button type="button" className={primaryBtn + ' w-full mt-4'} onClick={() => setStep('join')}>Join as {profile.name}</button>
         <AuthModal />
       </Gate>
     );

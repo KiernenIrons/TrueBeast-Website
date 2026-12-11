@@ -5,6 +5,7 @@ import PageLayout from '@/components/layout/PageLayout';
 import { useAuth } from '@/contexts/AuthContext';
 import { api, type PuzzleGroup, type RoomSummary } from '@/puzzle/api';
 import { getProfile } from '@/puzzle/settings';
+import { usePuzzleAccount } from '@/puzzle/account';
 import { RoomCard } from './Lobby';
 
 const input = 'w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-orange-400/60';
@@ -61,6 +62,7 @@ function CreateGroup({ onCreated }: { onCreated: (g: PuzzleGroup) => void }) {
 }
 
 export function PuzzleGroups() {
+  usePuzzleAccount();
   const { user, loading, openAuth } = useAuth();
   const token = useToken();
   const navigate = useNavigate();
@@ -119,6 +121,7 @@ export function PuzzleGroupPage() {
   const [params] = useSearchParams();
   const code = params.get('code') || '';
   const navigate = useNavigate();
+  usePuzzleAccount();
   const { user, loading, openAuth } = useAuth();
   const token = useToken();
   const [g, setG] = useState<PuzzleGroup | null>(null);

@@ -6,7 +6,8 @@ import { useAuth } from '@/contexts/AuthContext';
 import { api, saveRoomKeys, clientId, addRecentRoom, type PuzzleGroup, type Credit } from '@/puzzle/api';
 import { gridOptions } from '@/puzzle/geometry';
 import { PuzzleEngine } from '@/puzzle/engine';
-import { getProfile } from '@/puzzle/settings';
+import { getProfile, useProfile } from '@/puzzle/settings';
+import { usePuzzleAccount } from '@/puzzle/account';
 
 interface PicsumItem { id: string; author: string; width: number; height: number; url: string }
 type Source = 'gallery' | 'upload' | 'link';
@@ -26,6 +27,36 @@ function Toggle({ on, onChange, label, hint }: { on: boolean; onChange: (v: bool
       </span>
     </button>
   );
+}
+
+/** Colourfulness (Hasler & Süsstrunk) of a picsum photo from a 48×32 thumbnail. 0 = grey; 40+ looks lively. */
+const scoreCache = new Map<string, number>();
+function colourfulness(id: string): Promise<number> {
+  if (scoreCache.has(id)) return Promise.resolve(scoreCache.get(id)!);
+  return new Promise(resolve => {
+    const im = new Image();
+    im.crossOrigin = 'anonymous';
+    im.onload = () => {
+      try {
+        const c = document.createElement('canvas'); c.width = 48; c.height = 32;
+        const x = c.getContext('2d', { willReadFrequently: true })!;
+        x.drawImage(im, 0, 0, 48, 32);
+        const d = x.getImageData(0, 0, 48, 32).data;
+        let n = 0, mrg = 0, myb = 0, srg = 0, syb = 0, bright = 0;
+        for (let i = 0; i < d.length; i += 4) {
+          const rg = d[i] - d[i + 1], yb = 0.5 * (d[i] + d[i + 1]) - d[i + 2];
+          mrg += rg; myb += yb; srg += rg * rg; syb += yb * yb; bright += (d[i] + d[i + 1] + d[i + 2]) / 3; n++;
+        }
+        mrg /= n; myb /= n;
+        const sd = Math.sqrt(Math.max(0, srg / n - mrg * mrg) + Math.max(0, syb / n - myb * myb));
+        let score = sd + 0.3 * Math.sqrt(mrg * mrg + myb * myb);
+        if (bright / n < 55) score *= 0.6; // very dark photos look dull as puzzles
+        scoreCache.set(id, score); resolve(score);
+      } catch { resolve(0); }
+    };
+    im.onerror = () => resolve(0);
+    im.src = `https://picsum.photos/id/${id}/48/32`;
+  });
 }
 
 // ── Cropper ─────────────────────────────────────────────────────────────────
@@ -97,6 +128,8 @@ function Cropper({ img, crop, setCrop, aspect, cols, rows }: { img: HTMLImageEle
 export default function CreatePuzzle() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
+  usePuzzleAccount();
+  const profile = useProfile();
   const { user, openAuth } = useAuth();
   const [source, setSource] = useState<Source>('gallery');
   const [gallery, setGallery] = useState<PicsumItem[]>([]);
@@ -111,7 +144,7 @@ export default function CreatePuzzle() {
   const [crop, setCrop] = useState<Rect>({ x: 0, y: 0, w: 1, h: 1 });
 
   const [name, setName] = useState('');
-  const [countIdx, setCountIdx] = useState(-1);
+  const [target, setTarget] = useState(200);
   const [hard, setHard] = useState(false);
   const [mystery, setMystery] = useState(false);
   const [visibility, setVisibility] = useState<'public' | 'unlisted' | 'group'>('public');
@@ -124,30 +157,33 @@ export default function CreatePuzzle() {
   const [creating, setCreating] = useState(false);
 
   const aspect = ASPECTS[aspectIdx][1];
-  const cropAspect = crop.w / crop.h;
+  const cropAspect = img ? crop.w / crop.h : 3 / 2;
   const options = useMemo(() => gridOptions(cropAspect), [cropAspect]);
-  const chosen = options[Math.max(0, Math.min(options.length - 1, countIdx))] || { cols: 4, rows: 3, count: 12 };
+  // The slider picks any number; we use the closest piece count this picture's shape allows
+  const chosen = options.reduce((best, o) => Math.abs(o.count - target) < Math.abs(best.count - target) ? o : best, options[0] || { cols: 4, rows: 3, count: 12 });
+  const minCount = options[0]?.count ?? 4, maxCount = options[options.length - 1]?.count ?? 1500;
+  // Slider position 0–1000 maps to piece counts on a curve, so small counts are as easy to pick as big ones
+  const toPos = (n: number) => Math.round(Math.sqrt(Math.max(0, (n - minCount) / Math.max(1, maxCount - minCount))) * 1000);
+  const fromPos = (v: number) => minCount + (maxCount - minCount) * (v / 1000) ** 2;
 
-  // Default to ~200 pieces whenever the options change and nothing was picked
-  useEffect(() => {
-    if (!options.length) return;
-    setCountIdx(i => {
-      if (i >= 0 && i < options.length) return i;
-      let best = 0; options.forEach((o, k) => { if (Math.abs(o.count - 200) < Math.abs(options[best].count - 200)) best = k; });
-      return best;
-    });
-  }, [options]);
 
-  const loadGallery = useCallback(async (p: number) => {
+  const loadGallery = useCallback(async (p: number, colourful: boolean) => {
     setGalleryLoading(true);
     try {
-      const res = await fetch(`https://picsum.photos/v2/list?page=${p}&limit=24`);
-      const list: PicsumItem[] = await res.json();
-      setGallery(list.filter(i => i.width >= 1200));
+      // Pull a few pages, score every photo for colourfulness from a tiny thumbnail, keep the brightest ones
+      const pages = colourful ? [p, (p % 33) + 1, ((p + 11) % 33) + 1] : [p];
+      const lists = await Promise.all(pages.map(pg => fetch(`https://picsum.photos/v2/list?page=${pg}&limit=30`).then(r => r.json() as Promise<PicsumItem[]>).catch(() => [])));
+      let items = lists.flat().filter(i => i.width >= 1200);
+      if (colourful) {
+        const scored = await Promise.all(items.map(async i => ({ i, s: await colourfulness(i.id) })));
+        items = scored.filter(x => x.s >= 42).sort((a, b) => b.s - a.s).slice(0, 24).map(x => x.i);
+      }
+      setGallery(items.slice(0, 24));
     } catch { setGallery([]); }
     setGalleryLoading(false);
   }, []);
-  useEffect(() => { loadGallery(page); }, [page, loadGallery]);
+  const [colourful, setColourful] = useState(true);
+  useEffect(() => { loadGallery(page, colourful); }, [page, colourful, loadGallery]);
 
   useEffect(() => {
     if (!user) { setMyGroups([]); return; }
@@ -166,7 +202,6 @@ export default function CreatePuzzle() {
       if (im.naturalWidth < 200 || im.naturalHeight < 200) { setErr('That picture is too small. Pick one at least 200 pixels wide.'); return; }
       setImg(im); setCredit(cred);
       setCrop(fitRect(im.naturalWidth, im.naturalHeight, ASPECTS[aspectIdx][1]));
-      setCountIdx(-1);
     };
     im.onerror = () => { setImgLoading(false); setErr(cors ? 'Couldn\'t load that picture. Some sites block this; download it and use Upload instead.' : 'Couldn\'t read that file. Try a JPG, PNG or WebP.'); };
     im.src = src;
@@ -176,19 +211,14 @@ export default function CreatePuzzle() {
     const w = Math.min(MAX_OUT, i.width), h = Math.round(w * i.height / i.width);
     loadPicture(`https://picsum.photos/id/${i.id}/${w}/${h}`, { name: i.author, url: i.url }, true);
   };
-  const surprise = async () => {
-    const p = 1 + Math.floor(Math.random() * 30);
-    try {
-      const list: PicsumItem[] = await (await fetch(`https://picsum.photos/v2/list?page=${p}&limit=30`)).json();
-      const ok = list.filter(i => i.width >= 1200);
-      if (ok.length) pickGallery(ok[Math.floor(Math.random() * ok.length)]);
-    } catch { setErr('Couldn\'t reach the photo gallery.'); }
+  const surprise = () => {
+    if (gallery.length) pickGallery(gallery[Math.floor(Math.random() * gallery.length)]);
+    else setErr('Couldn\'t reach the photo gallery.');
   };
 
   const setAspect = (i: number) => {
     setAspectIdx(i);
     if (img) setCrop(fitRect(img.naturalWidth, img.naturalHeight, ASPECTS[i][1]));
-    setCountIdx(-1);
   };
 
   const create = async () => {
@@ -254,7 +284,12 @@ export default function CreatePuzzle() {
                 {source === 'gallery' && (
                   <>
                     <div className="flex items-center justify-between mb-3 gap-2">
-                      <p className="text-sm text-gray-400">Free photos from Unsplash photographers via Lorem Picsum.</p>
+                      <div className="text-sm text-gray-400">
+                        <p>Free photos by Unsplash photographers. They're credited on the puzzle.</p>
+                        <label className="inline-flex items-center gap-2 mt-1 cursor-pointer text-gray-300">
+                          <input type="checkbox" checked={colourful} onChange={e => setColourful(e.target.checked)} className="accent-orange-500" /> Colourful photos only
+                        </label>
+                      </div>
                       <div className="flex gap-2 shrink-0">
                         <button type="button" onClick={surprise} className="btn-secondary !py-2 !px-3"><Dices size={16} /> Surprise me</button>
                         <button type="button" onClick={() => setPage(1 + Math.floor(Math.random() * 30))} className="btn-secondary !py-2 !px-3" title="More photos"><RefreshCw size={16} /></button>
@@ -267,7 +302,10 @@ export default function CreatePuzzle() {
                         {gallery.map(i => (
                           <button key={i.id} type="button" onClick={() => pickGallery(i)} className="group relative rounded-lg overflow-hidden aspect-[3/2] bg-white/5">
                             <img src={`https://picsum.photos/id/${i.id}/360/240`} alt={`Photo by ${i.author}`} loading="lazy" className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
-                            <span className="absolute bottom-0 inset-x-0 text-[11px] text-white/90 bg-gradient-to-t from-black/70 to-transparent px-2 pt-4 pb-1 text-left truncate">{i.author}</span>
+                            <span className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent px-2.5 pt-6 pb-1.5 text-left">
+                              <span className="block text-[10px] uppercase tracking-wider text-white/60 leading-none">Photo by</span>
+                              <span className="block text-[13px] font-semibold text-white truncate">{i.author}</span>
+                            </span>
                           </button>
                         ))}
                       </div>
@@ -321,14 +359,19 @@ export default function CreatePuzzle() {
           {/* Right: options */}
           <div className="glass rounded-2xl p-5 lg:sticky lg:top-20">
             <label className="text-sm font-semibold text-white">Name</label>
-            <input className={input + ' mt-1.5 mb-4'} value={name} maxLength={60} onChange={e => setName(e.target.value)} placeholder={`${getProfile().name}'s puzzle`} />
+            <input className={input + ' mt-1.5 mb-4'} value={name} maxLength={60} onChange={e => setName(e.target.value)} placeholder={`${profile.name}'s puzzle`} />
 
             <div className="flex items-baseline justify-between">
               <label className="text-sm font-semibold text-white">Pieces</label>
               <span className="text-2xl font-bold text-orange-400 tabular-nums">{chosen.count}</span>
             </div>
-            <input type="range" min={0} max={Math.max(0, options.length - 1)} value={Math.max(0, countIdx)} onChange={e => setCountIdx(Number(e.target.value))} className="w-full accent-orange-500 mt-1" disabled={!img} />
-            <div className="flex justify-between text-xs text-gray-400 mb-4"><span>{options[0]?.count ?? 4}</span><span>{chosen.cols} × {chosen.rows}</span><span>{options[options.length - 1]?.count ?? 1500}</span></div>
+            <input type="range" min={0} max={1000} step={1} value={toPos(chosen.count)} onChange={e => setTarget(fromPos(Number(e.target.value)))} className="w-full accent-orange-500 mt-1 cursor-pointer" />
+            <div className="flex justify-between text-xs text-gray-400"><span>{minCount}</span><span>{chosen.cols} × {chosen.rows} grid</span><span>{maxCount}</span></div>
+            <div className="flex flex-wrap gap-1.5 mt-2 mb-4">
+              {[50, 100, 250, 500, 1000].map(n => (
+                <button key={n} type="button" onClick={() => setTarget(n)} className={`rounded-md px-2.5 py-1 text-xs font-semibold ${Math.abs(chosen.count - n) / n < 0.08 ? 'bg-orange-500 text-[#1a0c08]' : 'bg-white/5 text-gray-300 hover:bg-white/10'}`}>{n}</button>
+              ))}
+            </div>
 
             <label className="text-sm font-semibold text-white">Mode</label>
             <div className="grid grid-cols-2 gap-2 mt-1.5 mb-2">

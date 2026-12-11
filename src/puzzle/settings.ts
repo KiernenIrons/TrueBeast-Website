@@ -1,5 +1,6 @@
 // Per-browser puzzle settings + player profile (localStorage)
 import { useSyncExternalStore } from 'react';
+import { cursorDef } from './cursors';
 
 export type MouseButton = 'left' | 'middle' | 'right' | 'none';
 export type Modifier = 'shift' | 'ctrl' | 'alt' | 'none';
@@ -122,13 +123,29 @@ export function subscribeSettings(l: () => void) { listeners.add(l); return () =
 export function useSettings() { return useSyncExternalStore(subscribeSettings, getSettings, getSettings); }
 
 // ── Profile ─────────────────────────────────────────────────────────────────
-export interface PuzzleProfile { name: string; color: string; cursor: string; set: boolean }
+/** name = the site username when signed in (registered), otherwise the guest name. */
+export interface PuzzleProfile { name: string; color: string; cursor: string; set: boolean; registered: boolean }
+interface StoredProfile { name: string; color: string; cursor: string; set: boolean }
 const PKEY = 'tb-puzzle-profile';
 export const PLAYER_COLORS = ['#fb7c37', '#f43f5e', '#ec4899', '#a855f7', '#6366f1', '#3b82f6', '#06b6d4', '#14b8a6', '#22c55e', '#84cc16', '#eab308', '#f97316', '#ffffff', '#94a3b8'];
 
-let profile: PuzzleProfile = loadProfile();
+let stored: StoredProfile = loadProfile();
+let accountName: string | null = null;
+let profile: PuzzleProfile = compute();
 const plisteners = new Set<() => void>();
-function loadProfile(): PuzzleProfile {
+function compute(): PuzzleProfile {
+  const registered = accountName !== null;
+  const cursor = !registered && cursorDef(stored.cursor).tier === 'member' ? 'arrow' : stored.cursor;
+  return { ...stored, name: accountName ?? stored.name, cursor, registered, set: stored.set || registered };
+}
+/** Called by usePuzzleAccount: the signed-in user's site username, or null for guests. */
+export function setAccountName(name: string | null) {
+  if (name === accountName) return;
+  accountName = name;
+  profile = compute();
+  plisteners.forEach(l => l());
+}
+function loadProfile(): StoredProfile {
   try {
     const p = JSON.parse(localStorage.getItem(PKEY) || 'null');
     if (p && typeof p.name === 'string') return { name: p.name, color: p.color || PLAYER_COLORS[0], cursor: p.cursor || 'arrow', set: true };
@@ -136,10 +153,12 @@ function loadProfile(): PuzzleProfile {
   return { name: 'Guest' + Math.floor(1000 + Math.random() * 9000), color: PLAYER_COLORS[Math.floor(Math.random() * 11)], cursor: 'arrow', set: false };
 }
 export function getProfile() { return profile; }
-export function setProfile(p: Partial<PuzzleProfile>) {
-  profile = { ...profile, ...p, set: true };
-  profile.name = profile.name.slice(0, 24).trim() || 'Guest';
-  localStorage.setItem(PKEY, JSON.stringify(profile));
+export function setProfile(p: Partial<StoredProfile>) {
+  if (p.cursor && accountName === null && cursorDef(p.cursor).tier === 'member') delete p.cursor;
+  stored = { ...stored, ...p, set: true };
+  stored.name = stored.name.slice(0, 24).trim() || 'Guest';
+  localStorage.setItem(PKEY, JSON.stringify(stored));
+  profile = compute();
   plisteners.forEach(l => l());
 }
 export function useProfile() {

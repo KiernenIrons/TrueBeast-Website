@@ -9,14 +9,20 @@ export interface CursorDef {
   glyph?: string;
   anim: CursorAnim;
   animated: boolean;
+  /** free = everyone, member = signed-in TrueBeast accounts only */
+  tier: 'free' | 'member';
 }
 
-const E = (id: string, name: string, glyph: string, anim: CursorAnim = 'none'): CursorDef => ({ id, name, kind: 'emoji', glyph, anim, animated: anim !== 'none' });
+/** Cursors guests can use. Everything else unlocks with a free account. Keep in sync with FREE_CURSORS in discord-bot/puzzles.js. */
+export const FREE_CURSOR_IDS = ['arrow', 'arrow-outline', 'watermelon', 'frog', 'fox', 'cat', 'dog', 'pizza', 'donut', 'puzzle', 'rainbow'];
 
-export const CURSORS: CursorDef[] = [
+type Raw = Omit<CursorDef, 'tier'>;
+const E = (id: string, name: string, glyph: string, anim: CursorAnim = 'none'): Raw => ({ id, name, kind: 'emoji', glyph, anim, animated: anim !== 'none' });
+
+const RAW: Raw[] = [
   { id: 'arrow', name: 'Classic', kind: 'arrow', anim: 'none', animated: false },
   { id: 'arrow-outline', name: 'Outline', kind: 'arrow', anim: 'none', animated: false },
-  { id: 'tb', name: 'TrueBeast', kind: 'logo', anim: 'none', animated: false },
+  { id: 'tb', name: 'TrueBeast (member reward)', kind: 'logo', anim: 'none', animated: false },
   E('watermelon', 'Watermelon', '🍉'), E('frog', 'Frog', '🐸'), E('fox', 'Fox', '🦊'), E('cat', 'Cat', '🐱'),
   E('dog', 'Dog', '🐶'), E('pizza', 'Pizza', '🍕'), E('donut', 'Donut', '🍩'), E('taco', 'Taco', '🌮'),
   E('gem', 'Gem', '💎'), E('controller', 'Controller', '🎮'), E('alien', 'Space invader', '👾'), E('unicorn', 'Unicorn', '🦄'),
@@ -27,7 +33,7 @@ export const CURSORS: CursorDef[] = [
   { id: 'rainbow', name: 'Rainbow arrow', kind: 'arrow', anim: 'rainbow', animated: true },
   { id: 'sparkle', name: 'Sparkle arrow', kind: 'arrow', anim: 'sparkle', animated: true },
   { id: 'comet', name: 'Comet trail', kind: 'arrow', anim: 'comet', animated: true },
-  { id: 'tb-glow', name: 'TrueBeast glow', kind: 'logo', anim: 'glow', animated: true },
+  { id: 'tb-glow', name: 'TrueBeast glow (member reward)', kind: 'logo', anim: 'glow', animated: true },
   E('star-spin', 'Spinning star', '⭐', 'spin'),
   E('heart-beat', 'Heartbeat', '❤️', 'pulse'),
   E('frog-hop', 'Hopping frog', '🐸', 'bounce'),
@@ -41,6 +47,8 @@ export const CURSORS: CursorDef[] = [
   E('wave', 'Waving hand', '👋', 'wiggle'),
   E('bee', 'Buzzing bee', '🐝', 'wobble'),
 ];
+export const CURSORS: CursorDef[] = RAW.map(c => ({ ...c, tier: FREE_CURSOR_IDS.includes(c.id) ? 'free' : 'member' }));
+export const MEMBER_CURSOR_COUNT = CURSORS.filter(c => c.tier === 'member').length;
 
 export const CURSOR_MAP = new Map(CURSORS.map(c => [c.id, c]));
 export function cursorDef(id: string) { return CURSOR_MAP.get(id) || CURSORS[0]; }

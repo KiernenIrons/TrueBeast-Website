@@ -1,7 +1,8 @@
 // Small building blocks shared by the puzzle room, settings and overlay.
 import { useEffect, useRef, type ReactNode } from 'react';
-import { Check, X } from 'lucide-react';
-import { CURSORS, cursorDef, drawCursor } from '@/puzzle/cursors';
+import { Check, X, Lock, BadgeCheck, Sparkles } from 'lucide-react';
+import { useAuth } from '@/contexts/AuthContext';
+import { CURSORS, cursorDef, drawCursor, MEMBER_CURSOR_COUNT } from '@/puzzle/cursors';
 import { PLAYER_COLORS, setProfile, useProfile } from '@/puzzle/settings';
 
 export const ACCENT = '#fb7c37';
@@ -150,28 +151,55 @@ export function CursorSwatch({ id, color, size = 44, label, bg }: { id: string; 
   return <canvas ref={ref} style={{ width: label ? size * 2.4 : size, height: size }} />;
 }
 
-/** Name, colour and cursor picker. */
+/** Name, colour and cursor picker. Signed-in players use their site username; guests pick a guest name. */
 export function ProfileEditor({ onChange, compact }: { onChange?: () => void; compact?: boolean }) {
   const profile = useProfile();
+  const { openAuth } = useAuth();
   const set = (p: Parameters<typeof setProfile>[0]) => { setProfile(p); onChange?.(); };
   const statics = CURSORS.filter(c => !c.animated), animated = CURSORS.filter(c => c.animated);
   const grid = (list: typeof CURSORS) => (
     <div className="grid grid-cols-6 sm:grid-cols-8 gap-1.5">
-      {list.map(c => (
-        <button key={c.id} type="button" title={c.name} onClick={() => set({ cursor: c.id })}
-          className={`rounded-lg flex items-center justify-center p-1 border transition-colors ${profile.cursor === c.id ? 'border-[#fb7c37] bg-[#fb7c37]/15' : 'border-white/10 bg-white/[0.03] hover:bg-white/10'}`}>
-          <CursorSwatch id={c.id} color={profile.color} size={34} />
-        </button>
-      ))}
+      {list.map(c => {
+        const locked = c.tier === 'member' && !profile.registered;
+        return (
+          <button key={c.id} type="button" title={locked ? `${c.name}: sign in to unlock` : c.name}
+            onClick={() => locked ? openAuth('register') : set({ cursor: c.id })}
+            className={`relative rounded-lg flex items-center justify-center p-1 border transition-colors ${profile.cursor === c.id ? 'border-[#fb7c37] bg-[#fb7c37]/15' : 'border-white/10 bg-white/[0.03] hover:bg-white/10'}`}>
+            <span className={locked ? 'opacity-35 grayscale' : ''}><CursorSwatch id={c.id} color={profile.color} size={34} /></span>
+            {locked && <span className="absolute bottom-0.5 right-0.5 w-4 h-4 rounded-full bg-[#1b1019] border border-white/20 flex items-center justify-center"><Lock size={9} /></span>}
+          </button>
+        );
+      })}
     </div>
   );
   return (
     <div>
-      <Field label="Name">
-        <input className={fieldCls} maxLength={24} defaultValue={profile.name}
-          onBlur={e => set({ name: e.target.value })}
-          onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
-      </Field>
+      {profile.registered ? (
+        <Field label="Name">
+          <div className="flex items-center gap-2 rounded-lg bg-[#2d2433] border border-white/10 px-3 py-2 text-sm">
+            <BadgeCheck size={15} className="text-sky-300 shrink-0" />
+            <span className="font-semibold truncate">{profile.name}</span>
+            <a href="/account#general" className="ml-auto text-xs text-[#fb7c37] hover:underline shrink-0">Change username</a>
+          </div>
+          <div className="text-xs text-[#a99bb3] mt-1">Your TrueBeast username. You have every cursor unlocked.</div>
+        </Field>
+      ) : (
+        <>
+          <div className="rounded-xl border border-[#fb7c37]/40 bg-[#fb7c37]/10 p-3 mb-3">
+            <div className="text-sm font-semibold flex items-center gap-1.5"><Sparkles size={15} className="text-[#fb7c37]" /> Make a free account</div>
+            <div className="text-xs text-[#d8cde0] mt-0.5">Play with your TrueBeast username and a verified badge, and unlock {MEMBER_CURSOR_COUNT} more cursors, including animated ones and the TrueBeast cursors.</div>
+            <div className="flex gap-2 mt-2.5">
+              <button type="button" className={primaryBtn + ' !py-1.5 text-xs'} onClick={() => openAuth('register')}>Create free account</button>
+              <button type="button" className={ghostBtn + ' !py-1.5 text-xs'} onClick={() => openAuth('signin')}>Sign in</button>
+            </div>
+          </div>
+          <Field label="Guest name">
+            <input className={fieldCls} maxLength={24} defaultValue={profile.name}
+              onBlur={e => set({ name: e.target.value })}
+              onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
+          </Field>
+        </>
+      )}
       <Field label="Colour">
         <div className="flex flex-wrap gap-1.5 items-center">
           {PLAYER_COLORS.map(c => (
@@ -184,7 +212,7 @@ export function ProfileEditor({ onChange, compact }: { onChange?: () => void; co
           </label>
         </div>
       </Field>
-      <Field label="Cursor" hint="Other players see this cursor. Animated ones move for everyone.">
+      <Field label="Cursor" hint={profile.registered ? 'Other players see this cursor. Animated ones move for everyone.' : 'Locked cursors unlock with a free account.'}>
         <div className="text-xs uppercase tracking-wider text-[#a99bb3] mb-1">Static</div>
         {grid(statics)}
         <div className="text-xs uppercase tracking-wider text-[#a99bb3] mt-3 mb-1">Animated</div>
