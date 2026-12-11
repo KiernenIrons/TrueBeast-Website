@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Minus, Plus, ShoppingBag, Loader2, Shirt, Lock } from 'lucide-react';
 import PageLayout from '@/components/layout/PageLayout';
 import { useCart } from '@/contexts/CartContext';
+import { track } from '@/lib/analytics';
 import { type Product, type ProductVariant, formatMoney, getProduct, isShopifyConfigured } from '@/lib/shopify';
 
 function findVariant(product: Product, selected: Record<string, string>): ProductVariant | undefined {
@@ -28,6 +29,7 @@ export default function MerchProduct() {
       .then((p) => {
         if (!alive) return;
         setProduct(p);
+        if (p) track('merch_view', { item: p.handle, title: p.title });
         setActiveImage(0);
         setQuantity(1);
         const start = p?.variants.find((v) => v.availableForSale) ?? p?.variants[0];
@@ -64,6 +66,7 @@ export default function MerchProduct() {
     setAddError('');
     try {
       await addToCart(variant.id, quantity);
+      track('add_to_cart', { item: product?.handle ?? handle, value: quantity, label: variant.title });
     } catch (e) {
       setAddError(e instanceof Error ? e.message : 'Could not add to cart. Please try again.');
     }

@@ -1,5 +1,6 @@
-import { Suspense, lazy } from 'react'
-import { Routes, Route } from 'react-router-dom'
+import { Suspense, lazy, useEffect } from 'react'
+import { Routes, Route, useLocation } from 'react-router-dom'
+import { trackPageView } from './lib/analytics'
 
 // Lazy-load all pages for code-splitting
 const Home = lazy(() => import('./pages/Home'))
@@ -41,6 +42,9 @@ function LoadingFallback() {
 }
 
 export default function App() {
+  const { pathname } = useLocation()
+  useEffect(() => { trackPageView(pathname) }, [pathname])
+
   return (
     <Suspense fallback={<LoadingFallback />}>
       <Routes>

@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { type User } from 'firebase/auth';
+import { type User, getAdditionalUserInfo } from 'firebase/auth';
+import { track, setAnalyticsUser } from '@/lib/analytics';
 import { FirebaseDB } from '@/lib/firebase';
 import { SITE_CONFIG } from '@/config';
 
@@ -71,6 +72,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const unsub = FirebaseDB.onAuthStateChanged((u) => {
       setUser(u);
+      setAnalyticsUser(!!u);
       setLoading(false);
     });
     return unsub;
@@ -97,17 +99,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   async function login(email: string, password: string) {
     await FirebaseDB.adminSignIn(email, password);
+    track('sign_in', { label: 'email' });
   }
 
   async function register(email: string, password: string, name?: string) {
     await FirebaseDB.adminRegister(email, password);
+    track('sign_up', { label: 'email' });
     if (name?.trim()) {
       await FirebaseDB.setDisplayName(name.trim()).catch(() => {});
     }
   }
 
   async function loginWithGoogle() {
-    await FirebaseDB.googleSignIn();
+    const cred = await FirebaseDB.googleSignIn();
+    const isNew = cred ? getAdditionalUserInfo(cred)?.isNewUser : false;
+    track(isNew ? 'sign_up' : 'sign_in', { label: 'google' });
   }
 
   async function resetPassword(email: string) {

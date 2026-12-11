@@ -16,6 +16,7 @@ import PageLayout from '@/components/layout/PageLayout';
 import { SITE_CONFIG } from '@/config';
 import { FirebaseDB } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
+import { track } from '@/lib/analytics';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -338,6 +339,7 @@ function TicketForm() {
     // Save to Firebase then send emails
     FirebaseDB.saveTicket(ticket as any)
       .then(() => {
+        track('ticket_submit', { label: String(ticket.category || ''), item: String(ticket.priority || '') });
         // Send confirmation email to user
         const userHtml = `<div style="font-family:system-ui;max-width:600px;margin:0 auto;background:#0a0a1a;color:#fff;padding:32px;border-radius:16px">
           <h2 style="color:#22c55e;margin-bottom:16px">Your ticket has been submitted!</h2>

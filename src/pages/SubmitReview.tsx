@@ -3,6 +3,7 @@ import { Star, Send, CheckCircle } from 'lucide-react';
 import PageLayout from '@/components/layout/PageLayout';
 import { GlassCard } from '@/components/shared/GlassCard';
 import { FirebaseDB } from '@/lib/firebase';
+import { track } from '@/lib/analytics';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -50,6 +51,7 @@ export default function SubmitReview() {
         status: 'pending',
         createdAt: new Date().toISOString(),
       });
+      track('review_submit', { value: rating });
       setSubmitted(true);
     } catch (err) {
       console.error('Failed to submit review:', err);

@@ -32,6 +32,8 @@ import {
 } from '@untitledui/icons';
 import RecordingsTab from './admin/RecordingsTab';
 import SiteSettingsTab from './admin/SiteSettingsTab';
+import AnalyticsTab from './admin/AnalyticsTab';
+import { ANALYTICS_OPTOUT_KEY, setAnalyticsOptOut } from '@/lib/analytics';
 import { Settings as SettingsIcon, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { Tabs, TabList, TabPanel, Tab } from '@/components/application/tabs/tabs';
 import { Button } from '@/components/base/buttons/button';
@@ -2109,209 +2111,6 @@ function ReviewsTab() {
           })}
         </div>
       )}
-    </div>
-  );
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// Analytics Tab
-// ═══════════════════════════════════════════════════════════════════════════
-
-type Period = 'today' | '7d' | '30d' | 'all';
-
-function getPeriodStart(period: Period): string | undefined {
-  if (period === 'all') return undefined;
-  const d = new Date();
-  if (period === 'today') d.setHours(0, 0, 0, 0);
-  else if (period === '7d') d.setDate(d.getDate() - 7);
-  else if (period === '30d') d.setDate(d.getDate() - 30);
-  return d.toISOString();
-}
-
-function timeAgo(ts: string): string {
-  const diff = Date.now() - new Date(ts).getTime();
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return 'Just now';
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  const days = Math.floor(hrs / 24);
-  return `${days}d ago`;
-}
-
-const EVENT_ICONS: Record<string, string> = {
-  page_view: '👁️', time_on_page: '⏱️', click: '🖱️',
-  announcement_sent: '📢', link_gen: '🔗', giveaway_enter: '🎁',
-};
-
-function AnalyticsTab() {
-  const [events, setEvents] = useState<any[]>([]);
-  const [period, setPeriod] = useState<Period>('30d');
-  const [loading, setLoading] = useState(true);
-  const lineRef = useRef<HTMLCanvasElement>(null);
-  const barRef = useRef<HTMLCanvasElement>(null);
-  const lineChartRef = useRef<any>(null);
-  const barChartRef = useRef<any>(null);
-
-  const fetchEvents = useCallback(async () => {
-    setLoading(true);
-    try {
-      const start = getPeriodStart(period);
-      const data = await FirebaseDB.getAnalyticsEvents({ startDate: start, limit: 2000 });
-      setEvents(data);
-    } catch { /* */ }
-    finally { setLoading(false); }
-  }, [period]);
-
-  useEffect(() => { fetchEvents(); }, [fetchEvents]);
-
-  // Compute metrics
-  const pageViews = events.filter((e) => e.type === 'page_view');
-  const clicks = events.filter((e) => e.type === 'click');
-  const timeEvents = events.filter((e) => e.type === 'time_on_page');
-  const uniqueSessions = new Set(events.map((e) => e.sessionId)).size;
-  const avgTime = timeEvents.length ? Math.round(timeEvents.reduce((s, e) => s + (e.seconds || 0), 0) / timeEvents.length) : 0;
-
-  // Daily page views for line chart
-  const dailyViews = (() => {
-    const map: Record<string, number> = {};
-    pageViews.forEach((e) => {
-      const day = new Date(e.ts).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
-      map[day] = (map[day] || 0) + 1;
-    });
-    const entries = Object.entries(map);
-    return { labels: entries.map(([l]) => l), data: entries.map(([, v]) => v) };
-  })();
-
-  // Top pages for bar chart
-  const topPages = (() => {
-    const map: Record<string, number> = {};
-    pageViews.forEach((e) => { const p = e.page || '/'; map[p] = (map[p] || 0) + 1; });
-    return Object.entries(map).sort((a, b) => b[1] - a[1]).slice(0, 8);
-  })();
-
-  // Top clicks
-  const topClicks = (() => {
-    const map: Record<string, number> = {};
-    clicks.forEach((e) => { const l = e.label || e.text || 'unknown'; map[l] = (map[l] || 0) + 1; });
-    return Object.entries(map).sort((a, b) => b[1] - a[1]).slice(0, 10);
-  })();
-
-  // Charts
-  useEffect(() => {
-    if (!lineRef.current || !dailyViews.labels.length) return;
-    import('chart.js/auto').then(({ default: Chart }) => {
-      if (lineChartRef.current) lineChartRef.current.destroy();
-      const ctx = lineRef.current!.getContext('2d')!;
-      const gradient = ctx.createLinearGradient(0, 0, 0, 180);
-      gradient.addColorStop(0, 'rgba(34,197,94,0.3)');
-      gradient.addColorStop(1, 'rgba(34,197,94,0)');
-      lineChartRef.current = new Chart(ctx, {
-        type: 'line',
-        data: { labels: dailyViews.labels, datasets: [{ label: 'Page Views', data: dailyViews.data, borderColor: '#22c55e', backgroundColor: gradient, fill: true, tension: 0.4, pointRadius: 3, pointBackgroundColor: '#22c55e' }] },
-        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { ticks: { color: '#6b7280', font: { size: 10 } }, grid: { color: 'rgba(255,255,255,0.03)' } }, y: { ticks: { color: '#6b7280', font: { size: 10 } }, grid: { color: 'rgba(255,255,255,0.05)' } } } },
-      });
-    });
-    return () => { if (lineChartRef.current) { lineChartRef.current.destroy(); lineChartRef.current = null; } };
-  }, [dailyViews.labels.join(), dailyViews.data.join()]);
-
-  useEffect(() => {
-    if (!barRef.current || !topPages.length) return;
-    import('chart.js/auto').then(({ default: Chart }) => {
-      if (barChartRef.current) barChartRef.current.destroy();
-      barChartRef.current = new Chart(barRef.current!, {
-        type: 'bar',
-        data: { labels: topPages.map(([p]) => p), datasets: [{ label: 'Views', data: topPages.map(([, v]) => v), backgroundColor: 'rgba(34,197,94,0.5)', borderColor: '#22c55e', borderWidth: 1, borderRadius: 4 }] },
-        options: { responsive: true, maintainAspectRatio: false, indexAxis: 'y', plugins: { legend: { display: false } }, scales: { x: { ticks: { color: '#6b7280', font: { size: 10 } }, grid: { color: 'rgba(255,255,255,0.05)' } }, y: { ticks: { color: '#9ca3af', font: { size: 10 } }, grid: { display: false } } } },
-      });
-    });
-    return () => { if (barChartRef.current) { barChartRef.current.destroy(); barChartRef.current = null; } };
-  }, [topPages.map(([p, v]) => `${p}:${v}`).join()]);
-
-  return (
-    <div className="space-y-4">
-      {/* Period selector */}
-      <GlassCard className="p-4 flex flex-wrap items-center gap-3">
-        <span className="text-sm text-gray-400 font-medium">Period:</span>
-        {(['today', '7d', '30d', 'all'] as const).map((p) => (
-          <button key={p} type="button" onClick={() => setPeriod(p)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${period === p ? 'bg-green-600 text-white' : 'bg-white/5 text-gray-400 hover:bg-white/10'}`}>
-            {p === 'today' ? 'Today' : p === '7d' ? '7 Days' : p === '30d' ? '30 Days' : 'All Time'}
-          </button>
-        ))}
-        <button type="button" onClick={fetchEvents} disabled={loading} className="ml-auto text-gray-400 hover:text-gray-300 transition-colors cursor-pointer">
-          <RefreshCw01 className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-        </button>
-      </GlassCard>
-
-      {/* Stat cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        {[
-          { icon: '👁️', value: pageViews.length.toLocaleString(), label: 'Page Views', color: 'text-blue-400' },
-          { icon: '👤', value: uniqueSessions.toLocaleString(), label: 'Unique Sessions', color: 'text-green-400' },
-          { icon: '⏱️', value: `${avgTime}s`, label: 'Avg Time on Page', color: 'text-yellow-400' },
-          { icon: '🖱️', value: clicks.length.toLocaleString(), label: 'Total Clicks', color: 'text-purple-400' },
-        ].map((s) => (
-          <GlassCard key={s.label} className="p-5">
-            <span className="text-xl">{s.icon}</span>
-            <p className={`text-3xl font-bold mt-2 ${s.color}`}>{s.value}</p>
-            <p className="text-xs text-gray-500 mt-1">{s.label}</p>
-          </GlassCard>
-        ))}
-      </div>
-
-      {/* Charts */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <GlassCard className="p-5">
-          <h4 className="text-sm font-semibold text-gray-300 mb-3">Daily Page Views</h4>
-          <div style={{ height: 200 }}><canvas ref={lineRef} /></div>
-          {dailyViews.labels.length === 0 && !loading && <p className="text-gray-600 text-xs text-center mt-2">No page view data yet</p>}
-        </GlassCard>
-        <GlassCard className="p-5">
-          <h4 className="text-sm font-semibold text-gray-300 mb-3">Top Pages</h4>
-          <div style={{ height: 200 }}><canvas ref={barRef} /></div>
-          {topPages.length === 0 && !loading && <p className="text-gray-600 text-xs text-center mt-2">No page data yet</p>}
-        </GlassCard>
-      </div>
-
-      {/* Top clicks + Recent events */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* Top clicks */}
-        <GlassCard className="p-5">
-          <h4 className="text-sm font-semibold text-gray-300 mb-3">Top Clicks</h4>
-          {topClicks.length === 0 ? <p className="text-gray-600 text-xs">No click data yet — add <code className="text-green-400">data-track</code> attributes to elements</p> : (
-            <div className="space-y-1.5">
-              {topClicks.map(([label, count]) => (
-                <div key={label} className="flex items-center justify-between bg-white/[0.02] rounded-lg px-3 py-2">
-                  <span className="text-xs text-gray-300 truncate">{label}</span>
-                  <span className="text-xs text-green-400 font-semibold ml-2">{count}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </GlassCard>
-
-        {/* Recent events */}
-        <GlassCard className="p-5">
-          <h4 className="text-sm font-semibold text-gray-300 mb-3">Recent Events</h4>
-          <div className="space-y-1 max-h-64 overflow-y-auto">
-            {events.slice(0, 50).map((e, i) => (
-              <div key={e.id || i} className="flex items-center gap-2 bg-white/[0.02] rounded-lg px-3 py-1.5 text-xs">
-                <span>{EVENT_ICONS[e.type] || '📌'}</span>
-                <span className="text-gray-400 truncate flex-1">
-                  {e.type === 'page_view' && `Viewed ${e.page}`}
-                  {e.type === 'click' && `Clicked: ${e.label || e.text || '?'}`}
-                  {e.type === 'time_on_page' && `${e.seconds}s on ${e.page}`}
-                  {e.type === 'announcement_sent' && `Announcement by ${e.admin || '?'}`}
-                  {!['page_view', 'click', 'time_on_page', 'announcement_sent'].includes(e.type) && `${e.type} on ${e.page}`}
-                </span>
-                <span className="text-gray-600 flex-shrink-0">{timeAgo(e.ts)}</span>
-              </div>
-            ))}
-            {events.length === 0 && !loading && <p className="text-gray-600 text-xs text-center py-4">No events recorded yet</p>}
-          </div>
-        </GlassCard>
-      </div>
     </div>
   );
 }
@@ -6646,6 +6445,12 @@ function AdminDashboard() {
   const [roleLoading, setRoleLoading] = useState(true);
 
   const isSuperAdmin = user?.email === SITE_CONFIG.email.adminEmail;
+
+  // Admins' own browsing shouldn't count as visitors. Default to off the first
+  // time an admin opens the panel; Analytics has a toggle to change it.
+  useEffect(() => {
+    if (localStorage.getItem(ANALYTICS_OPTOUT_KEY) === null) setAnalyticsOptOut(true);
+  }, []);
 
   useEffect(() => {
     if (!user) return;

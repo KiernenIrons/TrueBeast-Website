@@ -124,7 +124,7 @@ function FeaturedGiveaway({ g }: { g: Giveaway }) {
             {/* Entry CTA */}
             {g.entryUrl ? (
               <a
-                href={g.entryUrl}
+                href={g.entryUrl} data-track={`giveaway:${g.id}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center justify-center gap-3 bg-green-500 hover:bg-green-400 text-black font-bold rounded-xl py-4 px-8 text-base transition-all duration-200 hover:shadow-lg hover:shadow-green-500/25 hover:-translate-y-0.5 mt-2"
@@ -196,7 +196,7 @@ function GiveawayCard({ g }: { g: Giveaway }) {
         {/* Enter button for open giveaways */}
         {g.status === 'open' && g.entryUrl && (
           <a
-            href={g.entryUrl}
+            href={g.entryUrl} data-track={`giveaway:${g.id}`}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center justify-center gap-2 bg-green-500/15 border border-green-500/30 hover:bg-green-500/25 text-green-400 font-semibold rounded-xl py-3 text-sm transition-all"

@@ -11,6 +11,7 @@ import {
   formatMoney,
 } from '@/lib/shopify';
 import { useAuth } from '@/contexts/AuthContext';
+import { track } from '@/lib/analytics';
 
 const CART_KEY = 'tb_shop_cart_id';
 
@@ -235,6 +236,7 @@ function CartDrawer() {
             <p className="text-gray-500 text-xs">Shipping and taxes are calculated at checkout.</p>
             <a
               href={cart.checkoutUrl}
+              onClick={() => track('checkout_start', { value: Number(cart.subtotal.amount) || 0, label: cart.subtotal.currencyCode, item: lines.map((l) => l.productHandle).join(',') })}
               className={`inline-flex items-center justify-center gap-2 bg-green-500 hover:bg-green-400 text-green-950 font-bold rounded-xl py-4 transition-all hover:shadow-lg hover:shadow-green-500/25 ${busy ? 'pointer-events-none opacity-60' : ''}`}
             >
               <Lock className="w-4 h-4" />

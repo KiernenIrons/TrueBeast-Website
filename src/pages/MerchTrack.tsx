@@ -5,6 +5,7 @@ import PageLayout from '@/components/layout/PageLayout';
 import { SITE_CONFIG } from '@/config';
 import { DiscordIcon } from '@/components/shared/DiscordIcon';
 import { SHOPIFY_CONFIG, isShopifyConfigured } from '@/lib/shopify';
+import { track } from '@/lib/analytics';
 
 const STEPS = [
   { icon: <Receipt className="w-5 h-5 text-green-400" />, title: 'Order placed', text: 'Your receipt is emailed straight away.' },
@@ -21,6 +22,7 @@ export default function MerchTrack() {
     e.preventDefault();
     const n = trackingNumber.replace(/\s+/g, '');
     if (!n) return;
+    track('order_track');
     window.open(`https://parcelsapp.com/en/tracking/${encodeURIComponent(n)}`, '_blank', 'noopener,noreferrer');
   };
 

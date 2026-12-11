@@ -18,6 +18,7 @@ import PageLayout from '@/components/layout/PageLayout';
 import { FirebaseDB } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { SITE_CONFIG } from '@/config';
+import { track } from '@/lib/analytics';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -257,6 +258,7 @@ function TicketView({ ticket: initialTicket }: { ticket: TicketData }) {
     const updatedResponses = [...ticket.responses, newResponse];
     try {
       await FirebaseDB.updateTicket(ticket.id, { responses: updatedResponses as any });
+      track('ticket_reply');
       setLocalTicket({ ...ticket, responses: updatedResponses as any, updatedAt: new Date().toISOString() });
 
       // Notify admin of user reply
