@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Upload, Link as LinkIcon, Images, Dices, Loader2, Eye, EyeOff, Puzzle, RotateCw, HelpCircle, Globe, Lock, UsersRound, RefreshCw } from 'lucide-react';
 import PageLayout from '@/components/layout/PageLayout';
@@ -9,8 +9,20 @@ import { PuzzleEngine } from '@/puzzle/engine';
 import { getProfile, useProfile } from '@/puzzle/settings';
 import { usePuzzleAccount } from '@/puzzle/account';
 import { GuestOrAccount, PickCursorBanner, guestChosen } from './AccountPrompt';
+import { GALLERY_CATEGORIES, galleryPhoto, type GalleryPhoto } from '@/puzzle/gallery';
 
-interface PicsumItem { id: string; author: string; width: number; height: number; url: string }
+/** Seeded shuffle, so the gallery order stays put until "Shuffle" is pressed. */
+function shuffle<T>(list: T[], seed: number): T[] {
+  const a = list.slice();
+  let s = seed || 1;
+  for (let i = a.length - 1; i > 0; i--) {
+    s = (s * 1103515245 + 12345) & 0x7fffffff;
+    const j = s % (i + 1);
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+const PAGE = 24;
 type Source = 'gallery' | 'upload' | 'link';
 const ASPECTS: [string, number | null][] = [['Original', null], ['16:9', 16 / 9], ['3:2', 3 / 2], ['4:3', 4 / 3], ['1:1', 1], ['3:4', 3 / 4], ['9:16', 9 / 16]];
 const input = 'w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-orange-400/60';
@@ -28,36 +40,6 @@ function Toggle({ on, onChange, label, hint }: { on: boolean; onChange: (v: bool
       </span>
     </button>
   );
-}
-
-/** Colourfulness (Hasler & Süsstrunk) of a picsum photo from a 48×32 thumbnail. 0 = grey; 40+ looks lively. */
-const scoreCache = new Map<string, number>();
-function colourfulness(id: string): Promise<number> {
-  if (scoreCache.has(id)) return Promise.resolve(scoreCache.get(id)!);
-  return new Promise(resolve => {
-    const im = new Image();
-    im.crossOrigin = 'anonymous';
-    im.onload = () => {
-      try {
-        const c = document.createElement('canvas'); c.width = 48; c.height = 32;
-        const x = c.getContext('2d', { willReadFrequently: true })!;
-        x.drawImage(im, 0, 0, 48, 32);
-        const d = x.getImageData(0, 0, 48, 32).data;
-        let n = 0, mrg = 0, myb = 0, srg = 0, syb = 0, bright = 0;
-        for (let i = 0; i < d.length; i += 4) {
-          const rg = d[i] - d[i + 1], yb = 0.5 * (d[i] + d[i + 1]) - d[i + 2];
-          mrg += rg; myb += yb; srg += rg * rg; syb += yb * yb; bright += (d[i] + d[i + 1] + d[i + 2]) / 3; n++;
-        }
-        mrg /= n; myb /= n;
-        const sd = Math.sqrt(Math.max(0, srg / n - mrg * mrg) + Math.max(0, syb / n - myb * myb));
-        let score = sd + 0.3 * Math.sqrt(mrg * mrg + myb * myb);
-        if (bright / n < 55) score *= 0.6; // very dark photos look dull as puzzles
-        scoreCache.set(id, score); resolve(score);
-      } catch { resolve(0); }
-    };
-    im.onerror = () => resolve(0);
-    im.src = `https://picsum.photos/id/${id}/48/32`;
-  });
 }
 
 // ── Cropper ─────────────────────────────────────────────────────────────────
@@ -134,9 +116,9 @@ export default function CreatePuzzle() {
   const { user, openAuth, loading: authLoading } = useAuth();
   const [guestOk, setGuestOk] = useState(guestChosen);
   const [source, setSource] = useState<Source>('gallery');
-  const [gallery, setGallery] = useState<PicsumItem[]>([]);
-  const [page, setPage] = useState(() => 1 + Math.floor(Math.random() * 30));
-  const [galleryLoading, setGalleryLoading] = useState(false);
+  const [cat, setCat] = useState('all');
+  const [shuffleSeed, setShuffleSeed] = useState(() => 1 + Math.floor(Math.random() * 1e9));
+  const [shown, setShown] = useState(PAGE);
   const [img, setImg] = useState<HTMLImageElement | null>(null);
   const [imgLoading, setImgLoading] = useState(false);
   const [credit, setCredit] = useState<Credit | null>(null);
@@ -169,23 +151,11 @@ export default function CreatePuzzle() {
   const fromPos = (v: number) => minCount + (maxCount - minCount) * (v / 1000) ** 2;
 
 
-  const loadGallery = useCallback(async (p: number, colourful: boolean) => {
-    setGalleryLoading(true);
-    try {
-      // Pull a few pages, score every photo for colourfulness from a tiny thumbnail, keep the brightest ones
-      const pages = colourful ? [p, (p % 33) + 1, ((p + 11) % 33) + 1] : [p];
-      const lists = await Promise.all(pages.map(pg => fetch(`https://picsum.photos/v2/list?page=${pg}&limit=30`).then(r => r.json() as Promise<PicsumItem[]>).catch(() => [])));
-      let items = lists.flat().filter(i => i.width >= 1200);
-      if (colourful) {
-        const scored = await Promise.all(items.map(async i => ({ i, s: await colourfulness(i.id) })));
-        items = scored.filter(x => x.s >= 42).sort((a, b) => b.s - a.s).slice(0, 24).map(x => x.i);
-      }
-      setGallery(items.slice(0, 24));
-    } catch { setGallery([]); }
-    setGalleryLoading(false);
-  }, []);
-  const [colourful, setColourful] = useState(true);
-  useEffect(() => { loadGallery(page, colourful); }, [page, colourful, loadGallery]);
+  const galleryIds = useMemo(() => {
+    const ids = cat === 'all' ? [...new Set(GALLERY_CATEGORIES.flatMap(g => g.ids))] : GALLERY_CATEGORIES.find(g => g.key === cat)!.ids;
+    return shuffle(ids, shuffleSeed);
+  }, [cat, shuffleSeed]);
+  const gallery = useMemo(() => galleryIds.slice(0, shown).map(galleryPhoto), [galleryIds, shown]);
 
   useEffect(() => {
     if (!user) { setMyGroups([]); return; }
@@ -209,13 +179,12 @@ export default function CreatePuzzle() {
     im.src = src;
   };
 
-  const pickGallery = (i: PicsumItem) => {
+  const pickGallery = (i: GalleryPhoto) => {
     const w = Math.min(MAX_OUT, i.width), h = Math.round(w * i.height / i.width);
     loadPicture(`https://picsum.photos/id/${i.id}/${w}/${h}`, { name: i.author, url: i.url }, true);
   };
   const surprise = () => {
-    if (gallery.length) pickGallery(gallery[Math.floor(Math.random() * gallery.length)]);
-    else setErr('Couldn\'t reach the photo gallery.');
+    pickGallery(galleryPhoto(galleryIds[Math.floor(Math.random() * galleryIds.length)]));
   };
 
   const setAspect = (i: number) => {
@@ -288,20 +257,21 @@ export default function CreatePuzzle() {
                 {source === 'gallery' && (
                   <>
                     <div className="flex items-center justify-between mb-3 gap-2">
-                      <div className="text-sm text-gray-400">
-                        <p>Free photos by Unsplash photographers. They're credited on the puzzle.</p>
-                        <label className="inline-flex items-center gap-2 mt-1 cursor-pointer text-gray-300">
-                          <input type="checkbox" checked={colourful} onChange={e => setColourful(e.target.checked)} className="accent-orange-500" /> Colourful photos only
-                        </label>
-                      </div>
+                      <p className="text-sm text-gray-400">Free photos by Unsplash photographers. They're credited on the puzzle.</p>
                       <div className="flex gap-2 shrink-0">
                         <button type="button" onClick={surprise} className="btn-secondary !py-2 !px-3"><Dices size={16} /> Surprise me</button>
-                        <button type="button" onClick={() => setPage(1 + Math.floor(Math.random() * 30))} className="btn-secondary !py-2 !px-3" title="More photos"><RefreshCw size={16} /></button>
+                        <button type="button" onClick={() => { setShuffleSeed(1 + Math.floor(Math.random() * 1e9)); setShown(PAGE); }} className="btn-secondary !py-2 !px-3" title="Shuffle"><RefreshCw size={16} /></button>
                       </div>
                     </div>
-                    {galleryLoading ? (
-                      <div className="h-64 flex items-center justify-center text-gray-400"><Loader2 className="animate-spin" /></div>
-                    ) : gallery.length ? (
+                    <div className="flex gap-1.5 overflow-x-auto sm:flex-wrap sm:overflow-visible pb-2 mb-2 -mx-1 px-1 [scrollbar-width:thin]" role="tablist" aria-label="Photo categories">
+                      {[{ key: 'all', label: 'All photos', n: new Set(GALLERY_CATEGORIES.flatMap(g => g.ids)).size }, ...GALLERY_CATEGORIES.map(g => ({ key: g.key, label: g.label, n: g.ids.length }))].map(c => (
+                        <button key={c.key} type="button" role="tab" aria-selected={cat === c.key} onClick={() => { setCat(c.key); setShown(PAGE); }}
+                          className={`shrink-0 rounded-full px-3.5 py-1.5 text-sm font-semibold transition-colors ${cat === c.key ? 'bg-orange-500 text-[#1a0c08]' : 'bg-white/[0.06] text-gray-300 hover:bg-white/10 hover:text-white'}`}>
+                          {c.label} <span className={cat === c.key ? 'opacity-70' : 'text-gray-500'}>{c.n}</span>
+                        </button>
+                      ))}
+                    </div>
+                    {gallery.length ? (<>
                       <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2">
                         {gallery.map(i => (
                           <button key={i.id} type="button" onClick={() => pickGallery(i)} className="group relative rounded-lg overflow-hidden aspect-[3/2] bg-white/5">
@@ -313,7 +283,10 @@ export default function CreatePuzzle() {
                           </button>
                         ))}
                       </div>
-                    ) : <p className="text-sm text-gray-400 py-10 text-center">Couldn't load the gallery. Try Upload instead.</p>}
+                      {shown < galleryIds.length && (
+                        <button type="button" onClick={() => setShown(n => n + PAGE)} className="btn-secondary w-full mt-3 !py-2">Show more ({galleryIds.length - shown} left)</button>
+                      )}
+                    </>) : null}
                   </>
                 )}
                 {source === 'upload' && (
