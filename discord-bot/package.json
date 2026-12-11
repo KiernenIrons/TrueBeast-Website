@@ -19,6 +19,7 @@
         "dotenv": "^16.4.5",
         "gif-encoder-2": "^1.0.5",
         "libsodium-wrappers": "^0.7.15",
-        "nsfwjs": "^4.3.0"
+        "nsfwjs": "^4.3.0",
+        "ws": "^8.23.2"
     }
 }

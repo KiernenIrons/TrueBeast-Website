@@ -55,6 +55,12 @@
       "title": "Meet - Find a time that works | TrueBeast",
       "description": "Share one link. Everyone drags over when they're free, and the best time shows up instantly. Free, no sign-up.",
       "image": "https://truebeast.io/assets/images/og-meet.png"
+    },
+    {
+      "route": "games/puzzles",
+      "slug": "puzzles",
+      "title": "Jigsaw Puzzles | TrueBeast",
+      "description": "Live multiplayer jigsaw puzzles. Turn any picture into a puzzle, share the link and solve it together."
     }
   ]
 }

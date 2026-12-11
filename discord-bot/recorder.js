@@ -42,6 +42,7 @@ const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { Readable } = require('stream');
 const archiver = require('archiver');
+const { attachPuzzles, handlePuzzleHttp, isPuzzlePath } = require('./puzzles');
 const {
     SlashCommandBuilder, ChannelType, PermissionFlagsBits, MessageFlags, ButtonBuilder, ButtonStyle,
     ActionRowBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, LabelBuilder, ContainerBuilder,
@@ -1712,12 +1713,14 @@ async function handleAdmin(req, res, url, ip) {
 
 async function handleHttp(req, res) {
     res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
     res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
     if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
     const url = new URL(req.url, 'http://x');
     if (url.pathname === '/' || url.pathname === '/health') return send(res, 200, 'ok');
+    // Multiplayer puzzles (puzzles.js) share this server
+    if (isPuzzlePath(url.pathname)) return handlePuzzleHttp(req, res, url);
 
     const ip = req.headers['fly-client-ip'] || req.socket.remoteAddress;
     if (url.pathname.startsWith('/api/admin/')) {
@@ -1800,6 +1803,7 @@ function startHttp() {
         });
     });
     server.on('error', e => console.error('[Recorder] http server error:', e.message));
+    attachPuzzles(server);
     server.listen(PORT, '0.0.0.0', () => console.log(`[Recorder] HTTP API on :${PORT} (${PUBLIC_API})`));
 }
 

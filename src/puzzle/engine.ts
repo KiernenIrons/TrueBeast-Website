@@ -1,0 +1,1247 @@
+// Client side of a multiplayer puzzle room: keeps a copy of the server's pieces, draws them on a
+// canvas, handles mouse / touch / keyboard, and talks to discord-bot/puzzles.js over a WebSocket.
+import { PUZZLE_WS, apiUrl, clientId } from './api';
+import { buildPiecePaths, padFor, rotV, isEdgePiece } from './geometry';
+import { getSettings, getProfile, type MouseButton, type Modifier, type KeyAction, type PuzzleSettings } from './settings';
+import { cursorDef, drawCursor, type TrailPoint } from './cursors';
+import { playSound } from './sound';
+
+export interface Meta {
+  id: string; name: string; w: number; h: number; cols: number; rows: number; seed: number;
+  img: string; thumb: string; credit: { name: string; url: string | null } | null;
+  hard: boolean; mystery: boolean; maxPlayers: number; hasPassword: boolean; registeredOnly: boolean;
+  visibility: 'public' | 'unlisted' | 'group'; groupId: string | null; groupName: string | null;
+  locked: boolean; chatDisabled: boolean; createdAt: number; startedAt: number | null; completedAt: number | null;
+  ownerName: string; password?: string; obsKey?: string;
+}
+export interface Player {
+  pid: number; name: string; color: string; cursor: string; owner: boolean; verified: boolean;
+  x: number; y: number; dx: number; dy: number; last: number; trail: TrailPoint[];
+  bubble?: { text: string; until: number };
+}
+export interface ChatMsg { id: string; p?: number; n?: string; col?: string; text: string; ts: number; sys?: boolean; v?: number }
+export interface StatRow { name: string; color: string; c: number }
+interface Group {
+  id: number; x: number; y: number; r: number; dx: number; dy: number;
+  placed: boolean; pieces: number[]; held: number; pocket: boolean;
+  bb: [number, number, number, number]; // local bbox incl. tabs
+}
+export type Status = 'connecting' | 'loading' | 'ready' | 'error';
+export interface OverlayOpts {
+  pieces: boolean; frame: boolean; cursors: boolean; names: boolean;
+  cam: 'table' | 'frame' | 'follow'; follow: string; zoom: number; bg: string | null;
+}
+export interface JoinOpts {
+  roomId: string; mode: 'play' | 'overlay';
+  token?: string | null; password?: string; ownerKey?: string; obsKey?: string; overlay?: OverlayOpts;
+}
+export type EngineEvent =
+  | { type: 'toast'; text: string }
+  | { type: 'chat'; msg: ChatMsg }
+  | { type: 'done' }
+  | { type: 'action'; a: 'organize' | 'organizeAll' | 'shuffle' | 'shuffleAll' | 'zones'; force: boolean }
+  | { type: 'preview' } | { type: 'focusChat' };
+
+const ROT: [number, number, number, number][] = [[1, 0, 0, 1], [0, 1, -1, 0], [-1, 0, 0, -1], [0, -1, 1, 0]];
+const BTN: MouseButton[] = ['left', 'middle', 'right'];
+const POCKET_MAX = 10;
+
+function modHeld(m: Modifier, e: { shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey?: boolean }) {
+  return m === 'shift' ? e.shiftKey : m === 'ctrl' ? (e.ctrlKey || !!e.metaKey) : m === 'alt' ? e.altKey : false;
+}
+
+interface Confetto { x: number; y: number; vx: number; vy: number; r: number; vr: number; c: string; w: number; h: number; life: number }
+
+export class PuzzleEngine {
+  status: Status = 'connecting';
+  error: { code: string; text: string } | null = null;
+  meta: Meta | null = null;
+  you: { pid: number; mod: boolean; owner: boolean; spectator: boolean } | null = null;
+  players = new Map<number, Player>();
+  spectators = 0;
+  chat: ChatMsg[] = [];
+  stats: StatRow[] = [];
+  done: { at: number; startedAt: number | null; stats: StatRow[] } | null = null;
+  loadProgress = 0;
+  ping = 0;
+  fps = 0;
+  highlightOn = false;
+  pocket: number[] = [];
+  connected = false;
+
+  groups = new Map<number, Group>();
+  private pieceGroup = new Int32Array(0);
+  private order: number[] = [];
+  private paths: Path2D[] = [];
+  private sprites: HTMLCanvasElement[] = [];
+  private shadows: HTMLCanvasElement[] = [];
+  private spriteKey = '';
+  private img: HTMLImageElement | null = null;
+  private pw = 1; private ph = 1; private pad = 1; private n = 0;
+
+  private ws: WebSocket | null = null;
+  private opts: JoinOpts;
+  private listeners = new Set<() => void>();
+  private emitQueued = false;
+  onEvent: ((e: EngineEvent) => void) | null = null;
+
+  private canvas: HTMLCanvasElement | null = null;
+  private ctx: CanvasRenderingContext2D | null = null;
+  private hitCtx = document.createElement('canvas').getContext('2d')!;
+  private cssW = 0; private cssH = 0; private dpr = 1;
+  cam = { x: 0, y: 0, zoom: 0.3 };
+  private camAnim: { x: number; y: number; zoom: number } | null = null;
+  private raf = 0;
+  private dirty = true;
+  private lastFrame = 0;
+  private frames = 0; private fpsAt = 0;
+  private ro: ResizeObserver | null = null;
+  private cleanups: (() => void)[] = [];
+  private retry = 0;
+  private closedByUs = false;
+  private pingTimer = 0;
+  private reconnectTimer = 0;
+
+  // input state
+  private pointer = { x: -1, y: -1, inside: false };
+  private drag: { g: number; offx: number; offy: number; sx: number; sy: number; moved: boolean; toggle: boolean; btn: MouseButton; pointerId: number } | null = null;
+  private pan: { x: number; y: number; pointerId: number } | null = null;
+  private pocketSweep = false;
+  private keys = new Set<KeyAction>();
+  private fast = false;
+  private lastMoveSent = 0;
+  private moveQueued = false;
+  private lastCursorSent = 0;
+  private cursorQueued = false;
+  private touches = new Map<number, { x: number; y: number }>();
+  private pinch: { d: number; mx: number; my: number } | null = null;
+  private longPress = 0;
+  private lastTap = { t: 0, g: -1 };
+  private confetti: Confetto[] = [];
+  private ownTrail: TrailPoint[] = [];
+  private overlayBoxAt = 0;
+  private overlayBox: [number, number, number, number] | null = null;
+
+  constructor(opts: JoinOpts) {
+    this.opts = opts;
+    this.connect();
+  }
+
+  // ── Store plumbing for React ─────────────────────────────────────────────
+  subscribe = (l: () => void) => { this.listeners.add(l); return () => { this.listeners.delete(l); }; };
+  private emit() {
+    if (this.emitQueued) return;
+    this.emitQueued = true;
+    queueMicrotask(() => { this.emitQueued = false; this.version++; this.listeners.forEach(l => l()); });
+  }
+  version = 0;
+  getVersion = () => this.version;
+  get progress() { return this.n <= 1 ? 1 : (this.n - this.groups.size) / (this.n - 1); }
+  get placedCount() { let c = 0; for (const g of this.groups.values()) if (g.pieces.length > 1 || g.placed) c += g.pieces.length; return c; }
+  get pieceTotal() { return this.n; }
+  get isMod() { return !!this.you?.mod; }
+  get canAct() { return !!this.you && !this.you.spectator && (!this.meta?.locked || this.you.mod); }
+
+  // ── Networking ───────────────────────────────────────────────────────────
+  private connect() {
+    this.closedByUs = false;
+    const ws = new WebSocket(PUZZLE_WS);
+    this.ws = ws;
+    ws.onopen = () => {
+      const p = getProfile();
+      ws.send(JSON.stringify({
+        t: 'join', room: this.opts.roomId, cid: clientId(), name: p.name, color: p.color, cursor: p.cursor,
+        token: this.opts.token || undefined, pw: this.opts.password || undefined,
+        ownerKey: this.opts.ownerKey || undefined, obs: this.opts.mode === 'overlay' ? (this.opts.obsKey || 'none') : undefined,
+      }));
+    };
+    ws.onmessage = (ev) => {
+      let m: any;
+      try { m = JSON.parse(ev.data); } catch { return; }
+      this.handle(m);
+    };
+    ws.onclose = (ev) => {
+      this.connected = false;
+      if (this.ws !== ws) return;
+      clearInterval(this.pingTimer);
+      if (this.closedByUs || this.error) { this.emit(); return; }
+      if (ev.code >= 4000) { if (!this.error) this.error = { code: 'closed', text: 'Disconnected from the puzzle.' }; this.status = 'error'; this.emit(); return; }
+      // Network blip or server restart: try again with backoff
+      this.retry++;
+      if (this.retry > 12) { this.error = { code: 'offline', text: 'Lost connection to the puzzle server.' }; this.status = 'error'; this.emit(); return; }
+      this.emit();
+      this.reconnectTimer = window.setTimeout(() => this.connect(), Math.min(8000, 500 * 2 ** Math.min(this.retry, 4)));
+    };
+  }
+
+  private send(obj: unknown) {
+    if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(obj));
+  }
+
+  setToken(token: string | null) { this.opts.token = token; }
+
+  private handle(m: any) {
+    switch (m.t) {
+      case 'welcome': {
+        this.retry = 0; this.connected = true;
+        this.meta = m.meta; this.you = m.you;
+        this.players.clear();
+        for (const p of m.players) this.addPlayer(p);
+        this.spectators = m.spectators || 0;
+        this.chat = m.chat || [];
+        this.stats = m.stats || [];
+        this.done = m.meta.completedAt ? { at: m.meta.completedAt, startedAt: m.meta.startedAt, stats: this.stats } : null;
+        this.drag = null; this.pocket = [];
+        this.setGroups(m.groups);
+        clearInterval(this.pingTimer);
+        this.pingTimer = window.setInterval(() => this.send({ t: 'ping', n: performance.now() }), 5000);
+        this.send({ t: 'ping', n: performance.now() });
+        if (!this.img) this.loadImage(); else { this.status = 'ready'; this.dirty = true; }
+        this.emit();
+        return;
+      }
+      case 'error': this.error = { code: m.code, text: m.text }; this.status = 'error'; this.emit(); return;
+      case 'kicked': this.error = { code: 'kicked', text: 'You were removed from this puzzle.' }; this.status = 'error'; this.emit(); return;
+      case 'gone': this.error = { code: 'gone', text: m.reason === 'deleted' ? 'The owner deleted this puzzle.' : 'This puzzle has expired.' }; this.status = 'error'; this.emit(); return;
+      case 'pong': this.ping = Math.round(performance.now() - m.n); return;
+      case 'tk': {
+        const now = performance.now();
+        if (m.c) for (const [pid, x, y] of m.c) {
+          if (pid === this.you?.pid) continue;
+          const p = this.players.get(pid); if (!p) continue;
+          p.x = x; p.y = y; p.last = now;
+          p.trail.push({ x, y, t: now }); if (p.trail.length > 14) p.trail.shift();
+        }
+        if (m.m) for (const [id, x, y, r] of m.m) {
+          const g = this.groups.get(id);
+          if (!g || g.held === this.you?.pid) continue;
+          g.x = x; g.y = y; g.r = r;
+          this.toFront(g);
+        }
+        this.dirty = true;
+        return;
+      }
+      case 'h': {
+        const g = this.groups.get(m.g); if (!g) return;
+        g.held = m.p; g.pocket = !!m.pk;
+        if (m.p !== this.you?.pid) {
+          this.toFront(g);
+          if (this.drag?.g === g.id) this.drag = null;
+          this.pocket = this.pocket.filter(x => x !== g.id);
+        }
+        this.dirty = true;
+        return;
+      }
+      case 'deny': {
+        const g = this.groups.get(m.g);
+        if (g && m.s) { g.x = m.s[1]; g.y = m.s[2]; g.r = m.s[3]; g.held = m.s[4]; g.pocket = false; }
+        if (this.drag?.g === m.g) this.drag = null;
+        this.pocket = this.pocket.filter(x => x !== m.g);
+        this.dirty = true; this.emit();
+        return;
+      }
+      case 'rel': {
+        for (const id of m.g) {
+          const g = this.groups.get(id); if (!g) continue;
+          g.held = 0; g.pocket = false;
+          if (this.drag?.g === id) this.drag = null;
+        }
+        this.pocket = this.pocket.filter(x => !m.g.includes(x));
+        this.dirty = true; this.emit();
+        return;
+      }
+      case 'd': return this.onDrop(m);
+      case 'pos': {
+        const reduced = getSettings().a11y.reducedMotion;
+        for (const [id, x, y, r] of m.l) {
+          const g = this.groups.get(id); if (!g) continue;
+          g.x = x; g.y = y; g.r = r;
+          if (reduced) { g.dx = x; g.dy = y; }
+        }
+        this.dirty = true;
+        return;
+      }
+      case 'reset':
+        this.drag = null; this.pocket = []; this.done = null; this.stats = [];
+        if (this.meta) { this.meta.completedAt = null; this.meta.startedAt = null; }
+        this.setGroups(m.groups); this.emit();
+        return;
+      case 'meta': this.meta = m.meta; this.dirty = true; this.emit(); return;
+      case 'pj': this.addPlayer(m.p); playSound('join'); this.emit(); return;
+      case 'pl': this.players.delete(m.p); this.dirty = true; this.emit(); return;
+      case 'pu': { const p = this.players.get(m.p.pid); if (p) Object.assign(p, { name: m.p.name, color: m.p.color, cursor: m.p.cursor }); this.dirty = true; this.emit(); return; }
+      case 'spec': this.spectators = m.n; this.emit(); return;
+      case 'chat': {
+        const msg: ChatMsg = m.m;
+        this.chat.push(msg); if (this.chat.length > 200) this.chat.splice(0, this.chat.length - 200);
+        if (!msg.sys && msg.p) {
+          const p = this.players.get(msg.p);
+          if (p) p.bubble = { text: msg.text.length > 60 ? msg.text.slice(0, 58) + '…' : msg.text, until: performance.now() + 6000 };
+          if (msg.p !== this.you?.pid) playSound('chat');
+        }
+        this.onEvent?.({ type: 'chat', msg });
+        this.emit();
+        return;
+      }
+      case 'done':
+        this.done = { at: m.at, startedAt: m.startedAt, stats: m.stats };
+        this.stats = m.stats;
+        if (this.meta) this.meta.completedAt = m.at;
+        playSound('party');
+        if (getSettings().a11y.confetti && !getSettings().a11y.reducedMotion) this.burstConfetti();
+        this.onEvent?.({ type: 'done' });
+        this.emit();
+        return;
+      case 'toast': this.onEvent?.({ type: 'toast', text: m.text }); return;
+    }
+  }
+
+  private addPlayer(p: any) {
+    this.players.set(p.pid, { ...p, dx: p.x, dy: p.y, last: 0, trail: [] });
+  }
+
+  private setGroups(list: any[]) {
+    if (!this.meta) return;
+    const { cols, rows, w, h } = this.meta;
+    this.n = cols * rows;
+    this.pw = w / cols; this.ph = h / rows; this.pad = padFor(this.pw, this.ph);
+    this.groups.clear();
+    this.pieceGroup = new Int32Array(this.n);
+    for (const [id, x, y, r, placed, pieces, held, pocket] of list) {
+      const g: Group = { id, x, y, r, dx: x, dy: y, placed: !!placed, pieces, held: held || 0, pocket: !!pocket, bb: [0, 0, 0, 0] };
+      this.computeBB(g);
+      this.groups.set(id, g);
+      for (const p of pieces) this.pieceGroup[p] = id;
+    }
+    this.order = [...this.groups.values()].sort((a, b) => (+b.placed - +a.placed) || (a.pieces.length - b.pieces.length)).map(g => g.id);
+    this.dirty = true;
+  }
+
+  private computeBB(g: Group) {
+    const { cols } = this.meta!;
+    let c0 = 1e9, r0 = 1e9, c1 = -1, r1 = -1;
+    for (const p of g.pieces) { const c = p % cols, r = Math.floor(p / cols); if (c < c0) c0 = c; if (c > c1) c1 = c; if (r < r0) r0 = r; if (r > r1) r1 = r; }
+    g.bb = [c0 * this.pw - this.pad, r0 * this.ph - this.pad, (c1 + 1) * this.pw + this.pad, (r1 + 1) * this.ph + this.pad];
+  }
+
+  private worldBB(g: Group, useDisplay = true): [number, number, number, number] {
+    const ox = useDisplay ? g.dx : g.x, oy = useDisplay ? g.dy : g.y;
+    const [x0, y0, x1, y1] = g.bb;
+    let a = 1e12, b = 1e12, c = -1e12, d = -1e12;
+    for (const [px, py] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) {
+      const [rx, ry] = rotV(px, py, g.r);
+      if (rx < a) a = rx; if (rx > c) c = rx; if (ry < b) b = ry; if (ry > d) d = ry;
+    }
+    return [a + ox, b + oy, c + ox, d + oy];
+  }
+
+  private toFront(g: Group) {
+    if (g.placed) return;
+    const i = this.order.lastIndexOf(g.id);
+    if (i === this.order.length - 1) return;
+    if (i >= 0) this.order.splice(i, 1);
+    this.order.push(g.id);
+  }
+
+  private onDrop(m: any) {
+    const g = this.groups.get(m.g); if (!g) return;
+    const mine = m.p === this.you?.pid;
+    if (m.st) this.stats = m.st;
+    for (const id of m.ab as number[]) {
+      const o = this.groups.get(id); if (!o) continue;
+      for (const p of o.pieces) { g.pieces.push(p); this.pieceGroup[p] = g.id; }
+      this.groups.delete(id);
+      const i = this.order.indexOf(id); if (i >= 0) this.order.splice(i, 1);
+      if (this.drag?.g === id) this.drag = null;
+    }
+    this.pocket = this.pocket.filter(x => this.groups.has(x) && x !== g.id);
+    const wasPlaced = g.placed;
+    g.x = m.x; g.y = m.y; g.r = m.r; g.placed = !!m.pl; g.held = 0; g.pocket = false;
+    if (mine && !m.ab.length && !(g.placed && !wasPlaced)) { g.dx = g.x; g.dy = g.y; }
+    if (getSettings().a11y.reducedMotion) { g.dx = g.x; g.dy = g.y; }
+    if (this.drag?.g === g.id) this.drag = null;
+    this.computeBB(g);
+    if (g.placed) {
+      const i = this.order.indexOf(g.id); if (i >= 0) this.order.splice(i, 1);
+      let k = 0; while (k < this.order.length && this.groups.get(this.order[k])?.placed) k++;
+      this.order.splice(k, 0, g.id);
+    } else this.toFront(g);
+    if (m.ab.length || (g.placed && !wasPlaced)) {
+      playSound(g.placed && !wasPlaced && !m.ab.length ? 'frame' : 'snap', mine);
+      this.emit();
+    } else if (mine) playSound('drop');
+    this.dirty = true;
+  }
+
+  // ── Image + sprites ──────────────────────────────────────────────────────
+  private loadImage() {
+    if (!this.meta) return;
+    this.status = 'loading'; this.loadProgress = 0; this.emit();
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => { this.img = img; this.buildSprites().catch(e => { this.error = { code: 'image', text: 'Couldn\'t draw the puzzle: ' + e.message }; this.status = 'error'; this.emit(); }); };
+    img.onerror = () => { this.error = { code: 'image', text: 'Couldn\'t load the puzzle picture. Refresh to try again.' }; this.status = 'error'; this.emit(); };
+    img.src = apiUrl(this.meta.img);
+  }
+
+  private spriteSettingsKey(s: PuzzleSettings) {
+    return `${s.perf.distinct}|${s.perf.quality}|${s.a11y.shadows}`;
+  }
+
+  /** Called when settings change; rebuilds sprites if shape/quality settings changed. */
+  settingsChanged() {
+    const s = getSettings();
+    if (this.img && this.spriteKey && this.spriteKey !== this.spriteSettingsKey(s)) this.buildSprites();
+    if (this.ctx && this.canvas) this.applyCanvasCursor();
+    this.dirty = true;
+  }
+
+  private async buildSprites() {
+    const meta = this.meta!, img = this.img!;
+    const s = getSettings();
+    const key = this.spriteSettingsKey(s);
+    this.spriteKey = key;
+    const n = meta.cols * meta.rows;
+    const distinct = s.perf.distinct === 'always' || (s.perf.distinct === 'auto' && n <= 1000);
+    const low = s.perf.quality === 'low' || (s.perf.quality === 'auto' && n > 700);
+    const { pw, ph, pad } = this;
+    this.paths = buildPiecePaths(meta.cols, meta.rows, pw, ph, meta.seed, distinct);
+    const sw = pw + 2 * pad, sh = ph + 2 * pad;
+    const maxSide = low ? 220 : 560;
+    const scale = Math.min(low ? 0.6 : 1.25, maxSide / Math.max(sw, sh));
+    const iw = img.naturalWidth / meta.w, ih = img.naturalHeight / meta.h;
+    const k = Math.min(pw, ph) * 0.028;
+    const sprites: HTMLCanvasElement[] = [], shadows: HTMLCanvasElement[] = [];
+    const W = meta.w, H = meta.h;
+    let t0 = performance.now();
+    for (let i = 0; i < n; i++) {
+      if (this.spriteKey !== key) return; // superseded
+      const c = i % meta.cols, r = Math.floor(i / meta.cols);
+      const cv = document.createElement('canvas');
+      cv.width = Math.max(1, Math.ceil(sw * scale)); cv.height = Math.max(1, Math.ceil(sh * scale));
+      const x = cv.getContext('2d')!;
+      x.setTransform(scale, 0, 0, scale, pad * scale, pad * scale);
+      const path = this.paths[i];
+      x.save();
+      x.clip(path);
+      const sx0 = Math.max(0, c * pw - pad), sy0 = Math.max(0, r * ph - pad);
+      const sx1 = Math.min(W, (c + 1) * pw + pad), sy1 = Math.min(H, (r + 1) * ph + pad);
+      x.drawImage(img, sx0 * iw, sy0 * ih, (sx1 - sx0) * iw, (sy1 - sy0) * ih, sx0 - c * pw, sy0 - r * ph, sx1 - sx0, sy1 - sy0);
+      // bevel: light along the top-left inside edge, dark along the bottom-right
+      x.lineJoin = 'round';
+      x.save(); x.translate(k, k); x.lineWidth = k * 2; x.strokeStyle = 'rgba(255,255,255,0.32)'; x.stroke(path); x.restore();
+      x.save(); x.translate(-k, -k); x.lineWidth = k * 2; x.strokeStyle = 'rgba(0,0,0,0.38)'; x.stroke(path); x.restore();
+      x.restore();
+      x.lineWidth = k * 0.6; x.strokeStyle = 'rgba(0,0,0,0.35)'; x.stroke(path);
+      sprites.push(cv);
+      if (s.a11y.shadows) {
+        const ss = scale * 0.5;
+        const sc = document.createElement('canvas');
+        sc.width = Math.max(1, Math.ceil(sw * ss)); sc.height = Math.max(1, Math.ceil(sh * ss));
+        const y = sc.getContext('2d')!;
+        y.setTransform(ss, 0, 0, ss, pad * ss, pad * ss);
+        y.filter = `blur(${Math.max(1, k * 1.6 * ss)}px)`;
+        y.fillStyle = 'rgba(0,0,0,0.55)';
+        y.fill(path);
+        shadows.push(sc);
+      }
+      if (performance.now() - t0 > 30) {
+        this.loadProgress = i / n; this.emit();
+        await new Promise(res => setTimeout(res, 0));
+        t0 = performance.now();
+      }
+    }
+    this.sprites = sprites; this.shadows = shadows;
+    this.loadProgress = 1;
+    const first = this.status !== 'ready';
+    this.status = 'ready';
+    if (first) this.fitAll(true);
+    this.dirty = true;
+    this.emit();
+  }
+
+  // ── Canvas setup ─────────────────────────────────────────────────────────
+  attach(canvas: HTMLCanvasElement) {
+    if (this.canvas === canvas) return;
+    this.detachCanvas();
+    this.canvas = canvas;
+    const s = getSettings();
+    this.ctx = canvas.getContext('2d', { alpha: true, desynchronized: s.perf.lowLatency }) as CanvasRenderingContext2D;
+    const resize = () => {
+      const r = canvas.getBoundingClientRect();
+      this.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      this.cssW = r.width; this.cssH = r.height;
+      canvas.width = Math.max(1, Math.round(r.width * this.dpr));
+      canvas.height = Math.max(1, Math.round(r.height * this.dpr));
+      this.dirty = true;
+    };
+    this.ro = new ResizeObserver(resize);
+    this.ro.observe(canvas);
+    resize();
+    if (this.opts.mode === 'play') this.bindInput(canvas);
+    this.applyCanvasCursor();
+    this.raf = requestAnimationFrame(this.frame);
+  }
+
+  private detachCanvas() {
+    cancelAnimationFrame(this.raf);
+    this.ro?.disconnect(); this.ro = null;
+    this.cleanups.forEach(f => f()); this.cleanups = [];
+    this.canvas = null; this.ctx = null;
+  }
+
+  destroy() {
+    this.closedByUs = true;
+    clearInterval(this.pingTimer);
+    clearTimeout(this.reconnectTimer);
+    this.ws?.close();
+    this.detachCanvas();
+    this.listeners.clear();
+  }
+
+  private applyCanvasCursor() {
+    if (!this.canvas) return;
+    const s = getSettings();
+    if (this.opts.mode === 'overlay') { this.canvas.style.cursor = 'none'; return; }
+    if (s.players.showOwnCursor || (this.drag && s.a11y.hideCursorDrag)) { this.canvas.style.cursor = 'none'; return; }
+    if (this.drag) { this.canvas.style.cursor = 'grabbing'; return; }
+    if (this.pan) { this.canvas.style.cursor = 'grabbing'; return; }
+    const hit = this.pointer.inside ? this.hitTest(...this.screenToWorld(this.pointer.x, this.pointer.y)) : null;
+    this.canvas.style.cursor = hit && !hit.placed && this.canAct ? 'grab' : 'default';
+  }
+
+  // ── Camera ───────────────────────────────────────────────────────────────
+  screenToWorld(sx: number, sy: number): [number, number] {
+    return [(sx - this.cssW / 2) / this.cam.zoom + this.cam.x, (sy - this.cssH / 2) / this.cam.zoom + this.cam.y];
+  }
+  worldToScreen(wx: number, wy: number): [number, number] {
+    return [(wx - this.cam.x) * this.cam.zoom + this.cssW / 2, (wy - this.cam.y) * this.cam.zoom + this.cssH / 2];
+  }
+  private zoomLimits() {
+    const m = this.meta;
+    const size = m ? Math.max(m.w, m.h) : 2000;
+    return [Math.min(0.05, 300 / (size * 6)), Math.max(3, 600 / Math.max(10, Math.min(this.pw, this.ph)))];
+  }
+  private setZoom(z: number, sx = this.cssW / 2, sy = this.cssH / 2) {
+    const [lo, hi] = this.zoomLimits();
+    z = Math.max(lo, Math.min(hi, z));
+    const [bx, by] = this.screenToWorld(sx, sy);
+    this.cam.zoom = z;
+    const [ax, ay] = this.screenToWorld(sx, sy);
+    this.cam.x += bx - ax; this.cam.y += by - ay;
+    this.camAnim = null;
+    this.dirty = true;
+  }
+  zoomBy(f: number) { this.setZoom(this.cam.zoom * f); }
+
+  private tableBox(): [number, number, number, number] {
+    let a = 0, b = 0, c = this.meta?.w || 1, d = this.meta?.h || 1;
+    for (const g of this.groups.values()) {
+      if (g.pocket) continue;
+      const [x0, y0, x1, y1] = this.worldBB(g, false);
+      if (x0 < a) a = x0; if (y0 < b) b = y0; if (x1 > c) c = x1; if (y1 > d) d = y1;
+    }
+    return [a, b, c, d];
+  }
+  private fitBox([a, b, c, d]: [number, number, number, number], margin = 1.08) {
+    const z = Math.min(this.cssW / ((c - a) * margin || 1), this.cssH / ((d - b) * margin || 1));
+    const [lo, hi] = this.zoomLimits();
+    return { x: (a + c) / 2, y: (b + d) / 2, zoom: Math.max(lo, Math.min(hi, z)) };
+  }
+  private moveCam(target: { x: number; y: number; zoom: number }, instant: boolean) {
+    if (instant || getSettings().a11y.reducedMotion) { this.cam = { ...target }; this.camAnim = null; }
+    else this.camAnim = target;
+    this.dirty = true;
+  }
+  fitAll(instant = false) { if (this.cssW) this.moveCam(this.fitBox(this.tableBox()), instant); }
+  center() {
+    if (!this.meta) return;
+    this.moveCam(this.fitBox([0, 0, this.meta.w, this.meta.h], 1.25), false);
+  }
+
+  // ── Actions used by the UI ───────────────────────────────────────────────
+  act(a: 'organize' | 'organizeAll' | 'shuffle' | 'shuffleAll' | 'zones') { if (this.canAct) this.send({ t: 'act', a }); }
+  mod(a: string, extra: Record<string, unknown> = {}) { this.send({ t: 'mod', a, ...extra }); }
+  sendChat(text: string) { this.send({ t: 'chat', text }); }
+  updateProfile() {
+    const p = getProfile();
+    this.send({ t: 'prof', name: p.name, color: p.color, cursor: p.cursor });
+    const me = this.you && this.players.get(this.you.pid);
+    if (me) { me.name = p.name; me.color = p.color; me.cursor = p.cursor; }
+    this.emit();
+  }
+  toggleHighlight() { this.highlightOn = !this.highlightOn; this.dirty = true; this.emit(); }
+  get autoHighlightActive() { return getSettings().a11y.autoHighlight && this.progress >= 0.9 && this.progress < 1; }
+
+  // ── Hit testing ──────────────────────────────────────────────────────────
+  private hitTest(wx: number, wy: number): Group | null {
+    if (!this.meta || !this.paths.length) return null;
+    const { cols, rows } = this.meta;
+    for (let i = this.order.length - 1; i >= 0; i--) {
+      const g = this.groups.get(this.order[i]);
+      if (!g || g.pocket) continue;
+      const [a, b, c, d] = this.worldBB(g);
+      if (wx < a || wx > c || wy < b || wy > d) continue;
+      const [lx, ly] = rotV(wx - g.dx, wy - g.dy, (4 - g.r) & 3);
+      const col = Math.floor(lx / this.pw), row = Math.floor(ly / this.ph);
+      for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+        const cc = col + dc, rr = row + dr;
+        if (cc < 0 || rr < 0 || cc >= cols || rr >= rows) continue;
+        const p = rr * cols + cc;
+        if (this.pieceGroup[p] !== g.id) continue;
+        if (this.hitCtx.isPointInPath(this.paths[p], lx - cc * this.pw, ly - rr * this.ph)) return g;
+      }
+    }
+    return null;
+  }
+
+  // ── Piece handling ───────────────────────────────────────────────────────
+  private startDrag(g: Group, wx: number, wy: number, btn: MouseButton, pointerId: number) {
+    if (!this.canAct || g.placed) return false;
+    if (g.held && g.held !== this.you!.pid) { this.onEvent?.({ type: 'toast', text: 'Someone else is holding that piece.' }); return false; }
+    this.send({ t: 'g', g: g.id });
+    g.held = this.you!.pid;
+    g.dx = g.x; g.dy = g.y;
+    this.toFront(g);
+    this.drag = { g: g.id, offx: g.x - wx, offy: g.y - wy, sx: this.pointer.x, sy: this.pointer.y, moved: false, toggle: false, btn, pointerId };
+    playSound('pick');
+    this.applyCanvasCursor();
+    this.dirty = true;
+    return true;
+  }
+
+  private dragTo(wx: number, wy: number) {
+    const d = this.drag; if (!d) return;
+    const g = this.groups.get(d.g); if (!g) { this.drag = null; return; }
+    g.x = g.dx = wx + d.offx; g.y = g.dy = wy + d.offy;
+    this.queueMove();
+    this.dirty = true;
+  }
+
+  private queueMove() {
+    if (this.moveQueued) return;
+    const wait = Math.max(0, 40 - (performance.now() - this.lastMoveSent));
+    this.moveQueued = true;
+    setTimeout(() => {
+      this.moveQueued = false;
+      const d = this.drag; if (!d) return;
+      const g = this.groups.get(d.g); if (!g) return;
+      this.lastMoveSent = performance.now();
+      this.send({ t: 'm', g: g.id, x: g.x, y: g.y, r: g.r });
+    }, wait);
+  }
+
+  private endDrag() {
+    const d = this.drag; if (!d) return;
+    this.drag = null;
+    const g = this.groups.get(d.g);
+    if (g) this.send({ t: 'd', g: g.id, x: g.x, y: g.y, r: g.r });
+    this.applyCanvasCursor();
+    this.dirty = true;
+  }
+
+  /** Rotate a group by dir quarter turns around a world point. */
+  private rotateGroup(g: Group, dir: number, px: number, py: number) {
+    const [rx, ry] = rotV(g.x - px, g.y - py, (dir + 4) & 3);
+    g.x = g.dx = px + rx; g.y = g.dy = py + ry;
+    g.r = (g.r + dir + 4) & 3;
+    this.dirty = true;
+  }
+
+  rotate(dir: number) {
+    if (!this.meta?.hard || !this.canAct) return;
+    const [wx, wy] = this.screenToWorld(this.pointer.x, this.pointer.y);
+    if (this.drag) {
+      const g = this.groups.get(this.drag.g); if (!g) return;
+      this.rotateGroup(g, dir, wx, wy);
+      this.drag.offx = g.x - wx; this.drag.offy = g.y - wy;
+      this.queueMove();
+      return;
+    }
+    const g = this.hitTest(wx, wy);
+    if (g && !g.placed) this.clickRotate(g, dir);
+  }
+
+  private clickRotate(g: Group, dir = 1) {
+    if (!this.meta?.hard || !this.canAct || g.placed || (g.held && g.held !== this.you!.pid)) return;
+    const [cx, cy] = this.groupCenter(g);
+    if (!g.held) this.send({ t: 'g', g: g.id });
+    this.rotateGroup(g, dir, cx, cy);
+    this.send({ t: 'd', g: g.id, x: g.x, y: g.y, r: g.r });
+    playSound('pick');
+  }
+
+  private groupCenter(g: Group): [number, number] {
+    const { cols } = this.meta!;
+    let sx = 0, sy = 0;
+    for (const p of g.pieces) { sx += (p % cols + 0.5) * this.pw; sy += (Math.floor(p / cols) + 0.5) * this.ph; }
+    const [rx, ry] = rotV(sx / g.pieces.length, sy / g.pieces.length, g.r);
+    return [g.x + rx, g.y + ry];
+  }
+
+  private pocketGroup(g: Group) {
+    if (!this.canAct || g.placed || g.held || g.pieces.length > 1 || this.pocket.length >= POCKET_MAX || this.pocket.includes(g.id)) {
+      if (this.pocket.length >= POCKET_MAX) this.onEvent?.({ type: 'toast', text: `Your pocket holds up to ${POCKET_MAX} pieces.` });
+      return;
+    }
+    this.send({ t: 'pk', g: g.id });
+    g.held = this.you!.pid; g.pocket = true;
+    this.pocket.push(g.id);
+    playSound('pick');
+    this.dirty = true; this.emit();
+  }
+
+  private placePocket(wx: number, wy: number) {
+    if (!this.pocket.length) return;
+    const step = Math.max(this.pw, this.ph) * 1.35;
+    const k = this.pocket.length, per = Math.ceil(Math.sqrt(k));
+    this.pocket.forEach((id, i) => {
+      const g = this.groups.get(id); if (!g) return;
+      const cx = wx + ((i % per) - (per - 1) / 2) * step, cy = wy + (Math.floor(i / per) - (Math.ceil(k / per) - 1) / 2) * step;
+      const [gx, gy] = this.groupCenter(g);
+      g.x = g.dx = g.x + cx - gx; g.y = g.dy = g.y + cy - gy;
+      g.pocket = false;
+      this.toFront(g);
+      this.send({ t: 'd', g: id, x: g.x, y: g.y, r: g.r });
+    });
+    this.pocket = [];
+    playSound('drop');
+    this.dirty = true; this.emit();
+  }
+
+  // ── Input ────────────────────────────────────────────────────────────────
+  private bindInput(canvas: HTMLCanvasElement) {
+    const on = <K extends keyof HTMLElementEventMap>(el: HTMLElement | Window, ev: K | string, fn: (e: any) => void, o?: AddEventListenerOptions) => {
+      el.addEventListener(ev, fn, o); this.cleanups.push(() => el.removeEventListener(ev, fn, o));
+    };
+    on(canvas, 'pointerdown', e => this.onPointerDown(e));
+    on(window, 'pointermove', e => this.onPointerMove(e));
+    on(window, 'pointerup', e => this.onPointerUp(e));
+    on(window, 'pointercancel', e => this.onPointerUp(e));
+    on(canvas, 'pointerleave', () => { this.pointer.inside = false; this.dirty = true; });
+    on(canvas, 'pointerenter', () => { this.pointer.inside = true; });
+    on(canvas, 'wheel', e => this.onWheel(e), { passive: false });
+    on(canvas, 'contextmenu', e => e.preventDefault());
+    on(canvas, 'auxclick', e => e.preventDefault());
+    on(window, 'keydown', e => this.onKey(e, true));
+    on(window, 'keyup', e => this.onKey(e, false));
+    on(window, 'blur', () => { this.keys.clear(); if (this.drag && !this.drag.toggle) this.endDrag(); this.pan = null; });
+  }
+
+  private localXY(e: PointerEvent | WheelEvent) {
+    const r = this.canvas!.getBoundingClientRect();
+    return [e.clientX - r.left, e.clientY - r.top];
+  }
+
+  private onPointerDown(e: PointerEvent) {
+    if (!this.canvas || this.status !== 'ready') return;
+    const [x, y] = this.localXY(e);
+    this.pointer = { x, y, inside: true };
+    const [wx, wy] = this.screenToWorld(x, y);
+    const s = getSettings();
+    if (e.pointerType === 'touch') return this.onTouchDown(e, x, y, wx, wy);
+    const btn = BTN[e.button] || 'none';
+    e.preventDefault();
+    this.canvas.setPointerCapture?.(e.pointerId);
+
+    // Toggle mode: a click while carrying drops the piece
+    if (this.drag?.toggle) { this.endDrag(); return; }
+
+    const hit = this.hitTest(wx, wy);
+    const loose = hit && !hit.placed ? hit : null;
+    const c = s.controls;
+
+    if (btn === c.pocketButton) {
+      const dropAnyway = modHeld(c.pocketDropMod, e);
+      if (loose && !dropAnyway && (!loose.held || loose.held === this.you?.pid) && loose.pieces.length === 1) { this.pocketGroup(loose); this.pocketSweep = true; return; }
+      if (this.pocket.length) { this.placePocket(wx, wy); return; }
+    }
+    if (loose && btn === c.rotateButton && btn !== c.pickButton && this.meta?.hard) { this.clickRotate(loose); return; }
+    if (loose && btn === c.pickButton) { this.startDrag(loose, wx, wy, btn, e.pointerId); return; }
+    if (btn === c.panButton || btn === 'middle' || (btn === c.pickButton && !loose)) {
+      this.pan = { x, y, pointerId: e.pointerId };
+      this.applyCanvasCursor();
+    }
+  }
+
+  private onPointerMove(e: PointerEvent) {
+    if (!this.canvas) return;
+    const [x, y] = this.localXY(e);
+    if (e.pointerType === 'touch') return this.onTouchMove(e, x, y);
+    const inside = x >= 0 && y >= 0 && x <= this.cssW && y <= this.cssH;
+    this.pointer = { x, y, inside: inside || !!this.drag || !!this.pan };
+    const [wx, wy] = this.screenToWorld(x, y);
+    if (this.pan) {
+      this.cam.x -= (x - this.pan.x) / this.cam.zoom; this.cam.y -= (y - this.pan.y) / this.cam.zoom;
+      this.pan.x = x; this.pan.y = y; this.camAnim = null;
+    }
+    if (this.drag) {
+      if (!this.drag.moved && Math.hypot(x - this.drag.sx, y - this.drag.sy) > 4) this.drag.moved = true;
+      this.dragTo(wx, wy);
+    }
+    if (this.pocketSweep && (e.buttons & 2 || e.buttons & 1 || e.buttons & 4)) {
+      const g = this.hitTest(wx, wy);
+      if (g && !g.placed && !g.held && g.pieces.length === 1) this.pocketGroup(g);
+    }
+    this.queueCursor();
+    if (getSettings().players.showOwnCursor) { this.ownTrail.push({ x, y, t: performance.now() }); if (this.ownTrail.length > 14) this.ownTrail.shift(); }
+    if (!this.drag && !this.pan) this.applyCanvasCursor();
+    this.dirty = true;
+  }
+
+  private onPointerUp(e: PointerEvent) {
+    if (e.pointerType === 'touch') return this.onTouchUp(e);
+    this.pocketSweep = false;
+    if (this.pan && this.pan.pointerId === e.pointerId) { this.pan = null; this.applyCanvasCursor(); }
+    const d = this.drag;
+    if (!d || d.pointerId !== e.pointerId) return;
+    const s = getSettings();
+    if (!d.moved) {
+      const g = this.groups.get(d.g);
+      if (g && this.meta?.hard && s.controls.rotateButton === d.btn && !s.controls.toggleMode) {
+        // A click without moving rotates in hard mode
+        const [cx, cy] = this.groupCenter(g);
+        this.rotateGroup(g, 1, cx, cy);
+        this.endDrag();
+        return;
+      }
+      if (s.controls.toggleMode) { d.toggle = true; return; }
+    }
+    this.endDrag();
+  }
+
+  private onWheel(e: WheelEvent) {
+    e.preventDefault();
+    if (this.status !== 'ready') return;
+    const [x, y] = this.localXY(e);
+    const s = getSettings();
+    const dy = e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY;
+    this.setZoom(this.cam.zoom * Math.exp(-dy * 0.0016 * s.controls.zoomSpeed), x, y);
+    if (this.drag) this.dragTo(...this.screenToWorld(x, y));
+  }
+
+  // Touch: one finger drags pieces / pans, two fingers pinch-zoom
+  private onTouchDown(e: PointerEvent, x: number, y: number, wx: number, wy: number) {
+    this.canvas!.setPointerCapture?.(e.pointerId);
+    this.touches.set(e.pointerId, { x, y });
+    const s = getSettings();
+    if (this.touches.size === 2) {
+      if (this.drag) this.endDrag();
+      this.pan = null; clearTimeout(this.longPress);
+      const [a, b] = [...this.touches.values()];
+      this.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+      return;
+    }
+    if (this.touches.size > 2) return;
+    const hit = this.hitTest(wx, wy);
+    const loose = hit && !hit.placed ? hit : null;
+    if (loose && s.touch.doubleTapRotate && this.meta?.hard && performance.now() - this.lastTap.t < 320 && this.lastTap.g === loose.id) {
+      this.clickRotate(loose); this.lastTap = { t: 0, g: -1 }; return;
+    }
+    if (loose) this.lastTap = { t: performance.now(), g: loose.id };
+    if (!loose && this.pocket.length) { this.placePocket(wx, wy); return; }
+    if (loose && s.touch.dragPiecesOneFinger && this.startDrag(loose, wx, wy, 'left', e.pointerId)) {
+      if (s.touch.longPressPocket && loose.pieces.length === 1) {
+        this.longPress = window.setTimeout(() => {
+          if (this.drag && !this.drag.moved && this.drag.g === loose.id) {
+            this.drag = null;
+            this.send({ t: 'd', g: loose.id, x: loose.x, y: loose.y, r: loose.r });
+            loose.held = 0;
+            setTimeout(() => this.pocketGroup(loose), 60);
+            navigator.vibrate?.(20);
+          }
+        }, 480);
+      }
+      return;
+    }
+    this.pan = { x, y, pointerId: e.pointerId };
+  }
+  private onTouchMove(e: PointerEvent, x: number, y: number) {
+    if (!this.touches.has(e.pointerId)) return;
+    this.touches.set(e.pointerId, { x, y });
+    if (this.pinch && this.touches.size >= 2) {
+      const [a, b] = [...this.touches.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      this.cam.x -= (mx - this.pinch.mx) / this.cam.zoom; this.cam.y -= (my - this.pinch.my) / this.cam.zoom;
+      this.setZoom(this.cam.zoom * (d / (this.pinch.d || d)), mx, my);
+      this.pinch = { d, mx, my };
+      return;
+    }
+    this.pointer = { x, y, inside: true };
+    if (this.pan?.pointerId === e.pointerId) {
+      this.cam.x -= (x - this.pan.x) / this.cam.zoom; this.cam.y -= (y - this.pan.y) / this.cam.zoom;
+      this.pan.x = x; this.pan.y = y; this.camAnim = null; this.dirty = true;
+    }
+    if (this.drag?.pointerId === e.pointerId) {
+      if (!this.drag.moved && Math.hypot(x - this.drag.sx, y - this.drag.sy) > 8) { this.drag.moved = true; clearTimeout(this.longPress); }
+      this.dragTo(...this.screenToWorld(x, y));
+    }
+    this.queueCursor();
+  }
+  private onTouchUp(e: PointerEvent) {
+    this.touches.delete(e.pointerId);
+    clearTimeout(this.longPress);
+    if (this.touches.size < 2) this.pinch = null;
+    if (this.pan?.pointerId === e.pointerId) this.pan = null;
+    if (this.drag?.pointerId === e.pointerId) this.endDrag();
+  }
+
+  private queueCursor() {
+    if (this.cursorQueued || !this.you || this.you.spectator) return;
+    this.cursorQueued = true;
+    const wait = Math.max(0, 50 - (performance.now() - this.lastCursorSent));
+    setTimeout(() => {
+      this.cursorQueued = false;
+      if (!this.pointer.inside && !this.drag) return;
+      this.lastCursorSent = performance.now();
+      const [wx, wy] = this.screenToWorld(this.pointer.x, this.pointer.y);
+      this.send({ t: 'c', x: Math.round(wx * 10) / 10, y: Math.round(wy * 10) / 10 });
+    }, wait);
+  }
+
+  private onKey(e: KeyboardEvent, down: boolean) {
+    const tgt = e.target as HTMLElement | null;
+    if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.tagName === 'SELECT' || tgt.isContentEditable)) return;
+    if (document.querySelector('[data-puzzle-modal]')) return;
+    const s = getSettings().controls;
+    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    this.fast = modHeld(s.fasterMod, e);
+    const action = (Object.keys(s.keys) as KeyAction[]).find(k => s.keys[k] && s.keys[k].toLowerCase() === key.toLowerCase());
+    if (!action) return;
+    if (['left', 'up', 'right', 'down', 'zoomIn', 'zoomOut'].includes(action)) {
+      if (down) this.keys.add(action); else this.keys.delete(action);
+      e.preventDefault();
+      this.dirty = true;
+      return;
+    }
+    if (!down || e.repeat) return;
+    e.preventDefault();
+    const force = modHeld(s.forceMod, e);
+    switch (action) {
+      case 'rotCW': this.rotate(1); break;
+      case 'rotCCW': this.rotate(-1); break;
+      case 'organize': case 'organizeAll': case 'shuffle': case 'shuffleAll': case 'zones':
+        this.onEvent?.({ type: 'action', a: action, force }); break;
+      case 'highlight': this.toggleHighlight(); break;
+      case 'center': this.center(); break;
+      case 'fit': this.fitAll(); break;
+      case 'preview': this.onEvent?.({ type: 'preview' }); break;
+      case 'chat': this.onEvent?.({ type: 'focusChat' }); break;
+    }
+  }
+
+  // ── Confetti ─────────────────────────────────────────────────────────────
+  burstConfetti() {
+    const colors = ['#fb7c37', '#f43f5e', '#a855f7', '#22c55e', '#eab308', '#3b82f6', '#ffffff'];
+    for (let side = 0; side < 2; side++) {
+      for (let i = 0; i < 140; i++) {
+        const ang = (side ? -1 : 1) * (0.35 + Math.random() * 0.6);
+        const sp = 9 + Math.random() * 11;
+        this.confetti.push({
+          x: side ? this.cssW : 0, y: this.cssH,
+          vx: Math.sin(ang) * sp, vy: -Math.cos(ang) * sp * 1.25,
+          r: Math.random() * 6, vr: (Math.random() - 0.5) * 0.4,
+          c: colors[(Math.random() * colors.length) | 0], w: 6 + Math.random() * 6, h: 3 + Math.random() * 5, life: 1,
+        });
+      }
+    }
+  }
+
+  // ── Render loop ──────────────────────────────────────────────────────────
+  private frame = (t: number) => {
+    this.raf = requestAnimationFrame(this.frame);
+    const s = getSettings();
+    const dtMs = Math.min(100, t - this.lastFrame || 16);
+    if (s.perf.fpsCap && dtMs < 1000 / s.perf.fpsCap - 2) return;
+    this.lastFrame = t;
+    const dt = dtMs / 1000;
+    this.frames++;
+    if (t - this.fpsAt > 1000) { this.fps = Math.round(this.frames * 1000 / (t - this.fpsAt)); this.frames = 0; this.fpsAt = t; }
+
+    let active = false;
+    // keyboard pan/zoom
+    if (this.keys.size) {
+      const sp = (this.fast ? 1500 : 600) * dt / this.cam.zoom;
+      if (this.keys.has('left')) this.cam.x -= sp;
+      if (this.keys.has('right')) this.cam.x += sp;
+      if (this.keys.has('up')) this.cam.y -= sp;
+      if (this.keys.has('down')) this.cam.y += sp;
+      if (this.keys.has('zoomIn')) this.setZoom(this.cam.zoom * Math.exp(dt * (this.fast ? 3 : 1.6)), this.pointer.inside ? this.pointer.x : this.cssW / 2, this.pointer.inside ? this.pointer.y : this.cssH / 2);
+      if (this.keys.has('zoomOut')) this.setZoom(this.cam.zoom * Math.exp(-dt * (this.fast ? 3 : 1.6)), this.pointer.inside ? this.pointer.x : this.cssW / 2, this.pointer.inside ? this.pointer.y : this.cssH / 2);
+      this.camAnim = null;
+      if (this.drag) this.dragTo(...this.screenToWorld(this.pointer.x, this.pointer.y));
+      active = true;
+    }
+    // move on edge while dragging
+    if (this.drag && s.controls.moveOnEdge) {
+      const m = 40, { x, y } = this.pointer;
+      let ex = 0, ey = 0;
+      if (x < m) ex = -(m - x) / m; else if (x > this.cssW - m) ex = (x - (this.cssW - m)) / m;
+      if (y < m) ey = -(m - y) / m; else if (y > this.cssH - m) ey = (y - (this.cssH - m)) / m;
+      if (ex || ey) {
+        this.cam.x += ex * 900 * dt / this.cam.zoom; this.cam.y += ey * 900 * dt / this.cam.zoom;
+        this.dragTo(...this.screenToWorld(x, y)); active = true;
+      }
+    }
+    // overlay camera
+    if (this.opts.mode === 'overlay' && this.opts.overlay && this.status === 'ready') {
+      const o = this.opts.overlay;
+      let target: { x: number; y: number; zoom: number } | null = null;
+      if (o.cam === 'frame' && this.meta) target = this.fitBox([0, 0, this.meta.w, this.meta.h], 1.15);
+      else if (o.cam === 'follow') {
+        const p = [...this.players.values()].find(q => q.name.toLowerCase() === o.follow.toLowerCase()) || [...this.players.values()].find(q => q.owner);
+        if (p) target = { x: p.dx, y: p.dy, zoom: o.zoom || 0.6 };
+      }
+      if (!target) {
+        if (t - this.overlayBoxAt > 700) { this.overlayBox = this.tableBox(); this.overlayBoxAt = t; }
+        if (this.overlayBox) target = this.fitBox(this.overlayBox, 1.06);
+      }
+      if (target) this.camAnim = target;
+    }
+    if (this.camAnim) {
+      const k = 1 - Math.pow(0.0015, dt);
+      this.cam.x += (this.camAnim.x - this.cam.x) * k;
+      this.cam.y += (this.camAnim.y - this.cam.y) * k;
+      this.cam.zoom += (this.camAnim.zoom - this.cam.zoom) * k;
+      if (Math.abs(this.camAnim.x - this.cam.x) * this.cam.zoom < 0.3 && Math.abs(this.camAnim.zoom - this.cam.zoom) / this.cam.zoom < 0.001 && this.opts.mode !== 'overlay') this.camAnim = null;
+      active = true;
+    }
+    // interpolate remote pieces + cursors
+    const k = s.a11y.reducedMotion ? 1 : 1 - Math.pow(0.00002, dt);
+    for (const g of this.groups.values()) {
+      if (g.dx !== g.x || g.dy !== g.y) {
+        g.dx += (g.x - g.dx) * k; g.dy += (g.y - g.dy) * k;
+        if (Math.abs(g.x - g.dx) < 0.05 && Math.abs(g.y - g.dy) < 0.05) { g.dx = g.x; g.dy = g.y; }
+        active = true;
+      }
+    }
+    const now = performance.now();
+    for (const p of this.players.values()) {
+      if (p.dx !== p.x || p.dy !== p.y) {
+        p.dx += (p.x - p.dx) * k; p.dy += (p.y - p.dy) * k;
+        if (Math.abs(p.x - p.dx) < 0.05 && Math.abs(p.y - p.dy) < 0.05) { p.dx = p.x; p.dy = p.y; }
+        active = true;
+      }
+      if (p.pid !== this.you?.pid && (cursorDef(p.cursor).animated || (p.bubble && p.bubble.until > now) || now - p.last < 5000)) active = true;
+    }
+    if (this.confetti.length) active = true;
+    if ((this.highlightOn || this.autoHighlightActive) && s.a11y.shine) active = true;
+    if (s.players.showOwnCursor && this.pointer.inside) active = true;
+    if (s.perf.debug) active = true;
+
+    if (!active && !this.dirty) return;
+    this.dirty = false;
+    this.draw(t, s);
+  };
+
+  private draw(t: number, s: PuzzleSettings) {
+    const ctx = this.ctx, cv = this.canvas;
+    if (!ctx || !cv) return;
+    const dpr = this.dpr, W = cv.width, H = cv.height;
+    const overlay = this.opts.mode === 'overlay' ? this.opts.overlay! : null;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (overlay && !overlay.bg) ctx.clearRect(0, 0, W, H);
+    else { ctx.fillStyle = overlay?.bg || s.bg; ctx.fillRect(0, 0, W, H); }
+    if (this.status !== 'ready' || !this.meta) return;
+    const meta = this.meta;
+    const S = dpr * this.cam.zoom;
+    const tx = (wx: number) => (wx - this.cam.x) * S + W / 2;
+    const ty = (wy: number) => (wy - this.cam.y) * S + H / 2;
+
+    // frame
+    if (!overlay || overlay.frame) {
+      ctx.fillStyle = 'rgba(0,0,0,0.13)';
+      ctx.fillRect(tx(0), ty(0), meta.w * S, meta.h * S);
+      if (s.ghost && !meta.mystery && this.img && !overlay) {
+        ctx.globalAlpha = 0.2; ctx.drawImage(this.img, tx(0), ty(0), meta.w * S, meta.h * S); ctx.globalAlpha = 1;
+      }
+      ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.lineWidth = Math.max(1, 2 * dpr);
+      ctx.strokeRect(tx(0), ty(0), meta.w * S, meta.h * S);
+    }
+
+    // pieces
+    const viewL = this.cam.x - (W / 2) / S, viewR = this.cam.x + (W / 2) / S;
+    const viewT = this.cam.y - (H / 2) / S, viewB = this.cam.y + (H / 2) / S;
+    const { cols } = meta;
+    const pw = this.pw, ph = this.ph, pad = this.pad, sw = pw + 2 * pad, sh = ph + 2 * pad;
+    const hl = (this.highlightOn || this.autoHighlightActive) && !overlay;
+    const myPid = this.you?.pid;
+    const shadowsOn = s.a11y.shadows && this.shadows.length === this.sprites.length && this.shadows.length > 0;
+    const L = Math.min(pw, ph);
+    if (!overlay || overlay.pieces) {
+      ctx.imageSmoothingEnabled = true;
+      for (const id of this.order) {
+        const g = this.groups.get(id);
+        if (!g || g.pocket) continue;
+        const [a, b, c, d] = this.worldBB(g);
+        if (c < viewL || a > viewR || d < viewT || b > viewB) continue;
+        const [ra, rb, rc, rd] = ROT[g.r];
+        const lifted = g.held === myPid && this.drag?.g === g.id;
+        const ox = tx(g.dx), oy = ty(g.dy);
+        ctx.setTransform(S * ra, S * rb, S * rc, S * rd, ox, oy);
+        if (shadowsOn && !g.placed) {
+          const off = L * (lifted ? 0.12 : 0.04);
+          const [sx, sy] = rotV(off, off, (4 - g.r) & 3);
+          ctx.globalAlpha = lifted ? 0.8 : 0.6;
+          for (const p of g.pieces) {
+            const pc = p % cols, pr = (p / cols) | 0;
+            ctx.drawImage(this.shadows[p], pc * pw - pad + sx, pr * ph - pad + sy, sw, sh);
+          }
+          ctx.globalAlpha = 1;
+        }
+        const single = g.pieces.length === 1 && !g.placed;
+        const enlarge = hl && single && s.a11y.enlarge;
+        for (const p of g.pieces) {
+          const pc = p % cols, pr = (p / cols) | 0;
+          if (enlarge) {
+            const cx = (pc + 0.5) * pw, cy = (pr + 0.5) * ph, e = 1.18;
+            ctx.drawImage(this.sprites[p], cx - (pw / 2 + pad) * e, cy - (ph / 2 + pad) * e, sw * e, sh * e);
+          } else ctx.drawImage(this.sprites[p], pc * pw - pad, pr * ph - pad, sw, sh);
+        }
+        if (hl && single) {
+          const p = g.pieces[0], pc = p % cols, pr = (p / cols) | 0;
+          ctx.save();
+          ctx.translate(pc * pw, pr * ph);
+          if (enlarge) { ctx.translate(pw / 2, ph / 2); ctx.scale(1.18, 1.18); ctx.translate(-pw / 2, -ph / 2); }
+          if (s.a11y.shine) { ctx.fillStyle = `rgba(255,255,255,${0.12 + 0.12 * Math.sin(t / 220)})`; ctx.fill(this.paths[p]); }
+          if (s.a11y.outline) { ctx.lineWidth = 3 / this.cam.zoom; ctx.strokeStyle = '#ffe14d'; ctx.stroke(this.paths[p]); }
+          ctx.restore();
+        }
+        // someone else is holding it: outline in their colour
+        if (g.held && g.held !== myPid && !overlay) {
+          const holder = this.players.get(g.held);
+          if (holder) {
+            ctx.lineWidth = 2.5 / this.cam.zoom; ctx.strokeStyle = holder.color;
+            for (const p of g.pieces) {
+              const pc = p % cols, pr = (p / cols) | 0;
+              ctx.save(); ctx.translate(pc * pw, pr * ph); ctx.stroke(this.paths[p]); ctx.restore();
+            }
+          }
+        }
+      }
+    }
+
+    // cursors (CSS px)
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const now = performance.now();
+    const showCursors = !overlay || overlay.cursors;
+    const showNames = overlay ? overlay.names : s.players.usernames !== 'never';
+    const autoSize = Math.max(0.5, Math.min(1, 0.45 + this.cam.zoom * 0.9));
+    const size = (overlay ? 1.2 : 1) * (s.players.sizeMode === 'auto' && !overlay ? autoSize : s.players.size);
+    if (showCursors) {
+      for (const p of this.players.values()) {
+        if (p.pid === myPid) continue;
+        if (!p.last && p.x === meta.w / 2 && p.y === meta.h / 2) continue; // hasn't moved yet
+        const [sx, sy] = this.worldToScreen(p.dx, p.dy);
+        if (sx < -50 || sy < -50 || sx > this.cssW + 50 || sy > this.cssH + 50) continue;
+        const idle = now - p.last;
+        let alpha = overlay ? 1 : s.players.opacity;
+        if (!overlay && s.players.opacityMode === 'dynamic') alpha *= idle < 2500 ? 1 : Math.max(0.3, 1 - (idle - 2500) / 3000);
+        ctx.globalAlpha = alpha;
+        const trail = p.trail.map(q => { const [a, b] = this.worldToScreen(q.x, q.y); return { x: a, y: b, t: q.t }; });
+        drawCursor(ctx, cursorDef(p.cursor), sx, sy, size, now, p.color, trail);
+        const pocketN = [...this.groups.values()].filter(g => g.pocket && g.held === p.pid).length;
+        if (showNames && (overlay || s.players.usernames === 'always' || idle < 2500)) this.drawLabel(ctx, p.name + (pocketN ? `  +${pocketN}` : ''), p.color, sx + 14 * size, sy + 22 * size);
+        if (p.bubble && p.bubble.until > now && (overlay || s.players.chatBubbles)) this.drawBubble(ctx, p.bubble.text, sx, sy - 10, Math.min(1, (p.bubble.until - now) / 600));
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    // own pocket follows the cursor
+    if (this.pocket.length && this.pointer.inside && !overlay) {
+      const thumb = Math.max(26, Math.min(56, L * this.cam.zoom));
+      this.pocket.forEach((id, i) => {
+        const g = this.groups.get(id); if (!g) return;
+        const p = g.pieces[0];
+        const x = this.pointer.x + 18 + (i % 5) * thumb * 0.7, y = this.pointer.y + 18 + Math.floor(i / 5) * thumb * 0.7;
+        ctx.save();
+        ctx.translate(x + thumb / 2, y + thumb / 2);
+        ctx.rotate(g.r * Math.PI / 2);
+        const sc = thumb / L;
+        ctx.drawImage(this.sprites[p], -(pw / 2 + pad) * sc, -(ph / 2 + pad) * sc, sw * sc, sh * sc);
+        ctx.restore();
+      });
+    }
+
+    // own custom cursor
+    if (s.players.showOwnCursor && this.pointer.inside && !overlay && !(this.drag && s.a11y.hideCursorDrag)) {
+      const p = getProfile();
+      drawCursor(ctx, cursorDef(p.cursor), this.pointer.x, this.pointer.y, size, now, p.color, this.ownTrail);
+    }
+
+    // confetti
+    if (this.confetti.length) {
+      const g = 0.35;
+      this.confetti = this.confetti.filter(c => c.life > 0 && c.y < this.cssH + 40);
+      for (const c of this.confetti) {
+        c.vy += g; c.vx *= 0.99; c.vy *= 0.99; c.x += c.vx; c.y += c.vy; c.r += c.vr; c.life -= 0.004;
+        ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.r); ctx.globalAlpha = Math.min(1, c.life * 2);
+        ctx.fillStyle = c.c; ctx.fillRect(-c.w / 2, -c.h / 2, c.w, c.h * Math.abs(Math.cos(c.r * 2)));
+        ctx.restore();
+      }
+    }
+
+    if (s.perf.debug && !overlay) {
+      const lines = [`${this.fps} fps`, `ping ${this.ping} ms`, `${this.n} pieces · ${this.groups.size} groups`, `zoom ${this.cam.zoom.toFixed(3)}`, `sprites ${this.sprites[0]?.width || 0}px${s.perf.lowLatency ? ' · low latency' : ''}`];
+      ctx.font = '12px ui-monospace, monospace';
+      ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(this.cssW - 200, 64, 190, lines.length * 16 + 10);
+      ctx.fillStyle = '#9ef59e';
+      lines.forEach((l, i) => ctx.fillText(l, this.cssW - 192, 80 + i * 16));
+    }
+  }
+
+  private drawLabel(ctx: CanvasRenderingContext2D, text: string, color: string, x: number, y: number) {
+    ctx.font = '600 12px Inter, system-ui, sans-serif';
+    const w = ctx.measureText(text).width + 12;
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.roundRect(x, y, w, 19, 6); ctx.fill();
+    const hex = color.replace('#', '');
+    const lum = (parseInt(hex.slice(0, 2), 16) * 299 + parseInt(hex.slice(2, 4), 16) * 587 + parseInt(hex.slice(4, 6), 16) * 114) / 1000;
+    ctx.fillStyle = lum > 150 ? '#140c14' : '#ffffff';
+    ctx.fillText(text, x + 6, y + 14);
+  }
+
+  private drawBubble(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, alpha: number) {
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    ctx.font = '13px Inter, system-ui, sans-serif';
+    const w = Math.min(260, ctx.measureText(text).width + 18);
+    const bx = x - 4, by = y - 30;
+    ctx.fillStyle = 'rgba(255,255,255,0.96)';
+    ctx.beginPath(); ctx.roundRect(bx, by, w, 26, 10); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(bx + 8, by + 26); ctx.lineTo(bx + 4, by + 33); ctx.lineTo(bx + 16, by + 26); ctx.fill();
+    ctx.fillStyle = '#140c14';
+    ctx.save(); ctx.beginPath(); ctx.rect(bx, by, w - 6, 26); ctx.clip();
+    ctx.fillText(text, bx + 9, by + 17.5);
+    ctx.restore();
+    ctx.restore();
+  }
+
+  /** Average colour per piece cell, bucketed: 0–5 hue sextants, 6 dark, 7 light/grey. Used for "organize by zones". */
+  static zonesFor(canvas: HTMLCanvasElement, cols: number, rows: number): number[] {
+    const s = document.createElement('canvas');
+    s.width = cols * 4; s.height = rows * 4;
+    const x = s.getContext('2d', { willReadFrequently: true })!;
+    x.drawImage(canvas, 0, 0, s.width, s.height);
+    const d = x.getImageData(0, 0, s.width, s.height).data;
+    const out: number[] = [];
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      let R = 0, G = 0, B = 0;
+      for (let yy = 0; yy < 4; yy++) for (let xx = 0; xx < 4; xx++) {
+        const i = ((r * 4 + yy) * s.width + (c * 4 + xx)) * 4;
+        R += d[i]; G += d[i + 1]; B += d[i + 2];
+      }
+      R /= 16 * 255; G /= 16 * 255; B /= 16 * 255;
+      const mx = Math.max(R, G, B), mn = Math.min(R, G, B), v = mx, sat = mx ? (mx - mn) / mx : 0;
+      if (v < 0.22) { out.push(6); continue; }
+      if (sat < 0.18) { out.push(7); continue; }
+      let h = 0;
+      if (mx === R) h = ((G - B) / (mx - mn)) % 6; else if (mx === G) h = (B - R) / (mx - mn) + 2; else h = (R - G) / (mx - mn) + 4;
+      h = (h * 60 + 360) % 360;
+      out.push(Math.floor(h / 60) % 6);
+    }
+    return out;
+  }
+}
+
+export { isEdgePiece };

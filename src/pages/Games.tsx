@@ -3,6 +3,17 @@ import PageLayout from '@/components/layout/PageLayout';
 
 const GAMES = [
   {
+    id: 'puzzles',
+    name: 'Jigsaw Puzzles',
+    emoji: '🧩',
+    description: 'Live multiplayer jigsaw puzzles. Turn any picture into a puzzle, pick how many pieces, and solve it together with chat, custom animated cursors, groups and OBS overlays for streaming.',
+    url: '/games/puzzles',
+    gradient: 'from-neutral-800 via-neutral-900 to-black',
+    bgGlow: 'rgba(255,255,255,0.15)',
+    tags: ['Multiplayer', 'Live', 'Co-op', 'New'],
+    features: ['Up to 1,500 Pieces', 'Normal & Hard Mode', 'Public Lobbies & Groups', 'OBS Overlays'],
+  },
+  {
     id: 'clout-clicker',
     name: 'Clout Clicker',
     emoji: '🎮',

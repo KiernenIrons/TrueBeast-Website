@@ -1,0 +1,153 @@
+// Per-browser puzzle settings + player profile (localStorage)
+import { useSyncExternalStore } from 'react';
+
+export type MouseButton = 'left' | 'middle' | 'right' | 'none';
+export type Modifier = 'shift' | 'ctrl' | 'alt' | 'none';
+
+export const KEY_ACTIONS = {
+  movement: [
+    ['left', 'Move left'], ['up', 'Move up'], ['right', 'Move right'], ['down', 'Move down'],
+    ['zoomOut', 'Zoom out'], ['zoomIn', 'Zoom in'],
+  ],
+  actions: [
+    ['rotCCW', 'Rotate piece counter-clockwise'], ['rotCW', 'Rotate piece clockwise'],
+    ['organize', 'Organize pieces outside frame'], ['organizeAll', 'Organize all pieces'],
+    ['shuffle', 'Shuffle pieces outside frame'], ['shuffleAll', 'Shuffle all pieces'],
+    ['highlight', 'Highlight non-connected pieces'], ['center', 'Teleport to center'],
+    ['preview', 'Toggle puzzle preview'], ['zones', 'Organize pieces by zones'],
+    ['chat', 'Open chat'], ['fit', 'Fit everything on screen'],
+  ],
+} as const;
+export type KeyAction = typeof KEY_ACTIONS.movement[number][0] | typeof KEY_ACTIONS.actions[number][0];
+
+export interface PuzzleSettings {
+  controls: {
+    moveOnEdge: boolean;
+    toggleMode: boolean;
+    panButton: MouseButton;
+    pickButton: MouseButton;
+    rotateButton: MouseButton;
+    pocketButton: MouseButton;
+    pocketDropMod: Modifier;
+    fasterMod: Modifier;
+    forceMod: Modifier;
+    zoomSpeed: number;
+    keys: Record<KeyAction, string>;
+  };
+  touch: {
+    doubleTapRotate: boolean;
+    longPressPocket: boolean;
+    dragPiecesOneFinger: boolean;
+  };
+  sound: { pieces: number; others: number; chat: number };
+  players: {
+    sizeMode: 'auto' | 'fixed';
+    size: number;          // 0.5 – 1
+    opacityMode: 'static' | 'dynamic';
+    opacity: number;       // 0 – 1
+    usernames: 'always' | 'moving' | 'never';
+    showOwnCursor: boolean;
+    chatBubbles: boolean;
+  };
+  a11y: {
+    autoHighlight: boolean;
+    outline: boolean;
+    shine: boolean;
+    enlarge: boolean;
+    reducedMotion: boolean;
+    confetti: boolean;
+    hideCursorDrag: boolean;
+    shadows: boolean;
+  };
+  perf: {
+    distinct: 'never' | 'auto' | 'always';
+    quality: 'low' | 'auto' | 'high';
+    fpsCap: 0 | 30 | 60;
+    lowLatency: boolean;
+    debug: boolean;
+  };
+  bg: string;
+  ghost: boolean;
+}
+
+export const DEFAULT_SETTINGS: PuzzleSettings = {
+  controls: {
+    moveOnEdge: false, toggleMode: false,
+    panButton: 'left', pickButton: 'left', rotateButton: 'left', pocketButton: 'right',
+    pocketDropMod: 'shift', fasterMod: 'shift', forceMod: 'ctrl', zoomSpeed: 1,
+    keys: {
+      left: 'a', up: 'w', right: 'd', down: 's', zoomOut: 'z', zoomIn: 'c',
+      rotCCW: 'q', rotCW: 'e', organize: 'o', organizeAll: 'p', shuffle: 'k', shuffleAll: 'l',
+      highlight: 'r', center: 'x', preview: 'f', zones: '', chat: 'Enter', fit: 'v',
+    },
+  },
+  touch: { doubleTapRotate: true, longPressPocket: true, dragPiecesOneFinger: true },
+  sound: { pieces: 0.5, others: 0.24, chat: 0.3 },
+  players: { sizeMode: 'auto', size: 1, opacityMode: 'static', opacity: 1, usernames: 'always', showOwnCursor: false, chatBubbles: true },
+  a11y: { autoHighlight: true, outline: true, shine: true, enlarge: true, reducedMotion: false, confetti: true, hideCursorDrag: false, shadows: true },
+  perf: { distinct: 'auto', quality: 'auto', fpsCap: 0, lowLatency: false, debug: false },
+  bg: '#4e8d89',
+  ghost: false,
+};
+
+const KEY = 'tb-puzzle-settings';
+let current: PuzzleSettings = load();
+const listeners = new Set<() => void>();
+
+function merge<T>(base: T, over: unknown): T {
+  if (!over || typeof over !== 'object' || Array.isArray(over)) return base;
+  const out: Record<string, unknown> = { ...(base as Record<string, unknown>) };
+  for (const [k, v] of Object.entries(over as Record<string, unknown>)) {
+    if (!(k in out)) continue;
+    const b = out[k];
+    out[k] = b && typeof b === 'object' && !Array.isArray(b) ? merge(b, v) : (typeof v === typeof b ? v : b);
+  }
+  return out as T;
+}
+
+function load(): PuzzleSettings {
+  try { return merge(DEFAULT_SETTINGS, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { return DEFAULT_SETTINGS; }
+}
+
+export function getSettings() { return current; }
+export function setSettings(fn: (s: PuzzleSettings) => PuzzleSettings) {
+  current = fn(current);
+  localStorage.setItem(KEY, JSON.stringify(current));
+  listeners.forEach(l => l());
+}
+export function resetSettings(section?: keyof PuzzleSettings) {
+  setSettings(s => section ? { ...s, [section]: DEFAULT_SETTINGS[section] } : DEFAULT_SETTINGS);
+}
+export function subscribeSettings(l: () => void) { listeners.add(l); return () => { listeners.delete(l); }; }
+export function useSettings() { return useSyncExternalStore(subscribeSettings, getSettings, getSettings); }
+
+// ── Profile ─────────────────────────────────────────────────────────────────
+export interface PuzzleProfile { name: string; color: string; cursor: string; set: boolean }
+const PKEY = 'tb-puzzle-profile';
+export const PLAYER_COLORS = ['#fb7c37', '#f43f5e', '#ec4899', '#a855f7', '#6366f1', '#3b82f6', '#06b6d4', '#14b8a6', '#22c55e', '#84cc16', '#eab308', '#f97316', '#ffffff', '#94a3b8'];
+
+let profile: PuzzleProfile = loadProfile();
+const plisteners = new Set<() => void>();
+function loadProfile(): PuzzleProfile {
+  try {
+    const p = JSON.parse(localStorage.getItem(PKEY) || 'null');
+    if (p && typeof p.name === 'string') return { name: p.name, color: p.color || PLAYER_COLORS[0], cursor: p.cursor || 'arrow', set: true };
+  } catch { /* ignore */ }
+  return { name: 'Guest' + Math.floor(1000 + Math.random() * 9000), color: PLAYER_COLORS[Math.floor(Math.random() * 11)], cursor: 'arrow', set: false };
+}
+export function getProfile() { return profile; }
+export function setProfile(p: Partial<PuzzleProfile>) {
+  profile = { ...profile, ...p, set: true };
+  profile.name = profile.name.slice(0, 24).trim() || 'Guest';
+  localStorage.setItem(PKEY, JSON.stringify(profile));
+  plisteners.forEach(l => l());
+}
+export function useProfile() {
+  return useSyncExternalStore(l => { plisteners.add(l); return () => { plisteners.delete(l); }; }, () => profile, () => profile);
+}
+
+export function keyLabel(k: string) {
+  if (!k) return '—';
+  if (k === ' ') return 'Space';
+  return k.length === 1 ? k.toUpperCase() : k;
+}

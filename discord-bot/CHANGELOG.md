@@ -1,5 +1,13 @@
 # Beast Bot Changelog
 
+## [2026-12-11] — Multiplayer jigsaw puzzles server
+
+- New `puzzles.js`, attached to the recorder's HTTP server (port 8080): `/api/puzzles` (lobby, room summaries, create with image upload, images), `/api/puzzle-groups` (groups/communities) and the `/api/puzzle-ws` WebSocket for live rooms (cursors, piece moves, snapping, chat, moderation, spectator overlays)
+- Server-authoritative: each connected group has one origin + rotation; neighbours connect when origins match within 30% of a piece. Snapping to (0,0) places a group in the frame
+- Rooms, images and groups live on the Fly volume under `/data/puzzles`, saved every 15s and on SIGTERM (`flushPuzzles` in `flushBeforeExit`). Idle rooms expire after 30 days, finished ones after 7. Max 400 rooms, 1,500 pieces, 30 players
+- Accounts checked with the Firebase ID token (identitytoolkit lookup, same as the recorder admin API)
+- New dependency: `ws`. CORS now allows PATCH
+
 ## [2026-12-09] — Firestore requests signed in as the bot account
 
 - New `firebase-auth.js`, required right after dotenv in `index.js`, `recover.js`, `wipe.js`, `seed-knowledge.js` and `seed-new-docs.js`. It wraps `globalThis.fetch` and adds `Authorization: Bearer <idToken>` to every `https://firestore.googleapis.com/` request

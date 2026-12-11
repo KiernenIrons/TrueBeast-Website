@@ -1,0 +1,952 @@
+/**
+ * Puzzles: multiplayer jigsaw rooms for truebeast.io/games/puzzles.
+ *
+ * Runs inside the bot process on the recorder's HTTP server (port 8080, truebeast-beast-bot.fly.dev):
+ *   HTTP  /api/puzzles…         lobby list, room summaries, create a room (image upload), images
+ *         /api/puzzle-groups…   groups/communities (registered users)
+ *   WS    /api/puzzle-ws        live rooms: cursors, piece moves, snapping, chat, moderation
+ *
+ * The server is the source of truth for piece positions. A "group" is a set of connected pieces with
+ * one origin (x, y) = where the puzzle's top-left corner would be for that group, plus a rotation r
+ * (quarter turns clockwise). Two neighbouring groups connect when they share a rotation and their
+ * origins are within a small tolerance, so snapping is just comparing origins. The frame sits at the
+ * origin (0, 0); a group that snaps there is "placed" and can't be moved again.
+ *
+ * Storage: <DATA_DIR>/puzzles/{rooms/<id>.json, img/<id>.jpg, img/<id>_t.jpg, groups.json} on the
+ * Fly volume, saved every 15s and on shutdown (flushPuzzles). Idle rooms expire after 30 days,
+ * finished ones 7 days after completion.
+ *
+ * Accounts: the site sends the Firebase ID token; Firebase Auth's REST lookup checks it (same as the
+ * recorder's admin API). Guests can play unless a room is "registered users only" or group-only.
+ */
+'use strict';
+
+const fs = require('fs');
+const fsp = fs.promises;
+const path = require('path');
+const crypto = require('crypto');
+const { WebSocketServer } = require('ws');
+
+let loadImage = null;
+try { ({ loadImage } = require('@napi-rs/canvas')); } catch { /* optional: only used to verify uploads */ }
+
+const DATA_DIR = process.env.RECORDINGS_DIR || (fs.existsSync('/data') ? '/data' : path.join(__dirname, 'data'));
+const ROOT = path.join(DATA_DIR, 'puzzles');
+const ROOM_DIR = path.join(ROOT, 'rooms');
+const IMG_DIR = path.join(ROOT, 'img');
+const GROUPS_FILE = path.join(ROOT, 'groups.json');
+const FIREBASE_API_KEY = process.env.FIREBASE_API_KEY;
+const ADMIN_EMAIL = 'kiernenyt@gmail.com';
+
+const SEC = 1000, MIN = 60 * SEC, HOUR = 60 * MIN, DAY = 24 * HOUR;
+const MIN_PIECES = 4;
+const MAX_PIECES = 1500;
+const MAX_PLAYERS = 30;
+const MAX_ROOMS = 400;
+const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
+const MAX_IMAGE_SIDE = 4096;
+const TICK_MS = 50;
+const SAVE_MS = 15 * SEC;
+const IDLE_EXPIRE = 30 * DAY;
+const DONE_EXPIRE = 7 * DAY;
+const CHAT_KEEP = 150;
+const POCKET_MAX = 10;
+const HOLD_TIMEOUT = 90 * SEC;
+const CREATE_PER_HOUR = 8;
+
+const rooms = new Map();        // id → room
+const groups = new Map();       // id → community group
+let groupsDirty = false;
+let started = false;
+let nextPid = 1;
+const tokenCache = new Map();   // idToken → { user, until }
+const createHits = new Map();   // ip → [ms…]
+
+// ── Small helpers ────────────────────────────────────────────────────────────
+const ALPHA = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function rid(n = 10) {
+    let s = '';
+    for (const b of crypto.randomBytes(n)) s += ALPHA[b % ALPHA.length];
+    return s;
+}
+function safeEq(a, b) {
+    if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
+    const x = Buffer.from(a), y = Buffer.from(b);
+    return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+function clean(s, max) { return String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, max); }
+function hexColor(c, fb) { return /^#[0-9a-fA-F]{6}$/.test(c || '') ? c.toLowerCase() : fb; }
+function num(v, fb = 0) { const n = Number(v); return Number.isFinite(n) ? n : fb; }
+function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+function r1(v) { return Math.round(v * 10) / 10; }
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function rotV(x, y, r) {
+    switch (r & 3) { case 0: return [x, y]; case 1: return [-y, x]; case 2: return [-x, -y]; default: return [y, -x]; }
+}
+
+function sendJson(res, status, body, headers = {}) {
+    const data = typeof body === 'string' ? body : JSON.stringify(body);
+    res.writeHead(status, { 'Content-Type': typeof body === 'string' ? 'text/plain' : 'application/json', 'Cache-Control': 'no-store', ...headers });
+    res.end(data);
+}
+function readBody(req, limit) {
+    return new Promise((resolve, reject) => {
+        let size = 0; const chunks = [];
+        req.on('data', c => {
+            size += c.length;
+            if (size > limit) { reject(new Error('too big')); req.destroy(); return; }
+            chunks.push(c);
+        });
+        req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); } catch (e) { reject(e); } });
+        req.on('error', reject);
+    });
+}
+
+// ── Accounts ────────────────────────────────────────────────────────────────
+async function verifyToken(token) {
+    if (typeof token !== 'string' || token.length < 20 || token.length > 4096) return null;
+    const hit = tokenCache.get(token);
+    if (hit && hit.until > Date.now()) return hit.user;
+    if (!FIREBASE_API_KEY) return null;
+    const res = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${FIREBASE_API_KEY}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken: token }),
+    }).catch(() => null);
+    if (!res?.ok) return null;
+    const u = (await res.json().catch(() => ({}))).users?.[0];
+    if (!u?.localId) return null;
+    const email = (u.email || '').toLowerCase();
+    const user = { uid: u.localId, email, name: clean(u.displayName || email.split('@')[0] || 'Player', 24), admin: email === ADMIN_EMAIL };
+    if (tokenCache.size > 3000) for (const [k, v] of tokenCache) if (v.until < Date.now()) tokenCache.delete(k);
+    tokenCache.set(token, { user, until: Date.now() + 10 * MIN });
+    return user;
+}
+function bearer(req) { return /^Bearer (\S{20,4096})$/.exec(req.headers.authorization || '')?.[1] || null; }
+
+// ── Geometry ────────────────────────────────────────────────────────────────
+function pieceCount(room) { return room.cols * room.rows; }
+function isEdge(room, p) {
+    const c = p % room.cols, r = Math.floor(p / room.cols);
+    return c === 0 || r === 0 || c === room.cols - 1 || r === room.rows - 1;
+}
+function groupLocalCenter(room, g) {
+    let sx = 0, sy = 0;
+    for (const p of g.pieces) { sx += (p % room.cols + 0.5) * room.pw; sy += (Math.floor(p / room.cols) + 0.5) * room.ph; }
+    return [sx / g.pieces.length, sy / g.pieces.length];
+}
+function groupCenter(room, g) {
+    const [lx, ly] = groupLocalCenter(room, g);
+    const [rx, ry] = rotV(lx, ly, g.r);
+    return [g.x + rx, g.y + ry];
+}
+function setGroupCenter(room, g, X, Y) {
+    const [lx, ly] = groupLocalCenter(room, g);
+    const [rx, ry] = rotV(lx, ly, g.r);
+    g.x = r1(X - rx); g.y = r1(Y - ry);
+}
+function insideFrame(room, g) {
+    const [x, y] = groupCenter(room, g);
+    return x > 0 && y > 0 && x < room.img.w && y < room.img.h;
+}
+
+// Cell centres in rings around the frame, clockwise from the top-left, inner ring first.
+function ringCells(room, count, cell) {
+    const W = room.img.w, H = room.img.h, m = cell * 0.7, out = [];
+    for (let k = 0; out.length < count && k < 500; k++) {
+        const L = -m - (k + 0.5) * cell, R = W + m + (k + 0.5) * cell;
+        const T = -m - (k + 0.5) * cell, B = H + m + (k + 0.5) * cell;
+        const nx = Math.max(1, Math.round((R - L) / cell)), ny = Math.max(1, Math.round((B - T) / cell));
+        const sx = (R - L) / nx, sy = (B - T) / ny;
+        for (let i = 0; i < nx; i++) out.push([L + i * sx, T, k]);
+        for (let i = 0; i < ny; i++) out.push([R, T + i * sy, k]);
+        for (let i = 0; i < nx; i++) out.push([R - i * sx, B, k]);
+        for (let i = 0; i < ny; i++) out.push([L, B - i * sy, k]);
+    }
+    return out;
+}
+function cellSize(room, spacing = 1.55) { return Math.max(room.pw, room.ph) * spacing; }
+
+// Movable loose groups (not placed, not held). which: 'outside' | 'all'
+function looseGroups(room, which, singlesOnly) {
+    const out = [];
+    for (const g of room.groups.values()) {
+        if (g.placed || g.held) continue;
+        if (singlesOnly && g.pieces.length > 1) continue;
+        if (which === 'outside' && insideFrame(room, g)) continue;
+        out.push(g);
+    }
+    return out;
+}
+
+function scatter(room, list, randomRotate) {
+    const cell = cellSize(room, 1.4);
+    const cells = shuffle(ringCells(room, Math.ceil(list.length * 1.35) + 8, cell));
+    list.forEach((g, i) => {
+        const [cx, cy] = cells[i % cells.length];
+        if (randomRotate && room.hard) g.r = Math.floor(Math.random() * 4);
+        setGroupCenter(room, g, cx + (Math.random() - 0.5) * cell * 0.35, cy + (Math.random() - 0.5) * cell * 0.35);
+    });
+}
+
+function organize(room, list) {
+    // Edges first (closest ring), then the rest; inside each, keep piece order so rows stay tidy
+    list.sort((a, b) => (isEdge(room, b.pieces[0]) - isEdge(room, a.pieces[0])) || (a.pieces[0] - b.pieces[0]));
+    const cells = ringCells(room, list.length, cellSize(room));
+    list.forEach((g, i) => { const [cx, cy] = cells[i]; setGroupCenter(room, g, cx, cy); });
+}
+
+// Zones: edge pieces, then colour buckets (hue from the creator's browser), each in its own arc
+function organizeZones(room, list) {
+    const zoneOf = g => {
+        const p = g.pieces[0];
+        if (isEdge(room, p)) return 0;
+        return 1 + (Array.isArray(room.zones) ? clamp(Math.round(num(room.zones[p], 0)), 0, 8) : 0);
+    };
+    const byZone = new Map();
+    for (const g of list) { const z = zoneOf(g); (byZone.get(z) || byZone.set(z, []).get(z)).push(g); }
+    const ordered = [...byZone.keys()].sort((a, b) => a - b).flatMap(z => byZone.get(z).sort((a, b) => a.pieces[0] - b.pieces[0]));
+    const cx = room.img.w / 2, cy = room.img.h / 2;
+    const start = Math.atan2(-cy, -cx); // top-left corner direction
+    const ang = ([x, y]) => { let a = Math.atan2(y - cy, x - cx) - start; while (a < 0) a += Math.PI * 2; return a; };
+    const cells = ringCells(room, ordered.length, cellSize(room)).sort((a, b) => ang(a) - ang(b) || a[2] - b[2]);
+    ordered.forEach((g, i) => { const [x, y] = cells[i]; setGroupCenter(room, g, x, y); });
+}
+
+// ── Rooms ───────────────────────────────────────────────────────────────────
+function freshGroups(room) {
+    room.groups = new Map();
+    room.pieceGroup = new Int32Array(pieceCount(room));
+    for (let i = 0; i < pieceCount(room); i++) {
+        room.groups.set(i, { id: i, x: 0, y: 0, r: 0, placed: false, pieces: [i], held: 0, pocket: false, heldAt: 0 });
+        room.pieceGroup[i] = i;
+    }
+    scatter(room, [...room.groups.values()], true);
+}
+
+function progressOf(room) {
+    const n = pieceCount(room);
+    return n <= 1 ? 1 : (n - room.groups.size) / (n - 1);
+}
+
+function serializeGroups(room) {
+    return [...room.groups.values()].map(g => [g.id, g.x, g.y, g.r, g.placed ? 1 : 0, g.pieces, g.held || 0, g.pocket ? 1 : 0]);
+}
+
+function roomToDisk(room) {
+    return {
+        v: 1, id: room.id, name: room.name, createdAt: room.createdAt, lastActive: room.lastActive,
+        ownerUid: room.ownerUid, ownerName: room.ownerName, ownerKey: room.ownerKey, obsKey: room.obsKey,
+        img: room.img, credit: room.credit, cols: room.cols, rows: room.rows, seed: room.seed,
+        hard: room.hard, mystery: room.mystery, maxPlayers: room.maxPlayers, password: room.password,
+        registeredOnly: room.registeredOnly, visibility: room.visibility, groupId: room.groupId,
+        locked: room.locked, chatDisabled: room.chatDisabled, startedAt: room.startedAt, completedAt: room.completedAt,
+        zones: room.zones, chat: room.chat, stats: room.stats, members: [...room.members], banned: [...room.banned],
+        groups: [...room.groups.values()].map(g => [g.id, g.x, g.y, g.r, g.placed ? 1 : 0, g.pieces]),
+    };
+}
+
+function hydrate(d) {
+    const room = {
+        ...d, pw: d.img.w / d.cols, ph: d.img.h / d.rows,
+        members: new Set(d.members || []), banned: new Set(d.banned || []),
+        chat: d.chat || [], stats: d.stats || {}, clients: new Map(),
+        dirtyMoves: new Set(), dirtyCursors: new Set(), dirty: false, lastOrganize: 0,
+    };
+    room.groups = new Map();
+    room.pieceGroup = new Int32Array(pieceCount(room));
+    for (const [id, x, y, r, placed, pieces] of d.groups) {
+        room.groups.set(id, { id, x, y, r, placed: !!placed, pieces, held: 0, pocket: false, heldAt: 0 });
+        for (const p of pieces) room.pieceGroup[p] = id;
+    }
+    return room;
+}
+
+async function saveRoom(room) {
+    room.dirty = false;
+    const file = path.join(ROOM_DIR, `${room.id}.json`);
+    await fsp.writeFile(file + '.tmp', JSON.stringify(roomToDisk(room)));
+    await fsp.rename(file + '.tmp', file);
+}
+
+async function deleteRoom(room, reason) {
+    for (const c of room.clients.values()) { send(c.ws, { t: 'gone', reason }); c.ws.close(4004, 'gone'); }
+    rooms.delete(room.id);
+    await fsp.rm(path.join(ROOM_DIR, `${room.id}.json`), { force: true }).catch(() => {});
+    await fsp.rm(path.join(IMG_DIR, room.img.file), { force: true }).catch(() => {});
+    await fsp.rm(path.join(IMG_DIR, room.img.thumb), { force: true }).catch(() => {});
+}
+
+function imgUrl(file) { return `/api/puzzles/img/${file}`; }
+
+function publicMeta(room) {
+    return {
+        id: room.id, name: room.name, w: room.img.w, h: room.img.h, cols: room.cols, rows: room.rows, seed: room.seed,
+        img: imgUrl(room.img.file), thumb: imgUrl(room.img.thumb), credit: room.credit || null,
+        hard: room.hard, mystery: room.mystery, maxPlayers: room.maxPlayers, hasPassword: !!room.password,
+        registeredOnly: room.registeredOnly, visibility: room.visibility, groupId: room.groupId || null,
+        groupName: room.groupId ? groups.get(room.groupId)?.name || null : null,
+        locked: room.locked, chatDisabled: room.chatDisabled, createdAt: room.createdAt,
+        startedAt: room.startedAt, completedAt: room.completedAt, ownerName: room.ownerName,
+    };
+}
+function ownerMeta(room) { return { ...publicMeta(room), password: room.password || '', obsKey: room.obsKey }; }
+
+function playerCount(room) { let n = 0; for (const c of room.clients.values()) if (!c.spectator) n++; return n; }
+
+function summary(room) {
+    return {
+        id: room.id, name: room.name, thumb: room.mystery ? null : imgUrl(room.img.thumb),
+        pieces: pieceCount(room), cols: room.cols, rows: room.rows, players: playerCount(room),
+        maxPlayers: room.maxPlayers, progress: progressOf(room), hard: room.hard, mystery: room.mystery,
+        hasPassword: !!room.password, registeredOnly: room.registeredOnly, visibility: room.visibility,
+        groupId: room.groupId || null, groupName: room.groupId ? groups.get(room.groupId)?.name || null : null,
+        createdAt: room.createdAt, lastActive: room.lastActive, startedAt: room.startedAt,
+        completedAt: room.completedAt, ownerName: room.ownerName, locked: room.locked,
+        credit: room.credit || null,
+        playerList: [...room.clients.values()].filter(c => !c.spectator).slice(0, 8).map(c => ({ name: c.name, color: c.color })),
+    };
+}
+
+function statsList(room) {
+    return Object.values(room.stats).filter(s => s.c > 0).sort((a, b) => b.c - a.c).slice(0, 50)
+        .map(s => ({ name: s.name, color: s.color, c: s.c }));
+}
+
+// ── Groups / communities ────────────────────────────────────────────────────
+function groupView(g, uid) {
+    const member = uid ? g.members[uid] : null;
+    return {
+        id: g.id, name: g.name, description: g.description, emoji: g.emoji, color: g.color,
+        visibility: g.visibility, createdAt: g.createdAt, ownerName: g.ownerName,
+        memberCount: Object.keys(g.members).length,
+        role: member ? member.role : null,
+        code: member && (member.role === 'owner' || member.role === 'mod') ? g.code : undefined,
+        members: (g.visibility === 'public' || member)
+            ? Object.entries(g.members).map(([id, m]) => ({ uid: id, name: m.name, role: m.role, joinedAt: m.joinedAt })).sort((a, b) => a.joinedAt - b.joinedAt).slice(0, 300)
+            : undefined,
+    };
+}
+function isGroupMod(groupId, user) {
+    if (!groupId || !user) return false;
+    const g = groups.get(groupId);
+    const m = g?.members[user.uid];
+    return !!m && (m.role === 'owner' || m.role === 'mod');
+}
+function isGroupMember(groupId, user) { return !!(user && groups.get(groupId)?.members[user.uid]); }
+
+async function saveGroups() {
+    groupsDirty = false;
+    await fsp.writeFile(GROUPS_FILE + '.tmp', JSON.stringify([...groups.values()]));
+    await fsp.rename(GROUPS_FILE + '.tmp', GROUPS_FILE);
+}
+
+// ── HTTP ────────────────────────────────────────────────────────────────────
+function clientIp(req) { return req.headers['fly-client-ip'] || req.socket.remoteAddress || '?'; }
+
+async function handleHttp(req, res, url) {
+    const p = url.pathname;
+    if (!started) return sendJson(res, 503, { error: 'Puzzles are starting up, try again in a moment.' });
+
+    const im = /^\/api\/puzzles\/img\/([A-Za-z0-9]{6,20}(?:_t)?\.jpg)$/.exec(p);
+    if (im && req.method === 'GET') {
+        const file = path.join(IMG_DIR, im[1]);
+        const st = await fsp.stat(file).catch(() => null);
+        if (!st) return sendJson(res, 404, { error: 'Not found' });
+        res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': st.size, 'Cache-Control': 'public, max-age=31536000, immutable' });
+        fs.createReadStream(file).pipe(res);
+        return;
+    }
+
+    if (p === '/api/puzzles' && req.method === 'GET') {
+        const group = url.searchParams.get('group');
+        if (group) {
+            const g = groups.get(group);
+            if (!g) return sendJson(res, 404, { error: 'That group doesn\'t exist.' });
+            const user = await verifyToken(bearer(req));
+            if (g.visibility === 'private' && !isGroupMember(group, user) && !user?.admin) return sendJson(res, 403, { error: 'Join this group to see its puzzles.' });
+            const list = [...rooms.values()].filter(r => r.groupId === group).sort((a, b) => b.lastActive - a.lastActive).map(summary);
+            return sendJson(res, 200, { rooms: list });
+        }
+        const ids = (url.searchParams.get('ids') || '').split(',').filter(x => /^[A-Za-z0-9]{6,16}$/.test(x)).slice(0, 60);
+        if (ids.length) return sendJson(res, 200, { rooms: ids.map(id => rooms.get(id)).filter(Boolean).map(summary) });
+        const list = [...rooms.values()].filter(r => r.visibility === 'public')
+            .sort((a, b) => (playerCount(b) - playerCount(a)) || (!!a.completedAt - !!b.completedAt) || (b.lastActive - a.lastActive))
+            .slice(0, 120).map(summary);
+        let online = 0;
+        for (const r of rooms.values()) online += playerCount(r);
+        return sendJson(res, 200, { rooms: list, online, total: rooms.size });
+    }
+
+    if (p === '/api/puzzles' && req.method === 'POST') return createRoom(req, res);
+
+    const rm = /^\/api\/puzzles\/([A-Za-z0-9]{6,16})$/.exec(p);
+    if (rm && req.method === 'GET') {
+        const room = rooms.get(rm[1]);
+        if (!room) return sendJson(res, 404, { error: 'This puzzle doesn\'t exist or has expired.' });
+        return sendJson(res, 200, { room: summary(room) });
+    }
+
+    if (p.startsWith('/api/puzzle-groups')) return handleGroups(req, res, url);
+    return sendJson(res, 404, { error: 'Not found' });
+}
+
+async function createRoom(req, res) {
+    const ip = clientIp(req);
+    let body;
+    try { body = await readBody(req, MAX_IMAGE_BYTES * 1.5); } catch { return sendJson(res, 413, { error: 'That image is too big. Try a smaller one.' }); }
+    const user = await verifyToken(bearer(req));
+    if (!user?.admin) {
+        const hits = (createHits.get(ip) || []).filter(t => t > Date.now() - HOUR);
+        if (hits.length >= CREATE_PER_HOUR) return sendJson(res, 429, { error: 'You\'ve made a lot of puzzles this hour. Try again a bit later.' });
+        hits.push(Date.now()); createHits.set(ip, hits);
+    }
+    if (rooms.size >= MAX_ROOMS) {
+        // Make space by dropping the oldest finished/empty room
+        const old = [...rooms.values()].filter(r => !r.clients.size).sort((a, b) => (!!b.completedAt - !!a.completedAt) || a.lastActive - b.lastActive)[0];
+        if (!old) return sendJson(res, 503, { error: 'Too many puzzles are running right now. Try again later.' });
+        await deleteRoom(old, 'expired');
+    }
+
+    const cols = Math.round(num(body.cols)), rows = Math.round(num(body.rows));
+    const w = Math.round(num(body.w)), h = Math.round(num(body.h));
+    if (cols < 2 || rows < 2 || cols > 80 || rows > 80 || cols * rows < MIN_PIECES || cols * rows > MAX_PIECES)
+        return sendJson(res, 400, { error: `Pick between ${MIN_PIECES} and ${MAX_PIECES} pieces.` });
+    if (w < 100 || h < 100 || w > MAX_IMAGE_SIDE || h > MAX_IMAGE_SIDE) return sendJson(res, 400, { error: 'That image is too small or too large.' });
+    const pieceAspect = (w / cols) / (h / rows);
+    if (pieceAspect < 0.5 || pieceAspect > 2) return sendJson(res, 400, { error: 'Those piece counts don\'t fit the picture.' });
+
+    const decode = (s) => {
+        const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(String(s || ''));
+        if (!m) return null;
+        const b = Buffer.from(m[1], 'base64');
+        return b.length > 0 && b.length <= MAX_IMAGE_BYTES && b[0] === 0xff && b[1] === 0xd8 ? b : null;
+    };
+    const img = decode(body.image), thumb = decode(body.thumb);
+    if (!img || !thumb) return sendJson(res, 400, { error: 'Couldn\'t read that image. Try another one.' });
+    if (loadImage) {
+        try {
+            const im = await loadImage(img);
+            if (Math.abs(im.width - w) > 2 || Math.abs(im.height - h) > 2) return sendJson(res, 400, { error: 'The image size doesn\'t match. Try again.' });
+        } catch { return sendJson(res, 400, { error: 'Couldn\'t read that image. Try another one.' }); }
+    }
+
+    const visibility = ['public', 'unlisted', 'group'].includes(body.visibility) ? body.visibility : 'public';
+    let groupId = null;
+    if (body.groupId) {
+        if (!groups.has(body.groupId)) return sendJson(res, 400, { error: 'That group doesn\'t exist.' });
+        if (!isGroupMember(body.groupId, user)) return sendJson(res, 403, { error: 'Join the group before making puzzles in it.' });
+        groupId = body.groupId;
+    }
+    if (visibility === 'group' && !groupId) return sendJson(res, 400, { error: 'Pick a group for a group-only puzzle.' });
+
+    let id; do { id = rid(8); } while (rooms.has(id));
+    const now = Date.now();
+    const zones = Array.isArray(body.zones) && body.zones.length === cols * rows ? body.zones.map(z => clamp(Math.round(num(z)), 0, 8)) : null;
+    const room = {
+        id, name: clean(body.name, 60) || 'Untitled puzzle', createdAt: now, lastActive: now,
+        ownerUid: user?.uid || null, ownerName: clean(body.ownerName, 24) || user?.name || 'Guest',
+        ownerKey: rid(24), obsKey: rid(16),
+        img: { file: `${id}.jpg`, thumb: `${id}_t.jpg`, w, h },
+        credit: body.credit && body.credit.name ? { name: clean(body.credit.name, 60), url: /^https:\/\//.test(body.credit.url || '') ? String(body.credit.url).slice(0, 300) : null } : null,
+        cols, rows, pw: w / cols, ph: h / rows, seed: crypto.randomInt(1, 2 ** 31 - 1),
+        hard: !!body.hard, mystery: !!body.mystery,
+        maxPlayers: clamp(Math.round(num(body.maxPlayers, 10)), 1, MAX_PLAYERS),
+        password: clean(body.password, 40), registeredOnly: !!body.registeredOnly,
+        visibility, groupId, locked: false, chatDisabled: false, startedAt: null, completedAt: null,
+        zones, chat: [], stats: {}, members: new Set(), banned: new Set(), clients: new Map(),
+        dirtyMoves: new Set(), dirtyCursors: new Set(), dirty: true, lastOrganize: 0,
+    };
+    if (typeof body.clientId === 'string' && /^[A-Za-z0-9_-]{8,40}$/.test(body.clientId)) room.members.add(body.clientId);
+    if (user) room.members.add('u:' + user.uid);
+    freshGroups(room);
+    await fsp.writeFile(path.join(IMG_DIR, room.img.file), img);
+    await fsp.writeFile(path.join(IMG_DIR, room.img.thumb), thumb);
+    rooms.set(id, room);
+    await saveRoom(room);
+    console.log(`[Puzzles] Created ${id} (${cols}x${rows}${room.hard ? ', hard' : ''}${room.mystery ? ', mystery' : ''}) by ${room.ownerName}`);
+    return sendJson(res, 200, { id, ownerKey: room.ownerKey, obsKey: room.obsKey });
+}
+
+async function handleGroups(req, res, url) {
+    const p = url.pathname;
+    const user = await verifyToken(bearer(req));
+    const needUser = () => { sendJson(res, 401, { error: 'Sign in to use groups.' }); return null; };
+
+    if (p === '/api/puzzle-groups' && req.method === 'GET') {
+        const mine = url.searchParams.get('mine') === '1';
+        let list = [...groups.values()];
+        if (mine) { if (!user) return needUser(); list = list.filter(g => g.members[user.uid]); }
+        else list = list.filter(g => g.visibility === 'public' || (user && g.members[user.uid]));
+        const roomCounts = new Map();
+        for (const r of rooms.values()) if (r.groupId) roomCounts.set(r.groupId, (roomCounts.get(r.groupId) || 0) + 1);
+        return sendJson(res, 200, {
+            groups: list.sort((a, b) => Object.keys(b.members).length - Object.keys(a.members).length).slice(0, 200)
+                .map(g => ({ ...groupView(g, user?.uid), members: undefined, rooms: roomCounts.get(g.id) || 0 })),
+        });
+    }
+    if (p === '/api/puzzle-groups' && req.method === 'POST') {
+        if (!user) return needUser();
+        let body; try { body = await readBody(req, 20_000); } catch { return sendJson(res, 400, { error: 'Bad request' }); }
+        const owned = [...groups.values()].filter(g => g.members[user.uid]?.role === 'owner').length;
+        if (owned >= 10 && !user.admin) return sendJson(res, 400, { error: 'You can own up to 10 groups.' });
+        const name = clean(body.name, 40);
+        if (name.length < 2) return sendJson(res, 400, { error: 'Give your group a name.' });
+        let id; do { id = rid(8); } while (groups.has(id));
+        const g = {
+            id, name, description: clean(body.description, 300), emoji: clean(body.emoji, 8) || '🧩',
+            color: hexColor(body.color, '#fb7c37'), visibility: body.visibility === 'private' ? 'private' : 'public',
+            code: rid(8), ownerUid: user.uid, ownerName: clean(body.ownerName, 24) || user.name, createdAt: Date.now(),
+            members: { [user.uid]: { name: clean(body.ownerName, 24) || user.name, role: 'owner', joinedAt: Date.now() } },
+        };
+        groups.set(id, g); groupsDirty = true;
+        return sendJson(res, 200, { group: groupView(g, user.uid) });
+    }
+    const m = /^\/api\/puzzle-groups\/([A-Za-z0-9]{6,16})(\/join|\/leave|\/kick|\/role|\/code)?$/.exec(p);
+    if (!m) return sendJson(res, 404, { error: 'Not found' });
+    const g = groups.get(m[1]);
+    if (!g) return sendJson(res, 404, { error: 'That group doesn\'t exist.' });
+    const action = m[2];
+    const me = user ? g.members[user.uid] : null;
+    const canMod = !!user && ((me && (me.role === 'owner' || me.role === 'mod')) || user.admin);
+
+    if (!action && req.method === 'GET') {
+        const code = url.searchParams.get('code');
+        if (g.visibility === 'private' && !me && !user?.admin && !safeEq(code, g.code))
+            return sendJson(res, 200, { group: { id: g.id, name: g.name, emoji: g.emoji, color: g.color, visibility: g.visibility, locked: true, memberCount: Object.keys(g.members).length } });
+        return sendJson(res, 200, { group: groupView(g, user?.uid) });
+    }
+    if (!action && req.method === 'PATCH') {
+        if (!canMod) return sendJson(res, 403, { error: 'Only group mods can change this.' });
+        let body; try { body = await readBody(req, 20_000); } catch { return sendJson(res, 400, { error: 'Bad request' }); }
+        if (body.name !== undefined) { const n = clean(body.name, 40); if (n.length >= 2) g.name = n; }
+        if (body.description !== undefined) g.description = clean(body.description, 300);
+        if (body.emoji !== undefined) g.emoji = clean(body.emoji, 8) || g.emoji;
+        if (body.color !== undefined) g.color = hexColor(body.color, g.color);
+        if (body.visibility !== undefined) g.visibility = body.visibility === 'private' ? 'private' : 'public';
+        groupsDirty = true;
+        return sendJson(res, 200, { group: groupView(g, user.uid) });
+    }
+    if (!action && req.method === 'DELETE') {
+        if (!user || (g.ownerUid !== user.uid && !user.admin)) return sendJson(res, 403, { error: 'Only the owner can delete the group.' });
+        groups.delete(g.id); groupsDirty = true;
+        for (const r of rooms.values()) if (r.groupId === g.id) { r.groupId = null; if (r.visibility === 'group') r.visibility = 'unlisted'; r.dirty = true; }
+        return sendJson(res, 200, { ok: true });
+    }
+    if (!user) return needUser();
+    let body = {};
+    if (req.method === 'POST') { try { body = await readBody(req, 20_000); } catch { return sendJson(res, 400, { error: 'Bad request' }); } }
+    if (action === '/join' && req.method === 'POST') {
+        if (me) return sendJson(res, 200, { group: groupView(g, user.uid) });
+        if (g.visibility === 'private' && !safeEq(body.code, g.code) && !user.admin) return sendJson(res, 403, { error: 'This group is private. You need an invite link.' });
+        if (Object.keys(g.members).length >= 2000) return sendJson(res, 400, { error: 'This group is full.' });
+        g.members[user.uid] = { name: clean(body.name, 24) || user.name, role: 'member', joinedAt: Date.now() };
+        groupsDirty = true;
+        return sendJson(res, 200, { group: groupView(g, user.uid) });
+    }
+    if (action === '/leave' && req.method === 'POST') {
+        if (!me) return sendJson(res, 200, { ok: true });
+        if (me.role === 'owner') return sendJson(res, 400, { error: 'Owners can\'t leave. Delete the group instead.' });
+        delete g.members[user.uid]; groupsDirty = true;
+        return sendJson(res, 200, { ok: true });
+    }
+    if (action === '/kick' && req.method === 'POST') {
+        const target = g.members[body.uid];
+        if (!canMod || !target || target.role === 'owner') return sendJson(res, 403, { error: 'You can\'t remove that member.' });
+        if (target.role === 'mod' && me?.role !== 'owner' && !user.admin) return sendJson(res, 403, { error: 'Only the owner can remove mods.' });
+        delete g.members[body.uid]; groupsDirty = true;
+        return sendJson(res, 200, { group: groupView(g, user.uid) });
+    }
+    if (action === '/role' && req.method === 'POST') {
+        const target = g.members[body.uid];
+        if ((me?.role !== 'owner' && !user.admin) || !target || target.role === 'owner') return sendJson(res, 403, { error: 'Only the owner can change roles.' });
+        target.role = body.role === 'mod' ? 'mod' : 'member'; groupsDirty = true;
+        return sendJson(res, 200, { group: groupView(g, user.uid) });
+    }
+    if (action === '/code' && req.method === 'POST') {
+        if (!canMod) return sendJson(res, 403, { error: 'Only group mods can do that.' });
+        g.code = rid(8); groupsDirty = true;
+        return sendJson(res, 200, { group: groupView(g, user.uid) });
+    }
+    return sendJson(res, 404, { error: 'Not found' });
+}
+
+// ── WebSocket ───────────────────────────────────────────────────────────────
+function send(ws, obj) {
+    if (ws.readyState === 1) ws.send(typeof obj === 'string' ? obj : JSON.stringify(obj));
+}
+function broadcast(room, obj, except) {
+    const data = JSON.stringify(obj);
+    for (const c of room.clients.values()) if (c !== except) send(c.ws, data);
+}
+function playerView(c) {
+    return { pid: c.pid, name: c.name, color: c.color, cursor: c.cursor, owner: c.mod, verified: !!c.user, x: c.x, y: c.y };
+}
+function pushChat(room, msg) {
+    room.chat.push(msg);
+    if (room.chat.length > CHAT_KEEP) room.chat.splice(0, room.chat.length - CHAT_KEEP);
+    room.dirty = true;
+    broadcast(room, { t: 'chat', m: msg });
+}
+function sysChat(room, text) { pushChat(room, { id: rid(6), sys: true, text, ts: Date.now() }); }
+
+function release(room, c) {
+    const freed = [];
+    for (const g of room.groups.values()) if (g.held === c.pid) { g.held = 0; g.pocket = false; freed.push(g.id); }
+    if (freed.length) broadcast(room, { t: 'rel', g: freed });
+}
+
+function tryMerge(room, g) {
+    const tol = Math.min(room.pw, room.ph) * 0.3;
+    const absorbed = [];
+    let cur = g;
+    if (!cur.placed && cur.r === 0 && Math.hypot(cur.x, cur.y) < tol) { cur.x = 0; cur.y = 0; cur.placed = true; }
+    const { cols, rows } = room;
+    let changed = true;
+    while (changed) {
+        changed = false;
+        outer: for (const p of cur.pieces) {
+            const c = p % cols, rw = Math.floor(p / cols);
+            const ns = [];
+            if (c > 0) ns.push(p - 1);
+            if (c < cols - 1) ns.push(p + 1);
+            if (rw > 0) ns.push(p - cols);
+            if (rw < rows - 1) ns.push(p + cols);
+            for (const q of ns) {
+                const og = room.groups.get(room.pieceGroup[q]);
+                if (!og || og === cur || og.held || og.r !== cur.r) continue;
+                if (Math.hypot(og.x - cur.x, og.y - cur.y) >= tol) continue;
+                let keep = og, gone = cur;
+                if (cur.placed && !og.placed) { keep = cur; gone = og; }
+                else if (og.placed === cur.placed && cur.pieces.length > og.pieces.length) { keep = cur; gone = og; }
+                const pos = cur.placed && !og.placed ? [cur.x, cur.y] : [og.x, og.y];
+                for (const pp of gone.pieces) { keep.pieces.push(pp); room.pieceGroup[pp] = keep.id; }
+                keep.placed = keep.placed || gone.placed;
+                keep.x = pos[0]; keep.y = pos[1];
+                keep.held = 0; keep.pocket = false;
+                room.groups.delete(gone.id);
+                room.dirtyMoves.delete(gone.id);
+                absorbed.push(gone.id);
+                cur = keep; changed = true;
+                break outer;
+            }
+        }
+    }
+    return { final: cur, absorbed };
+}
+
+function canAct(room, c) { return !c.spectator && (!room.locked || c.mod); }
+
+function touch(room) { room.lastActive = Date.now(); room.dirty = true; if (!room.startedAt) room.startedAt = Date.now(); }
+
+function statFor(room, c) {
+    const key = c.user ? 'u:' + c.user.uid : c.cid;
+    const s = room.stats[key] || (room.stats[key] = { name: c.name, color: c.color, c: 0 });
+    s.name = c.name; s.color = c.color;
+    return s;
+}
+
+function handleMessage(c, msg) {
+    const room = c.room;
+    if (!room || !rooms.has(room.id)) return;
+    switch (msg.t) {
+        case 'c': { // cursor
+            if (c.spectator) return;
+            c.x = r1(num(msg.x)); c.y = r1(num(msg.y));
+            room.dirtyCursors.add(c.pid);
+            return;
+        }
+        case 'g': case 'pk': { // grab / pocket
+            const g = room.groups.get(msg.g);
+            const deny = () => send(c.ws, { t: 'deny', g: msg.g, s: g ? [g.id, g.x, g.y, g.r, g.held || 0] : null });
+            if (!g || !canAct(room, c) || g.placed) return deny();
+            if (g.held && g.held !== c.pid && Date.now() - g.heldAt < HOLD_TIMEOUT && [...room.clients.values()].some(o => o.pid === g.held)) return deny();
+            if (msg.t === 'pk') {
+                let n = 0; for (const o of room.groups.values()) if (o.held === c.pid && o.pocket) n++;
+                if (n >= POCKET_MAX) return deny();
+            }
+            g.held = c.pid; g.heldAt = Date.now(); g.pocket = msg.t === 'pk';
+            broadcast(room, { t: 'h', g: g.id, p: c.pid, pk: g.pocket ? 1 : 0 });
+            return;
+        }
+        case 'm': { // move while held
+            const g = room.groups.get(msg.g);
+            if (!g || g.held !== c.pid) return;
+            g.x = r1(num(msg.x, g.x)); g.y = r1(num(msg.y, g.y));
+            if (room.hard) g.r = clamp(Math.round(num(msg.r, g.r)), 0, 3);
+            g.heldAt = Date.now();
+            room.dirtyMoves.add(g.id);
+            return;
+        }
+        case 'd': { // drop
+            const g = room.groups.get(msg.g);
+            if (!g) return;
+            if (g.held !== c.pid) return send(c.ws, { t: 'deny', g: msg.g, s: [g.id, g.x, g.y, g.r, g.held || 0] });
+            g.x = r1(num(msg.x, g.x)); g.y = r1(num(msg.y, g.y));
+            if (room.hard) g.r = clamp(Math.round(num(msg.r, g.r)), 0, 3);
+            g.held = 0; g.pocket = false;
+            room.dirtyMoves.delete(g.id);
+            touch(room);
+            const { final, absorbed } = tryMerge(room, g);
+            if (absorbed.length) statFor(room, c).c += absorbed.length;
+            broadcast(room, { t: 'd', p: c.pid, g: final.id, x: final.x, y: final.y, r: final.r, pl: final.placed ? 1 : 0, ab: absorbed, src: g.id, st: absorbed.length ? statsList(room) : undefined });
+            if (room.groups.size === 1 && !room.completedAt) {
+                room.completedAt = Date.now();
+                broadcast(room, { t: 'done', at: room.completedAt, startedAt: room.startedAt, stats: statsList(room) });
+                sysChat(room, `🎉 Puzzle complete! ${pieceCount(room)} pieces.`);
+                console.log(`[Puzzles] ${room.id} completed`);
+            }
+            return;
+        }
+        case 'act': { // organize / shuffle
+            if (!canAct(room, c)) return;
+            if (Date.now() - room.lastOrganize < 2000) return send(c.ws, { t: 'toast', text: 'Slow down a little, someone just did that.' });
+            room.lastOrganize = Date.now();
+            const a = msg.a;
+            let list;
+            if (a === 'organize') organize(room, list = looseGroups(room, 'outside', true));
+            else if (a === 'organizeAll') organize(room, list = looseGroups(room, 'all', true));
+            else if (a === 'zones') organizeZones(room, list = looseGroups(room, 'all', true));
+            else if (a === 'shuffle') scatter(room, list = looseGroups(room, 'outside', false), false);
+            else if (a === 'shuffleAll') scatter(room, list = looseGroups(room, 'all', false), false);
+            else return;
+            touch(room);
+            broadcast(room, { t: 'pos', by: c.pid, a, l: list.map(g => [g.id, g.x, g.y, g.r]) });
+            const label = { organize: 'organized the pieces outside the frame', organizeAll: 'organized all pieces', zones: 'organized the pieces by zones', shuffle: 'shuffled the pieces outside the frame', shuffleAll: 'shuffled all pieces' }[a];
+            sysChat(room, `${c.name} ${label}`);
+            return;
+        }
+        case 'chat': {
+            if (c.spectator) return;
+            if (room.chatDisabled && !c.mod) return send(c.ws, { t: 'toast', text: 'Chat is turned off in this room.' });
+            const text = clean(msg.text, 300);
+            if (!text) return;
+            if (Date.now() - c.lastChat < 600) return;
+            c.lastChat = Date.now();
+            pushChat(room, { id: rid(6), p: c.pid, n: c.name, col: c.color, text, ts: Date.now(), v: c.user ? 1 : 0 });
+            return;
+        }
+        case 'prof': {
+            c.name = clean(msg.name, 24) || c.name;
+            c.color = hexColor(msg.color, c.color);
+            c.cursor = clean(msg.cursor, 24) || c.cursor;
+            if (!c.spectator) broadcast(room, { t: 'pu', p: playerView(c) });
+            return;
+        }
+        case 'ping': return send(c.ws, { t: 'pong', n: msg.n });
+        case 'mod': return handleMod(c, msg);
+    }
+}
+
+function handleMod(c, msg) {
+    const room = c.room;
+    if (!c.mod) return send(c.ws, { t: 'toast', text: 'Only the puzzle owner can do that.' });
+    const metaChanged = () => {
+        room.dirty = true;
+        for (const o of room.clients.values()) send(o.ws, { t: 'meta', meta: o.mod ? ownerMeta(room) : publicMeta(room) });
+    };
+    switch (msg.a) {
+        case 'lock': room.locked = !!msg.v; metaChanged(); sysChat(room, room.locked ? `🔒 ${c.name} locked the puzzle` : `🔓 ${c.name} unlocked the puzzle`); return;
+        case 'chat': room.chatDisabled = !msg.v; metaChanged(); sysChat(room, room.chatDisabled ? `${c.name} turned chat off` : `${c.name} turned chat on`); return;
+        case 'settings': {
+            const s = msg.s || {};
+            if (s.name !== undefined) room.name = clean(s.name, 60) || room.name;
+            if (s.maxPlayers !== undefined) room.maxPlayers = clamp(Math.round(num(s.maxPlayers, room.maxPlayers)), 1, MAX_PLAYERS);
+            if (s.password !== undefined) room.password = clean(s.password, 40);
+            if (s.registeredOnly !== undefined) room.registeredOnly = !!s.registeredOnly;
+            if (s.mystery !== undefined) room.mystery = !!s.mystery;
+            if (s.visibility !== undefined && ['public', 'unlisted', 'group'].includes(s.visibility) && (s.visibility !== 'group' || room.groupId)) room.visibility = s.visibility;
+            metaChanged();
+            return;
+        }
+        case 'kick': {
+            const target = [...room.clients.values()].find(o => o.pid === msg.p);
+            if (!target || target === c || target.mod) return;
+            room.banned.add(target.cid);
+            if (target.user) room.banned.add('u:' + target.user.uid);
+            room.dirty = true;
+            send(target.ws, { t: 'kicked' });
+            target.ws.close(4003, 'kicked');
+            sysChat(room, `${target.name} was removed by ${c.name}`);
+            return;
+        }
+        case 'restart': {
+            for (const o of room.clients.values()) release(room, o);
+            freshGroups(room);
+            room.startedAt = null; room.completedAt = null; room.stats = {}; room.dirty = true;
+            broadcast(room, { t: 'reset', groups: serializeGroups(room) });
+            sysChat(room, `${c.name} restarted the puzzle`);
+            return;
+        }
+        case 'obsKey': room.obsKey = rid(16); metaChanged(); return;
+        case 'delete': deleteRoom(room, 'deleted').catch(e => console.error('[Puzzles] delete failed:', e.message)); return;
+    }
+}
+
+async function handleJoin(c, msg) {
+    const room = rooms.get(String(msg.room || ''));
+    const fail = (code, text) => { send(c.ws, { t: 'error', code, text }); c.ws.close(4000, code); };
+    if (!room) return fail('missing', 'This puzzle doesn\'t exist or has expired.');
+    c.cid = /^[A-Za-z0-9_-]{8,40}$/.test(msg.cid || '') ? msg.cid : 'anon-' + rid(10);
+    c.user = msg.token ? await verifyToken(msg.token) : null;
+    if (c.ws.readyState !== 1) return;
+    c.name = clean(msg.name, 24) || c.user?.name || 'Guest';
+    c.color = hexColor(msg.color, '#fb7c37');
+    c.cursor = clean(msg.cursor, 24) || 'arrow';
+    const isOwner = safeEq(msg.ownerKey, room.ownerKey) || (!!c.user && c.user.uid === room.ownerUid);
+    c.mod = isOwner || !!c.user?.admin || isGroupMod(room.groupId, c.user);
+    c.spectator = !!msg.obs;
+    if (c.spectator && !safeEq(msg.obs, room.obsKey) && !c.mod) return fail('obs', 'This overlay link is wrong or was reset. Copy a new one from the puzzle\'s Share menu.');
+    const memberKey = c.user ? 'u:' + c.user.uid : null;
+    if (!c.mod && !c.spectator) {
+        if (room.banned.has(c.cid) || (memberKey && room.banned.has(memberKey))) return fail('kicked', 'You were removed from this puzzle.');
+        if (room.visibility === 'group' && !isGroupMember(room.groupId, c.user)) return fail('group', `Only members of ${groups.get(room.groupId)?.name || 'this group'} can join.`);
+        if (room.registeredOnly && !c.user) return fail('registered', 'Only signed-in players can join this puzzle.');
+        const known = room.members.has(c.cid) || (memberKey && room.members.has(memberKey));
+        if (room.password && !known && !safeEq(String(msg.pw || ''), room.password)) return fail('password', msg.pw ? 'Wrong password.' : 'This puzzle needs a password.');
+        if (playerCount(room) >= room.maxPlayers) return fail('full', `This puzzle is full (${room.maxPlayers} players).`);
+    }
+    c.pid = nextPid++;
+    c.room = room;
+    c.x = room.img.w / 2; c.y = room.img.h / 2;
+    room.clients.set(c.pid, c);
+    if (!c.spectator) {
+        room.members.add(c.cid);
+        if (memberKey) room.members.add(memberKey);
+        room.lastActive = Date.now(); room.dirty = true;
+    }
+    send(c.ws, {
+        t: 'welcome',
+        you: { pid: c.pid, mod: c.mod, owner: isOwner, spectator: c.spectator },
+        meta: c.mod ? ownerMeta(room) : publicMeta(room),
+        groups: serializeGroups(room),
+        players: [...room.clients.values()].filter(o => !o.spectator).map(playerView),
+        spectators: room.clients.size - playerCount(room),
+        chat: room.chat.slice(-80),
+        stats: statsList(room),
+    });
+    if (!c.spectator) {
+        broadcast(room, { t: 'pj', p: playerView(c) }, c);
+        sysChat(room, `${c.name} joined`);
+    } else broadcast(room, { t: 'spec', n: room.clients.size - playerCount(room) }, c);
+}
+
+function onConnection(ws, req) {
+    const c = { ws, pid: 0, room: null, ip: clientIp(req), lastChat: 0, bucket: 120, bucketAt: Date.now(), alive: true };
+    ws._tb = c;
+    ws.on('pong', () => { c.alive = true; });
+    ws.on('message', (data) => {
+        // Token bucket: 120 burst, 80/s sustained
+        const now = Date.now();
+        c.bucket = Math.min(120, c.bucket + (now - c.bucketAt) * 0.08); c.bucketAt = now;
+        if (--c.bucket < 0) return;
+        let msg;
+        try { msg = JSON.parse(data); } catch { return; }
+        if (!msg || typeof msg !== 'object') return;
+        if (!c.room) {
+            if (msg.t === 'join' && !c.joining) {
+                c.joining = true;
+                handleJoin(c, msg).catch(e => { console.error('[Puzzles] join error:', e.message); ws.close(1011); });
+            }
+            return;
+        }
+        try { handleMessage(c, msg); } catch (e) { console.error('[Puzzles] message error:', e.message); }
+    });
+    ws.on('close', () => {
+        const room = c.room;
+        if (!room || !room.clients.has(c.pid)) return;
+        room.clients.delete(c.pid);
+        release(room, c);
+        if (!c.spectator) {
+            broadcast(room, { t: 'pl', p: c.pid });
+            if (rooms.has(room.id)) sysChat(room, `${c.name} left`);
+        } else broadcast(room, { t: 'spec', n: room.clients.size - playerCount(room) });
+    });
+    ws.on('error', () => {});
+}
+
+function tick() {
+    const now = Date.now();
+    for (const room of rooms.values()) {
+        if (!room.clients.size) continue;
+        // Release holds whose holder went quiet
+        for (const g of room.groups.values()) {
+            if (g.held && now - g.heldAt > HOLD_TIMEOUT && !g.pocket) { g.held = 0; broadcast(room, { t: 'rel', g: [g.id] }); }
+        }
+        if (!room.dirtyMoves.size && !room.dirtyCursors.size) continue;
+        const msg = { t: 'tk' };
+        if (room.dirtyCursors.size) {
+            msg.c = [];
+            for (const pid of room.dirtyCursors) { const o = room.clients.get(pid); if (o) msg.c.push([pid, o.x, o.y]); }
+            room.dirtyCursors.clear();
+        }
+        if (room.dirtyMoves.size) {
+            msg.m = [];
+            for (const id of room.dirtyMoves) { const g = room.groups.get(id); if (g) msg.m.push([id, g.x, g.y, g.r]); }
+            room.dirtyMoves.clear();
+            room.dirty = true;
+        }
+        const data = JSON.stringify(msg);
+        for (const o of room.clients.values()) {
+            if (o.ws.bufferedAmount > 4 * 1024 * 1024) continue; // slow connection: skip a frame
+            send(o.ws, data);
+        }
+    }
+}
+
+async function saveAll() {
+    for (const room of rooms.values()) if (room.dirty) await saveRoom(room).catch(e => console.error(`[Puzzles] save ${room.id} failed:`, e.message));
+    if (groupsDirty) await saveGroups().catch(e => console.error('[Puzzles] groups save failed:', e.message));
+}
+
+async function expire() {
+    const now = Date.now();
+    for (const room of [...rooms.values()]) {
+        if (room.clients.size) continue;
+        if ((room.completedAt && now - Math.max(room.completedAt, room.lastActive) > DONE_EXPIRE) || now - room.lastActive > IDLE_EXPIRE) {
+            console.log(`[Puzzles] Expired ${room.id}`);
+            await deleteRoom(room, 'expired');
+        }
+    }
+    for (const [ip, hits] of createHits) if (!hits.some(t => t > now - HOUR)) createHits.delete(ip);
+}
+
+async function load() {
+    await fsp.mkdir(ROOM_DIR, { recursive: true });
+    await fsp.mkdir(IMG_DIR, { recursive: true });
+    for (const f of await fsp.readdir(ROOM_DIR)) {
+        if (!f.endsWith('.json')) continue;
+        try { const room = hydrate(JSON.parse(await fsp.readFile(path.join(ROOM_DIR, f), 'utf8'))); rooms.set(room.id, room); }
+        catch (e) { console.error(`[Puzzles] skipping unreadable room ${f}:`, e.message); }
+    }
+    try { for (const g of JSON.parse(await fsp.readFile(GROUPS_FILE, 'utf8'))) groups.set(g.id, g); }
+    catch (e) { if (e.code !== 'ENOENT') console.error('[Puzzles] groups load failed:', e.message); }
+    console.log(`[Puzzles] Loaded ${rooms.size} rooms, ${groups.size} groups`);
+}
+
+/** Hook the puzzle API into an existing http.Server (the recorder's). */
+function attachPuzzles(server) {
+    const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
+    wss.on('connection', onConnection);
+    server.on('upgrade', (req, socket, head) => {
+        const url = new URL(req.url, 'http://x');
+        if (url.pathname !== '/api/puzzle-ws' || !started) { socket.destroy(); return; }
+        wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req));
+    });
+    setInterval(() => {
+        for (const ws of wss.clients) { const c = ws._tb; if (c && !c.alive) { ws.terminate(); continue; } if (c) c.alive = false; ws.ping(); }
+    }, 25 * SEC).unref();
+    load().then(() => {
+        started = true;
+        setInterval(tick, TICK_MS).unref();
+        setInterval(() => saveAll(), SAVE_MS).unref();
+        setInterval(() => expire().catch(e => console.error('[Puzzles] expire failed:', e.message)), 10 * MIN).unref();
+    }).catch(e => console.error('[Puzzles] startup failed:', e.message));
+}
+
+async function flushPuzzles() {
+    for (const room of rooms.values()) room.dirty = true;
+    await saveAll();
+}
+
+function isPuzzlePath(p) { return p.startsWith('/api/puzzles') || p.startsWith('/api/puzzle-groups'); }
+
+module.exports = { attachPuzzles, handlePuzzleHttp: handleHttp, flushPuzzles, isPuzzlePath };

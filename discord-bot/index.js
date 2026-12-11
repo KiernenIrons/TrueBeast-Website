@@ -399,6 +399,7 @@ async function partyReact(msg) {
 
 // ── Latest update notes (shown via /bot-updates) ─────────────────────────────
 const UPDATE_NOTES = [
+    { name: '🧩 Multiplayer jigsaw puzzles', value: 'New on truebeast.io/games/puzzles: turn any picture into a jigsaw and solve it live with friends. Chat, custom cursors, hard mode, groups and OBS overlays included.' },
     { name: '🔐 Locked-down bot data', value: 'Beast Bot now signs in with its own account when it saves anything. Stats, streaks and giveaway entries can only be changed by the bot and the admins.' },
     { name: '🛡️ AutoMod now shows what was actually said', value: 'When AutoMod blocks a message, the mod log now shows the full message, the rule it broke, the word that matched and the channel.' },
     { name: '🔒 AutoMod hits now mean quarantine', value: 'Getting blocked by AutoMod once now quarantines you. The quarantine channel tells you exactly what you sent and why, and you can reply there to explain.' },
@@ -16297,6 +16298,7 @@ async function flushBeforeExit() {
     console.log('[BeastBot] Flushing state before shutdown...');
     // First, so live recordings are safely on disk well inside the 30s kill timeout
     await flushRecorder().catch(e => console.error('[Recorder] Shutdown flush failed:', e.message));
+    await require('./puzzles').flushPuzzles().catch(e => console.error('[Puzzles] Shutdown save failed:', e.message));
     // Credit any remaining voice time into in-memory before snapshot
     for (const [uid] of voiceStartTimes) creditVoiceTime(uid);
     // Save to Discord backup channel only — do NOT write Firestore on shutdown.
