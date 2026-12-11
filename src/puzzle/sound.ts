@@ -16,9 +16,10 @@ export const SOUND_ACTIONS: [PuzzleSound, string, string][] = [
   ['party', 'Puzzle finished', 'The last piece goes in'],
 ];
 
-/** 'synth' = built-in click. Defaults for everyone; per-browser picks override them. */
+/** Defaults for everyone; per-browser picks override them. ('synth', the old built-in click, is only a fallback if a file fails.) */
 export const DEFAULT_SOUND_PICKS: Record<PuzzleSound, string> = {
-  pick: 'synth', drop: 'synth', snap: 'synth', frame: 'synth', chat: 'synth', join: 'synth', party: 'party/party_horn',
+  pick: 'clicks/classic_click', drop: 'clicks/ball_tap', snap: 'pops/hard_pop_click', frame: 'pops/dry_pop',
+  chat: 'pops/message_pop', join: 'wins/quick_tone', party: 'party/happy_party_horn',
 };
 
 const PICK_KEY = 'tb-puzzle-sounds';
@@ -28,7 +29,7 @@ function loadPicks(): Record<PuzzleSound, string> {
   try {
     const raw = JSON.parse(localStorage.getItem(PICK_KEY) || '{}');
     const out = { ...DEFAULT_SOUND_PICKS };
-    for (const k of Object.keys(out) as PuzzleSound[]) if (raw[k] === 'synth' || isLibrarySound(raw[k])) out[k] = raw[k];
+    for (const k of Object.keys(out) as PuzzleSound[]) if (isLibrarySound(raw[k])) out[k] = raw[k]; // old 'synth' picks fall back to the new defaults
     return out;
   } catch { return { ...DEFAULT_SOUND_PICKS }; }
 }
@@ -143,9 +144,8 @@ export function playSound(kind: PuzzleSound, mine = true) {
   const t = a.currentTime + 0.004;
   const out = a.createGain(); out.gain.value = vol; out.connect(a.destination);
   const id = picks[kind];
-  if (id !== 'synth') {
-    const buf = loadSample(a, id);
-    if (buf) return playBuffer(a, buf, id, out, t);
-  }
-  synth(kind, a, out, t); // built-in click (also the stand-in while a sample is still loading)
+  const buf = loadSample(a, id);
+  if (buf) return playBuffer(a, buf, id, out, t);
+  if (buffers.get(soundUrl(id)) === 'error') synth(kind, a, out, t); // file failed: built-in click instead
+  // otherwise it's still loading (they preload when the room opens), so stay quiet this once
 }

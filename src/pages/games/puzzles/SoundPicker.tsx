@@ -74,12 +74,11 @@ export default function PuzzleSoundPicker() {
         </div>
 
         <div className="text-sm text-gray-400 mb-3">Choosing for <span className="text-orange-400 font-semibold">{activeName}</span>. A purple dot means another action already uses that sound.</div>
-        <div className="mb-6"><div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2"><Tile id="synth" /></div></div>
 
         {GROUPS.map(pack => (
           <section key={pack.pack} className="mb-8">
-            <h2 className="font-display text-2xl text-white">{pack.label}</h2>
-            <div className="text-[11px] text-gray-500 mb-3">{pack.credit}</div>
+            <h2 className="font-display text-2xl text-white mb-3">{pack.label}</h2>
+
             <div className="space-y-4">
               {pack.groups.map(([g, ids]) => (
                 <div key={g}>
@@ -90,7 +89,7 @@ export default function PuzzleSoundPicker() {
             </div>
           </section>
         ))}
-        <p className="text-xs text-gray-500">Credits are listed under each pack.</p>
+        <p className="text-xs text-gray-500">Sound effects from Mixkit (mixkit.co).</p>
       </div>
     </PageLayout>
   );
