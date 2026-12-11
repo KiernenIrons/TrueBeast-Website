@@ -7,6 +7,7 @@ import { Helmet } from 'react-helmet-async';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { PuzzleEngine } from '@/puzzle/engine';
 import { api, apiUrl, formatDuration } from '@/puzzle/api';
+import { watchForNewVersion } from '@/lib/lazyPage';
 
 const IN_OBS = /\bOBS\//.test(navigator.userAgent);
 
@@ -20,6 +21,8 @@ export default function PuzzleOverlay() {
   const [engine, setEngine] = useState<PuzzleEngine | null>(null);
   useSyncExternalStore(useCallback((l: () => void) => engine ? engine.subscribe(l) : () => {}, [engine]), () => engine?.version ?? -1);
   const [now, setNow] = useState(Date.now());
+  // OBS keeps this page open for hours: pick up new site versions without the streamer refreshing the source
+  useEffect(() => watchForNewVersion(), []);
 
   // Stream link: ask the server which puzzle the streamer is in, every few seconds
   const live = id === 'live';

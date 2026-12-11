@@ -23,3 +23,20 @@ export function lazyPage<T extends ComponentType<any>>(load: () => Promise<{ def
     },
   ));
 }
+
+/** For pages that stay open for hours without anyone touching them (OBS browser sources): check every few minutes
+ *  whether a new version of the site went live, and reload into it. Does nothing in dev. Returns a stop function. */
+export function watchForNewVersion(everyMs = 3 * 60_000): () => void {
+  const mine = document.querySelector<HTMLScriptElement>('script[type="module"][src*="/assets/index-"]')?.src;
+  if (!mine) return () => {};
+  const myFile = new URL(mine).pathname;
+  const check = () => fetch(`/?v=${Date.now()}`, { cache: 'no-store' })
+    .then(r => (r.ok ? r.text() : ''))
+    .then(html => {
+      const live = html.match(/\/assets\/index-[\w-]+\.js/)?.[0];
+      if (live && live !== myFile) window.location.reload();
+    })
+    .catch(() => { /* offline: try again next time */ });
+  const t = setInterval(check, everyMs);
+  return () => clearInterval(t);
+}
