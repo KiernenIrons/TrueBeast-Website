@@ -260,5 +260,6 @@ export const RANGE_CSS = `
 .tb-dock-btn[data-on="1"]{background:#fb7c37;color:#1a0c08;box-shadow:0 0 18px -2px rgba(251,124,55,.75)}
 .tb-dock-btn .tb-tip{position:absolute;right:calc(100% + 10px);top:50%;transform:translateY(-50%);white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .12s;font-size:12px;font-weight:600;padding:4px 8px;border-radius:8px;background:#120a11;color:#f1e8ee;border:1px solid rgba(255,255,255,.08)}
 .tb-dock-btn:hover .tb-tip{opacity:1}
+@media (min-width:640px){.tb-dock .tb-tip{right:auto;left:50%;top:auto;bottom:calc(100% + 12px);transform:translateX(-50%)}}
 @media (hover:none){.tb-dock-btn .tb-tip{display:none}}
 `;

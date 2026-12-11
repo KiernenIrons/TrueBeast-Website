@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   Image as ImageIcon, Users, Maximize, Minimize, ChevronUp, ChevronDown, LayoutGrid,
   Shuffle, Sparkles, Crosshair, Lock, Unlock, MessageSquare, MessageSquareOff, RotateCcw, ExternalLink, X, Copy,
-  Check, Send, Crown, UserPlus, Tv, ArrowLeft, Plus, Minus, Expand, BadgeCheck, Timer, Trophy, Ghost, UserMinus, HelpCircle,
+  Check, Send, Crown, UserPlus, ChevronLeft, ChevronRight, Tv, ArrowLeft, Plus, Minus, Expand, BadgeCheck, Timer, Trophy, Ghost, UserMinus, HelpCircle,
   Dices, KeyRound, Eye, EyeOff, Wand2, Palette, Rows3, SlidersHorizontal,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
@@ -13,7 +13,6 @@ import { PuzzleEngine, type EngineEvent } from '@/puzzle/engine';
 import { apiUrl, addRecentRoom, formatDuration, getRoomKeys, forgetRecentRoom } from '@/puzzle/api';
 import { getSettings, setSettings, subscribeSettings, useProfile, useSettings, keyLabel } from '@/puzzle/settings';
 import { usePuzzleAccount } from '@/puzzle/account';
-import { cursorDef } from '@/puzzle/cursors';
 import SettingsModal from './SettingsModal';
 import { panel, iconBtn, fieldCls, primaryBtn, ghostBtn, Modal, ProfileEditor, CursorSwatch, RANGE_CSS, Check2, Eyebrow } from './ui';
 
@@ -85,10 +84,10 @@ function Tile({ icon, label, k, onClick, disabled }: { icon: ReactNode; label: s
   );
 }
 
-/** Panel that slides out to the left of the dock. */
+/** Panel that opens above the tool bar (to its left on phones). */
 function Flyout({ title, children, width = 'w-[300px]', action }: { title: ReactNode; children: ReactNode; width?: string; action?: ReactNode }) {
   return (
-    <div className={`${panel} tb-pop absolute right-full mr-3 top-0 ${width} max-w-[calc(100vw-76px)] max-h-[calc(100vh-24px)] overflow-y-auto tb-scroll`}>
+    <div className={`${panel} tb-pop absolute right-full mr-3 bottom-0 sm:right-0 sm:mr-0 sm:bottom-full sm:mb-3 ${width} max-w-[calc(100vw-76px)] sm:max-w-[calc(100vw-24px)] max-h-[calc(100vh-90px)] overflow-y-auto tb-scroll`}>
       <div className="tb-glowtop flex items-center justify-between gap-2 px-4 pt-3.5 pb-2.5">
         <div className="tb-display text-[19px] text-white">{title}</div>
         {action}
@@ -296,7 +295,6 @@ export default function PuzzleRoom() {
   const ready = status === 'ready';
   const you = engine?.you;
   const mod = !!you?.mod;
-  const players = engine ? [...engine.players.values()] : [];
   void v;
 
   return (
@@ -321,7 +319,7 @@ export default function PuzzleRoom() {
 
       {/* Header card: menu badge, name, progress, timer */}
       <div className="absolute top-3 left-3 z-30" data-pop>
-        <div className={`${panel} flex items-center gap-3 p-2 pr-4 w-[min(320px,calc(100vw-88px))]`}>
+        <div className={`${panel} flex items-center gap-3 p-2 pr-4 w-[min(320px,calc(100vw-130px))] sm:w-[320px]`}>
           <button type="button" onClick={() => setPop(pop === 'menu' ? null : 'menu')} aria-label="Menu"
             className={`h-12 w-12 shrink-0 rounded-xl flex items-center justify-center transition-all ${pop === 'menu' ? 'bg-[#fb7c37] shadow-[0_0_18px_rgba(251,124,55,0.7)]' : 'bg-gradient-to-br from-[#3a2238] to-[#241622] hover:from-[#4b2741]'}`}>
             <img src="/assets/logos/tb.png" alt="TrueBeast" className="h-8 w-8 object-contain" />
@@ -341,21 +339,28 @@ export default function PuzzleRoom() {
         )}
       </div>
 
-      {/* Dock (right side) */}
-      <div className="absolute top-3 right-3 z-30 flex flex-col items-end" data-pop>
+      {/* Players + their stats (top right) */}
+      {engine && ready && <div className="absolute top-3 right-3 z-30"><Roster engine={engine} onInvite={() => setPop('share')} /></div>}
+
+      {/* Tool bar (bottom right): a row on desktop, a column on phones */}
+      <div className="absolute bottom-3 right-3 z-30 flex flex-col sm:flex-row items-end gap-1.5" data-pop>
+        <button type="button" onClick={() => { setDockHidden(h => !h); setPop(null); }}
+          className={`${panel} h-7 w-[54px] sm:h-[54px] sm:w-7 flex items-center justify-center text-[#c5b1bf] hover:text-white`} aria-label={dockHidden ? 'Show tools' : 'Hide tools'}>
+          <span className="sm:hidden">{dockHidden ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</span>
+          <span className="hidden sm:inline">{dockHidden ? <ChevronLeft size={14} /> : <ChevronRight size={14} />}</span>
+        </button>
         <div className="relative">
           {!dockHidden && (
-            <div className={`${panel} flex flex-col items-center gap-1 p-1.5`}>
+            <div className={`${panel} tb-dock flex flex-col sm:flex-row items-center gap-1 p-1.5`}>
               <DockBtn tip="Sort & find pieces" on={pop === 'org'} onClick={() => setPop(pop === 'org' ? null : 'org')}><Wand2 size={19} /></DockBtn>
               <DockBtn tip={meta?.mystery ? 'Mystery puzzle: no picture' : `Picture (${keyLabel(settings.controls.keys.preview)})`} on={showPreview} disabled={!meta || meta.mystery} onClick={() => setShowPreview(p => !p)}><ImageIcon size={19} /></DockBtn>
               <DockBtn tip="Table colour" on={pop === 'bg'} onClick={() => setPop(pop === 'bg' ? null : 'bg')}>
                 <span className="h-[18px] w-[18px] rounded-md ring-2 ring-white/50" style={{ background: settings.bg }} />
               </DockBtn>
-              <span className="my-0.5 h-px w-7 bg-white/10" />
-              <DockBtn tip="Players" on={pop === 'players'} onClick={() => setPop(pop === 'players' ? null : 'players')} badge={players.length}><Users size={19} /></DockBtn>
+              <span className="my-0.5 h-px w-7 sm:my-0 sm:mx-0.5 sm:h-7 sm:w-px bg-white/10" />
               <DockBtn tip="Invite & stream" on={pop === 'share'} onClick={() => setPop(pop === 'share' ? null : 'share')}><UserPlus size={19} /></DockBtn>
               <DockBtn tip="Settings" onClick={() => { setPop(null); setShowSettings(true); }}><SlidersHorizontal size={19} /></DockBtn>
-              <span className="my-0.5 h-px w-7 bg-white/10" />
+              <span className="my-0.5 h-px w-7 sm:my-0 sm:mx-0.5 sm:h-7 sm:w-px bg-white/10" />
               <DockBtn tip={`Zoom in (${keyLabel(settings.controls.keys.zoomIn)})`} onClick={() => engine?.zoomBy(1.25)} disabled={!ready}><Plus size={19} /></DockBtn>
               <DockBtn tip={`Zoom out (${keyLabel(settings.controls.keys.zoomOut)})`} onClick={() => engine?.zoomBy(0.8)} disabled={!ready}><Minus size={19} /></DockBtn>
               <DockBtn tip="Zoom to fit" onClick={() => engine?.fitAll()} disabled={!ready}><Expand size={18} /></DockBtn>
@@ -402,18 +407,9 @@ export default function PuzzleRoom() {
               </label>
             </Flyout>
           )}
-          {pop === 'players' && engine && <PlayersPanel engine={engine} onInvite={() => setPop('share')} />}
           {pop === 'share' && engine && <SharePanel engine={engine} />}
         </div>
-        <button type="button" onClick={() => { setDockHidden(h => !h); setPop(null); }}
-          className={`${panel} mt-1.5 h-6 w-[54px] flex items-center justify-center text-[#c5b1bf] hover:text-white`} aria-label={dockHidden ? 'Show tools' : 'Hide tools'}>
-          {dockHidden ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-        </button>
       </div>
-
-      {meta?.hard && ready && (
-        <div className="absolute bottom-3 right-3 z-20 tb-display text-[13px] tracking-[0.12em] rounded-full px-3 py-1 bg-gradient-to-r from-[#fb7c37] to-[#c2367a] text-[#1a0c08] shadow-[0_0_16px_-2px_rgba(251,124,55,0.6)]">Hard mode</div>
-      )}
       {engine && engine.pocket.length > 0 && (
         <div className={`${panel} absolute bottom-3 left-1/2 -translate-x-1/2 z-20 px-4 py-1.5 text-sm flex items-center gap-2`}>
           <span className="tb-display text-[#fb7c37] text-base">{engine.pocket.length}/10</span> in your pocket · click open table to drop
@@ -474,42 +470,64 @@ function Hud({ engine }: { engine: PuzzleEngine }) {
         <div className="h-full rounded-full bg-gradient-to-r from-[#fb7c37] via-[#e0457f] to-[#8b4ae0] transition-all duration-500" style={{ width: `${p * 100}%` }} />
       </div>
       <div className="flex items-center gap-2 text-[11px] text-[#a6909f] mt-1">
-        <span className="truncate">{engine.pieceTotal} pieces{meta.mystery ? ' · mystery' : ''}{meta.credit && !meta.mystery ? <> · <span className="hidden sm:inline">photo </span>{meta.credit.url ? <a href={meta.credit.url} target="_blank" rel="noreferrer" className="text-[#fb7c37] hover:underline">{meta.credit.name}</a> : meta.credit.name}</> : null}</span>
+        <span className="truncate">{engine.pieceTotal} pieces{meta.hard ? <> · <span className="text-[#fb7c37] font-semibold">hard</span></> : ''}{meta.mystery ? ' · mystery' : ''}{meta.credit && !meta.mystery ? <> · <span className="hidden sm:inline">photo </span>{meta.credit.url ? <a href={meta.credit.url} target="_blank" rel="noreferrer" className="text-[#fb7c37] hover:underline">{meta.credit.name}</a> : meta.credit.name}</> : null}</span>
         <span className="ml-auto flex items-center gap-1 tabular-nums shrink-0"><Timer size={11} />{formatDuration(elapsed)}</span>
       </div>
     </div>
   );
 }
 
-// ── Players ─────────────────────────────────────────────────────────────────
-function PlayersPanel({ engine, onInvite }: { engine: PuzzleEngine; onInvite: () => void }) {
-  const players = [...engine.players.values()];
+// ── Players (top right, always visible) ─────────────────────────────────────
+function Roster({ engine, onInvite }: { engine: PuzzleEngine; onInvite: () => void }) {
+  const [open, setOpen] = useState(() => window.innerWidth >= 640);
   const statByName = new Map(engine.stats.map(s => [s.name, s.c]));
+  const merges = Math.max(1, engine.pieceTotal - 1); // joins needed to finish the puzzle
+  const players = [...engine.players.values()]
+    .map(p => ({ p, c: statByName.get(p.name) || 0 }))
+    .sort((a, b) => b.c - a.c || a.p.name.localeCompare(b.p.name));
   const mod = engine.isMod;
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} className={`${panel} h-11 px-3.5 flex items-center gap-2 hover:text-white`} aria-label="Show players">
+        <Users size={17} className="text-[#fb7c37]" />
+        <span className="tb-display text-[17px]">{players.length}<span className="text-[#a6909f]">/{engine.meta?.maxPlayers}</span></span>
+        <ChevronDown size={14} className="text-[#a6909f]" />
+      </button>
+    );
+  }
   return (
-    <Flyout title={<>At the table <span className="text-[#fb7c37]">{players.length}/{engine.meta?.maxPlayers}</span></>} width="w-[310px]"
-      action={<button type="button" className={primaryBtn + ' !px-2.5 !py-1 text-xs'} onClick={onInvite}><UserPlus size={14} /> Invite</button>}>
-      <div className="max-h-[55vh] overflow-y-auto tb-scroll space-y-1">
-        {players.map(p => (
-          <div key={p.pid} className="flex items-center gap-2.5 px-2 py-1.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.06]" style={{ boxShadow: `inset 3px 0 0 ${p.color}` }}>
-            <div className="w-9 h-9 rounded-lg bg-black/25 flex items-center justify-center shrink-0"><CursorSwatch id={p.cursor} color={p.color} size={30} /></div>
-            <div className="min-w-0 flex-1">
-              <div className="text-sm font-semibold truncate flex items-center gap-1" style={{ color: p.color }}>
-                {p.name}
-                {p.verified && <BadgeCheck size={13} className="text-sky-300 shrink-0" />}
-                {p.owner && <Crown size={13} className="text-amber-300 shrink-0" />}
-                {p.pid === engine.you?.pid && <span className="text-[10px] font-bold uppercase tracking-wider text-[#a6909f]">you</span>}
-              </div>
-              <div className="text-[11px] text-[#a6909f]">{statByName.get(p.name) || 0} joins · {cursorDef(p.cursor).name}</div>
-            </div>
-            {mod && p.pid !== engine.you?.pid && !p.owner && (
-              <button type="button" title="Remove from puzzle" className="h-7 w-7 rounded-md hover:bg-rose-500/20 text-rose-300 flex items-center justify-center" onClick={() => engine.mod('kick', { p: p.pid })}><UserMinus size={14} /></button>
-            )}
-          </div>
-        ))}
+    <div className={`${panel} w-[min(280px,calc(100vw-24px))] overflow-hidden`}>
+      <div className="tb-glowtop flex items-center gap-2 pl-3.5 pr-2 py-2">
+        <span className="tb-display text-[17px] text-white">Players <span className="text-[#fb7c37]">{players.length}/{engine.meta?.maxPlayers}</span></span>
+        <button type="button" className={primaryBtn + ' ml-auto !px-2.5 !py-1 text-xs'} onClick={onInvite}><UserPlus size={13} /> Invite</button>
+        <button type="button" onClick={() => setOpen(false)} className="h-7 w-7 rounded-full hover:bg-white/10 flex items-center justify-center text-[#c5b1bf]" aria-label="Hide players"><ChevronUp size={14} /></button>
       </div>
-      {engine.spectators > 0 && <div className="px-2 pt-2 text-xs text-[#a6909f] flex items-center gap-1"><Tv size={12} /> {engine.spectators} watching on stream overlays</div>}
-    </Flyout>
+      <div className="max-h-[42vh] overflow-y-auto tb-scroll px-2 pb-2 space-y-1">
+        {players.map(({ p, c }) => {
+          const pct = Math.min(100, (c / merges) * 100);
+          return (
+            <div key={p.pid} className="group flex items-center gap-2.5 px-2 py-1.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.06]">
+              <div className="w-8 h-8 rounded-lg bg-black/25 flex items-center justify-center shrink-0"><CursorSwatch id={p.cursor} color={p.color} size={26} /></div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1 text-[13px] font-semibold">
+                  <span className="truncate" style={{ color: p.color }}>{p.name}</span>
+                  {p.verified && <BadgeCheck size={12} className="text-sky-300 shrink-0" />}
+                  {p.owner && <Crown size={12} className="text-amber-300 shrink-0" />}
+                  {p.pid === engine.you?.pid && <span className="text-[9px] font-bold uppercase tracking-wider text-[#a6909f]">you</span>}
+                  <span className="ml-auto tb-display text-[15px] text-white tabular-nums shrink-0">{pct < 10 && pct > 0 ? pct.toFixed(1) : Math.round(pct)}%</span>
+                </div>
+                <div className="mt-1 h-1 rounded-full bg-white/10 overflow-hidden"><div className="h-full rounded-full transition-all duration-500" style={{ width: `${pct}%`, background: p.color }} /></div>
+                <div className="text-[10.5px] text-[#a6909f] mt-0.5">{c} {c === 1 ? 'piece' : 'pieces'} placed</div>
+              </div>
+              {mod && p.pid !== engine.you?.pid && !p.owner && (
+                <button type="button" title="Remove from puzzle" className="h-7 w-7 rounded-md opacity-0 group-hover:opacity-100 hover:bg-rose-500/20 text-rose-300 flex items-center justify-center shrink-0" onClick={() => engine.mod('kick', { p: p.pid })}><UserMinus size={14} /></button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {engine.spectators > 0 && <div className="px-3.5 pb-2 text-[11px] text-[#a6909f] flex items-center gap-1"><Tv size={12} /> {engine.spectators} watching on stream overlays</div>}
+    </div>
   );
 }
 
