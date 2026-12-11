@@ -69,6 +69,8 @@ export interface PuzzleSettings {
   };
   bg: string;
   ghost: boolean;
+  /** settings revision, for one-off migrations */
+  rev: number;
 }
 
 export const DEFAULT_SETTINGS: PuzzleSettings = {
@@ -84,11 +86,12 @@ export const DEFAULT_SETTINGS: PuzzleSettings = {
   },
   touch: { doubleTapRotate: true, longPressPocket: true, dragPiecesOneFinger: true },
   sound: { pieces: 0.5, others: 0.24, chat: 0.3 },
-  players: { sizeMode: 'auto', size: 1, opacityMode: 'static', opacity: 1, usernames: 'always', showOwnCursor: false, chatBubbles: true },
+  players: { sizeMode: 'auto', size: 1, opacityMode: 'static', opacity: 1, usernames: 'always', showOwnCursor: true, chatBubbles: true },
   a11y: { autoHighlight: true, outline: true, shine: true, enlarge: true, reducedMotion: false, confetti: true, hideCursorDrag: false, shadows: true },
   perf: { distinct: 'auto', quality: 'auto', fpsCap: 0, lowLatency: false, debug: false },
   bg: '#2a1a2b',
   ghost: false,
+  rev: 2,
 };
 
 const KEY = 'tb-puzzle-settings';
@@ -108,8 +111,11 @@ function merge<T>(base: T, over: unknown): T {
 
 function load(): PuzzleSettings {
   try {
-    const s = merge(DEFAULT_SETTINGS, JSON.parse(localStorage.getItem(KEY) || '{}'));
+    const raw = JSON.parse(localStorage.getItem(KEY) || '{}');
+    const s = merge(DEFAULT_SETTINGS, raw);
     if (s.bg === '#4e8d89') s.bg = DEFAULT_SETTINGS.bg; // old default
+    // rev 2: your own custom cursor is shown by default (it used to be off)
+    if ((raw?.rev || 0) < 2) { s.players = { ...s.players, showOwnCursor: true }; s.rev = 2; }
     return s;
   } catch { return DEFAULT_SETTINGS; }
 }
