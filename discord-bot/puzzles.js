@@ -312,7 +312,9 @@ function freshGroups(room) {
         room.groups.set(i, { id: i, x: 0, y: 0, r: 0, placed: false, pieces: [i], held: 0, pocket: false, heldAt: 0 });
         room.pieceGroup[i] = i;
     }
-    scatter(room, [...room.groups.values()], true);
+    // Start tidied: rings round the frame, edges first, random order with true neighbours kept apart
+    if (room.hard) for (const g of room.groups.values()) g.r = Math.floor(Math.random() * 4);
+    organize(room, [...room.groups.values()]);
 }
 
 function progressOf(room) {

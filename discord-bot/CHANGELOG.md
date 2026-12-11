@@ -1,5 +1,9 @@
 # Beast Bot Changelog
 
+## [2026-12-11] — Puzzles start tidied
+
+- `freshGroups` (new puzzles and restarts) now deals pieces with `organize` (edges in the inner ring, shuffled, true neighbours kept apart) instead of `scatter`. Hard mode still randomises rotation first
+
 ## [2026-12-11] — Shuffle keeps neighbours apart, abandoned puzzles expire sooner
 
 - `scatter` (shuffle, shuffle all and the first deal) now runs `spreadNeighbours` over the random spots

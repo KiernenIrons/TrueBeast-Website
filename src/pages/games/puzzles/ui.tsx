@@ -285,6 +285,9 @@ export const RANGE_CSS = `
 .tb-dock-btn{position:relative;height:42px;width:42px;display:inline-flex;align-items:center;justify-content:center;border-radius:14px;color:#e6d9e2;transition:background .15s,color .15s,box-shadow .15s}
 .tb-dock-btn:hover:not(:disabled){background:rgba(251,124,55,.16);color:#fff}
 .tb-dock-btn:disabled{opacity:.35;cursor:not-allowed}
+@keyframes tbNudge{0%,100%{box-shadow:0 0 0 0 rgba(251,124,55,0)}50%{box-shadow:0 0 0 4px rgba(251,124,55,.35),0 0 24px -4px rgba(251,124,55,.8)}}
+.tb-cursor-nudge{animation:tbNudge 2.2s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.tb-cursor-nudge{animation:none;box-shadow:0 0 0 2px rgba(251,124,55,.5)}}
 .tb-dock-btn[data-on="1"]{background:#fb7c37;color:#1a0c08;box-shadow:0 0 18px -2px rgba(251,124,55,.75)}
 .tb-dock-btn .tb-tip{position:absolute;right:calc(100% + 10px);top:50%;transform:translateY(-50%);white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .12s;font-size:12px;font-weight:600;padding:4px 8px;border-radius:8px;background:#120a11;color:#f1e8ee;border:1px solid rgba(255,255,255,.08)}
 .tb-dock-btn:hover .tb-tip{opacity:1}

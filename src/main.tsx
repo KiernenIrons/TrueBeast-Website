@@ -7,8 +7,12 @@ import { AuthProvider } from './contexts/AuthContext'
 import { CartProvider } from './contexts/CartContext'
 import './styles/globals.css'
 import { initAnalytics } from './lib/analytics'
+import { reloadForNewVersion } from './lib/lazyPage'
 
 initAnalytics()
+
+// Vite fires this when a page's code or styles fail to preload, usually because a deploy replaced the files
+window.addEventListener('vite:preloadError', (e) => { if (reloadForNewVersion()) e.preventDefault() })
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -19,7 +19,8 @@ import OwnCursor from './OwnCursor';
 import { PickCursorBanner } from './AccountPrompt';
 import { panel, iconBtn, fieldCls, primaryBtn, ghostBtn, Modal, ProfileEditor, CursorSwatch, RANGE_CSS, Check2, Eyebrow } from './ui';
 
-type Pop = 'menu' | 'org' | 'bg' | 'players' | 'share' | null;
+type Pop = 'menu' | 'org' | 'bg' | 'players' | 'share' | 'me' | null;
+const CURSOR_SEEN = 'tb-puzzle-cursor-seen';
 type OrgAction = 'organize' | 'organizeAll' | 'shuffle' | 'shuffleAll' | 'zones';
 const ORG_LABEL: Record<OrgAction, string> = {
   zones: 'Sort by colour & edges', organize: 'Tidy loose pieces', organizeAll: 'Tidy everything',
@@ -88,9 +89,13 @@ function Tile({ icon, label, k, onClick, disabled }: { icon: ReactNode; label: s
 }
 
 /** Panel that opens above the tool bar (to its left on phones). */
-function Flyout({ title, children, width = 'w-[300px]', action }: { title: ReactNode; children: ReactNode; width?: string; action?: ReactNode }) {
+function Flyout({ title, children, width = 'w-[300px]', action, sheet }: { title: ReactNode; children: ReactNode; width?: string; action?: ReactNode; sheet?: boolean }) {
+  // sheet: on phones, a panel across the bottom of the screen instead of beside the dock
+  const pos = sheet
+    ? `fixed left-3 right-3 bottom-3 z-40 max-h-[75vh] sm:absolute sm:left-auto sm:right-0 sm:bottom-full sm:mb-3 sm:max-h-[calc(100vh-90px)] sm:w-[360px] sm:max-w-[calc(100vw-24px)]`
+    : `absolute right-full mr-3 bottom-0 sm:right-0 sm:mr-0 sm:bottom-full sm:mb-3 ${width} max-w-[calc(100vw-76px)] sm:max-w-[calc(100vw-24px)] max-h-[calc(100vh-90px)]`;
   return (
-    <div className={`${panel} tb-pop absolute right-full mr-3 bottom-0 sm:right-0 sm:mr-0 sm:bottom-full sm:mb-3 ${width} max-w-[calc(100vw-76px)] sm:max-w-[calc(100vw-24px)] max-h-[calc(100vh-90px)] overflow-y-auto tb-scroll`}>
+    <div className={`${panel} tb-pop ${pos} overflow-y-auto tb-scroll`}>
       <div className="tb-glowtop flex items-center justify-between gap-2 px-4 pt-3.5 pb-2.5">
         <div className="tb-display text-[19px] text-white">{title}</div>
         {action}
@@ -177,6 +182,7 @@ export default function PuzzleRoom() {
   usePuzzleAccount();
   const { user, loading: authLoading, openAuth } = useAuth();
   const profile = useProfile();
+  const [cursorSeen, setCursorSeen] = useState(() => { try { return !!localStorage.getItem(CURSOR_SEEN); } catch { return true; } });
   const settings = useSettings();
 
   // Signed-in players go straight in with their username; guests pick a guest name first (once)
@@ -386,6 +392,28 @@ export default function PuzzleRoom() {
 
       {/* Tool bar (bottom right): a row on desktop, a column on phones */}
       <div className="absolute bottom-3 right-3 z-30 flex flex-col sm:flex-row items-end gap-1.5" data-pop>
+        {/* Your cursor: its own button so people find it */}
+        {ready && !you?.spectator && (
+          <div className="relative">
+            <button type="button" onClick={() => { setPop(pop === 'me' ? null : 'me'); try { localStorage.setItem(CURSOR_SEEN, '1'); } catch { /* ignore */ } setCursorSeen(true); }}
+              className={`${panel} h-[54px] flex items-center gap-2.5 pl-2 pr-2 sm:pr-4 transition-all hover:text-white ${pop === 'me' ? '!border-[#fb7c37]/70 shadow-[0_0_22px_-4px_rgba(251,124,55,0.8)]' : ''} ${!cursorSeen ? 'tb-cursor-nudge' : ''}`}
+              aria-label="Change your cursor">
+              <span className="relative h-10 w-10 rounded-xl bg-black/30 flex items-center justify-center shrink-0">
+                <CursorSwatch id={profile.cursor} color={profile.color} size={30} />
+                {!cursorSeen && <span className="absolute -top-1 -right-1 h-3 w-3 rounded-full bg-[#fb7c37] ring-2 ring-[#1b1019]" />}
+              </span>
+              <span className="hidden sm:block text-left leading-tight">
+                <span className="block tb-display text-[16px] text-white">Your cursor</span>
+                <span className="block text-[11px] text-[#a6909f]">Name, colour & style</span>
+              </span>
+            </button>
+            {pop === 'me' && (
+              <Flyout title="Your cursor" width="w-[360px]" sheet action={<button type="button" onClick={() => setPop(null)} className="h-7 w-7 rounded-full hover:bg-white/10 flex items-center justify-center text-[#c5b1bf]" aria-label="Close"><X size={15} /></button>}>
+                <ProfileEditor compact onChange={() => engine?.updateProfile()} />
+              </Flyout>
+            )}
+          </div>
+        )}
         <button type="button" onClick={() => { setDockHidden(h => !h); setPop(null); }}
           className={`${panel} h-7 w-[54px] sm:h-[54px] sm:w-7 flex items-center justify-center text-[#c5b1bf] hover:text-white`} aria-label={dockHidden ? 'Show tools' : 'Hide tools'}>
           <span className="sm:hidden">{dockHidden ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</span>
@@ -548,21 +576,20 @@ function Roster({ engine, onInvite }: { engine: PuzzleEngine; onInvite: () => vo
         {players.map(({ p, c }) => {
           const pct = Math.min(100, (c / merges) * 100);
           return (
-            <div key={p.pid} className="group flex items-center gap-2.5 px-2 py-1.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.06]">
-              <div className="w-8 h-8 rounded-lg bg-black/25 flex items-center justify-center shrink-0"><CursorSwatch id={p.cursor} color={p.color} size={26} /></div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1 text-[13px] font-semibold">
-                  <span className="truncate" style={{ color: p.color }}>{p.name}</span>
-                  {p.verified && <BadgeCheck size={12} className="text-sky-300 shrink-0" />}
-                  {p.owner && <Crown size={12} className="text-amber-300 shrink-0" />}
-                  {p.pid === engine.you?.pid && <span className="text-[9px] font-bold uppercase tracking-wider text-[#a6909f]">you</span>}
-                  <span className="ml-auto tb-display text-[15px] text-white tabular-nums shrink-0">{pct < 10 && pct > 0 ? pct.toFixed(1) : Math.round(pct)}%</span>
-                </div>
-                <div className="mt-1 h-1 rounded-full bg-white/10 overflow-hidden"><div className="h-full rounded-full transition-all duration-500" style={{ width: `${pct}%`, background: p.color }} /></div>
-                <div className="text-[10.5px] text-[#a6909f] mt-0.5">{c} {c === 1 ? 'piece' : 'pieces'} placed</div>
+            <div key={p.pid} className="group relative flex items-center gap-2 pl-1.5 pr-2 py-1 rounded-xl bg-white/[0.03] hover:bg-white/[0.06] overflow-hidden">
+              {/* the row itself fills up with the player's share of the puzzle */}
+              <div className="absolute inset-y-0 left-0 transition-all duration-500 pointer-events-none" style={{ width: `${pct}%`, background: `linear-gradient(90deg, ${p.color}10, ${p.color}38)` }} />
+              <div className="relative w-7 h-7 rounded-lg bg-black/25 flex items-center justify-center shrink-0"><CursorSwatch id={p.cursor} color={p.color} size={22} /></div>
+              <div className="relative min-w-0 flex-1 flex items-center gap-1 text-[13px] font-semibold">
+                <span className="truncate" style={{ color: p.color }}>{p.name}</span>
+                {p.verified && <BadgeCheck size={12} className="text-sky-300 shrink-0" />}
+                {p.owner && <Crown size={12} className="text-amber-300 shrink-0" />}
+                {p.pid === engine.you?.pid && <span className="text-[9px] font-bold uppercase tracking-wider text-[#a6909f]">you</span>}
               </div>
+              <span className="relative text-[11px] text-[#c5b1bf] tabular-nums shrink-0" title={`${c} ${c === 1 ? 'piece' : 'pieces'} placed`}>{c} pcs</span>
+              <span className="relative tb-display text-[15px] text-white tabular-nums shrink-0 w-11 text-right">{pct < 10 && pct > 0 ? pct.toFixed(1) : Math.round(pct)}%</span>
               {mod && p.pid !== engine.you?.pid && !p.owner && (
-                <button type="button" title="Remove from puzzle" className="h-7 w-7 rounded-md opacity-0 group-hover:opacity-100 hover:bg-rose-500/20 text-rose-300 flex items-center justify-center shrink-0" onClick={() => engine.mod('kick', { p: p.pid })}><UserMinus size={14} /></button>
+                <button type="button" title="Remove from puzzle" className="relative h-7 w-7 rounded-md opacity-0 group-hover:opacity-100 hover:bg-rose-500/20 text-rose-300 flex items-center justify-center shrink-0" onClick={() => engine.mod('kick', { p: p.pid })}><UserMinus size={14} /></button>
               )}
             </div>
           );
