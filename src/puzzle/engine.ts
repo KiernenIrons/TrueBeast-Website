@@ -368,12 +368,21 @@ export class PuzzleEngine {
       const i = this.order.indexOf(id); if (i >= 0) this.order.splice(i, 1);
       if (this.drag?.g === id) this.drag = null;
     }
-    this.pocket = this.pocket.filter(x => this.groups.has(x) && x !== g.id);
+    // We dropped it and already picked it up (or pocketed it) again before this confirmation came back. The server
+    // has our new grab queued after this drop, so keep holding: cancelling here left everyone else seeing it "held"
+    // by us while it sat still, because we had stopped sending moves.
+    const regrabbed = mine && !m.pl && (this.drag?.g === g.id || this.pocket.includes(g.id));
+    if (!regrabbed) this.pocket = this.pocket.filter(x => this.groups.has(x) && x !== g.id);
     const wasPlaced = g.placed;
-    g.x = m.x; g.y = m.y; g.r = m.r; g.placed = !!m.pl; g.held = 0; g.pocket = false;
-    if (mine && !m.ab.length && !(g.placed && !wasPlaced)) { g.dx = g.x; g.dy = g.y; }
-    if (getSettings().a11y.reducedMotion) { g.dx = g.x; g.dy = g.y; }
-    if (this.drag?.g === g.id) this.drag = null;
+    if (regrabbed) {
+      if (this.drag?.g !== g.id) { g.x = g.dx = m.x; g.y = g.dy = m.y; g.r = m.r; } // pocketed: keep the server's spot for when it comes out
+      g.placed = false;
+    } else {
+      g.x = m.x; g.y = m.y; g.r = m.r; g.placed = !!m.pl; g.held = 0; g.pocket = false;
+      if (mine && !m.ab.length && !(g.placed && !wasPlaced)) { g.dx = g.x; g.dy = g.y; }
+      if (getSettings().a11y.reducedMotion) { g.dx = g.x; g.dy = g.y; }
+      if (this.drag?.g === g.id) this.drag = null;
+    }
     this.computeBB(g);
     if (g.placed) {
       const i = this.order.indexOf(g.id); if (i >= 0) this.order.splice(i, 1);
