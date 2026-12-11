@@ -2,7 +2,7 @@
 
 ## [2026-12-11] — Puzzles start tidied
 
-- `freshGroups` (new puzzles and restarts) now deals pieces with `organize` (edges in the inner ring, shuffled, true neighbours kept apart) instead of `scatter`. Hard mode still randomises rotation first
+- `freshGroups` (new puzzles and restarts) now deals pieces with `organize` (shuffled, true neighbours kept apart) instead of `scatter`. `organize` no longer puts edges in the inner ring: they're mixed in. Hard mode still randomises rotation first
 
 ## [2026-12-11] — Shuffle keeps neighbours apart, abandoned puzzles expire sooner
 

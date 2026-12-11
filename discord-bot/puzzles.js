@@ -272,13 +272,11 @@ function spreadNeighbours(room, ordered, cells, buckets, cell) {
 }
 
 function organize(room, list) {
-    // Edges first (closest ring), then the rest, each in random order with true neighbours kept apart
-    const edges = shuffle(list.filter(g => isEdge(room, g.pieces[0])));
-    const inner = shuffle(list.filter(g => !isEdge(room, g.pieces[0])));
-    const ordered = [...edges, ...inner];
+    // Neat rings round the frame, edge pieces mixed in with the rest, true neighbours kept apart
+    const ordered = shuffle(list.slice());
     const cell = cellSize(room);
     const cells = ringCells(room, ordered.length, cell);
-    spreadNeighbours(room, ordered, cells, [[0, edges.length], [edges.length, ordered.length]].filter(([s, e]) => e > s), cell);
+    spreadNeighbours(room, ordered, cells, [[0, ordered.length]], cell);
     ordered.forEach((g, i) => { const [cx, cy] = cells[i]; setGroupCenter(room, g, cx, cy); });
 }
 
@@ -312,7 +310,7 @@ function freshGroups(room) {
         room.groups.set(i, { id: i, x: 0, y: 0, r: 0, placed: false, pieces: [i], held: 0, pocket: false, heldAt: 0 });
         room.pieceGroup[i] = i;
     }
-    // Start tidied: rings round the frame, edges first, random order with true neighbours kept apart
+    // Start tidied: rings round the frame in random order, true neighbours kept apart
     if (room.hard) for (const g of room.groups.values()) g.r = Math.floor(Math.random() * 4);
     organize(room, [...room.groups.values()]);
 }
