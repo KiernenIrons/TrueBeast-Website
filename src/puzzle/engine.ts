@@ -124,6 +124,8 @@ export class PuzzleEngine {
   private touches = new Map<number, { x: number; y: number }>();
   private pinch: { d: number; mx: number; my: number } | null = null;
   private longPress = 0;
+  /** Touch: a tap on open table with pieces in the pocket puts one down when the finger lifts (a drag still pans). */
+  private pocketTap: { x: number; y: number; wx: number; wy: number; pointerId: number } | null = null;
   private lastTap = { t: 0, g: -1 };
   private confetti: Confetto[] = [];
   private overlayBoxAt = 0;
@@ -738,6 +740,15 @@ export class PuzzleEngine {
     this.dirty = true; this.emit();
   }
 
+  /** Put pocket pieces down in the middle of the view (the pocket bar's buttons; handy on phones). */
+  dropPocket(all = false) {
+    const n = all ? this.pocket.length : Math.min(1, this.pocket.length);
+    for (let i = 0; i < n; i++) {
+      const step = Math.min(this.pw, this.ph) * 1.3, a = i * 2.4, d = i ? step * Math.sqrt(i) : 0;
+      this.placePocket(this.cam.x + Math.cos(a) * d, this.cam.y + Math.sin(a) * d);
+    }
+  }
+
   // ── Input ────────────────────────────────────────────────────────────────
   private bindInput(canvas: HTMLCanvasElement) {
     const on = <K extends keyof HTMLElementEventMap>(el: HTMLElement | Window, ev: K | string, fn: (e: any) => void, o?: AddEventListenerOptions) => {
@@ -747,7 +758,8 @@ export class PuzzleEngine {
     on(window, 'pointermove', e => this.onPointerMove(e));
     on(window, 'pointerup', e => this.onPointerUp(e));
     on(window, 'pointercancel', e => this.onPointerUp(e));
-    on(canvas, 'pointerleave', () => { this.pointer.inside = false; this.dirty = true; });
+    // a lifted finger "leaves" the canvas: keep showing the pocket stack where it last touched
+    on(canvas, 'pointerleave', (e: PointerEvent) => { if (e.pointerType === 'touch') return; this.pointer.inside = false; this.dirty = true; });
     on(canvas, 'pointerenter', () => { this.pointer.inside = true; });
     on(canvas, 'wheel', e => this.onWheel(e), { passive: false });
     on(canvas, 'contextmenu', e => e.preventDefault());
@@ -863,7 +875,7 @@ export class PuzzleEngine {
     const s = getSettings();
     if (this.touches.size === 2) {
       if (this.drag) this.endDrag();
-      this.pan = null; clearTimeout(this.longPress);
+      this.pan = null; this.pocketTap = null; clearTimeout(this.longPress);
       const [a, b] = [...this.touches.values()];
       this.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
       return;
@@ -875,7 +887,7 @@ export class PuzzleEngine {
       this.clickRotate(loose); this.lastTap = { t: 0, g: -1 }; return;
     }
     if (loose) this.lastTap = { t: performance.now(), g: loose.id };
-    if (!loose && this.pocket.length) { this.placePocket(wx, wy); return; }
+    if (!loose && this.pocket.length) this.pocketTap = { x, y, wx, wy, pointerId: e.pointerId };
     if (loose && s.touch.dragPiecesOneFinger && this.startDrag(loose, wx, wy, 'left', e.pointerId)) {
       if (s.touch.longPressPocket && loose.pieces.length === 1) {
         this.longPress = window.setTimeout(() => {
@@ -904,6 +916,7 @@ export class PuzzleEngine {
       return;
     }
     this.pointer = { x, y, inside: true };
+    if (this.pocketTap?.pointerId === e.pointerId && Math.hypot(x - this.pocketTap.x, y - this.pocketTap.y) > 10) this.pocketTap = null;
     if (this.pan?.pointerId === e.pointerId) {
       this.cam.x -= (x - this.pan.x) / this.cam.zoom; this.cam.y -= (y - this.pan.y) / this.cam.zoom;
       this.pan.x = x; this.pan.y = y; this.camAnim = null; this.dirty = true;
@@ -920,6 +933,8 @@ export class PuzzleEngine {
     if (this.touches.size < 2) this.pinch = null;
     if (this.pan?.pointerId === e.pointerId) this.pan = null;
     if (this.drag?.pointerId === e.pointerId) this.endDrag();
+    const tap = this.pocketTap;
+    if (tap?.pointerId === e.pointerId) { this.pocketTap = null; if (!this.touches.size) this.placePocket(tap.wx, tap.wy); }
   }
 
   private queueCursor() {

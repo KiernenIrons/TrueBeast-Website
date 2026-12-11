@@ -21,6 +21,7 @@ import { panel, iconBtn, fieldCls, primaryBtn, ghostBtn, Modal, ProfileEditor, C
 
 type Pop = 'menu' | 'org' | 'bg' | 'players' | 'share' | 'me' | null;
 const CURSOR_SEEN = 'tb-puzzle-cursor-seen';
+const COARSE = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
 type OrgAction = 'organize' | 'organizeAll' | 'shuffle' | 'shuffleAll' | 'zones';
 const ORG_LABEL: Record<OrgAction, string> = {
   zones: 'Sort by colour & edges', organize: 'Tidy loose pieces', organizeAll: 'Tidy everything',
@@ -481,8 +482,11 @@ export default function PuzzleRoom() {
         </div>
       </div>
       {engine && engine.pocket.length > 0 && (
-        <div className={`${panel} absolute bottom-3 left-1/2 -translate-x-1/2 z-20 px-4 py-1.5 text-sm flex items-center gap-2`}>
-          <span className="tb-display text-[#fb7c37] text-base">{engine.pocket.length}/{engine.pocketMax}</span> in your pocket · click open table to put one down
+        <div className={`${panel} absolute top-[5.5rem] sm:top-auto sm:bottom-3 left-1/2 -translate-x-1/2 z-30 pl-4 pr-1.5 py-1.5 text-sm flex items-center gap-2 max-w-[calc(100vw-1.5rem)]`}>
+          <span className="whitespace-nowrap"><span className="tb-display text-[#fb7c37] text-base">{engine.pocket.length}/{engine.pocketMax}</span> in your pocket</span>
+          <span className="hidden sm:inline text-white/55 whitespace-nowrap">· {COARSE ? 'tap' : 'click'} open table to put one down</span>
+          <button onClick={() => engine.dropPocket()} className="rounded-lg bg-[#fb7c37] text-[#1a0c08] font-semibold px-2.5 py-1 whitespace-nowrap hover:brightness-110">Put one down</button>
+          {engine.pocket.length > 1 && <button onClick={() => engine.dropPocket(true)} className="rounded-lg bg-white/10 px-2.5 py-1 whitespace-nowrap hover:bg-white/15">All</button>}
         </div>
       )}
 
@@ -824,6 +828,7 @@ function HelpModal({ onClose, hard }: { onClose: () => void; hard: boolean }) {
     ['Zoom', 'Mouse wheel, or ' + keyLabel(s.keys.zoomOut) + ' / ' + keyLabel(s.keys.zoomIn)],
     ['Rotate (hard mode)', `Click a piece, or ${keyLabel(s.keys.rotCCW)} / ${keyLabel(s.keys.rotCW)} while holding it`],
     ['Pocket pieces', 'Right-click pieces to carry a few at once, right-click open table to put them down one at a time'],
+    ['On a phone', 'Press and hold a piece to pocket it, tap open table (or Put one down) to drop it, pinch to zoom'],
     ['Find strays', `${keyLabel(s.keys.highlight)} spotlights every loose piece`],
     ['See the picture', `${keyLabel(s.keys.preview)} (not in mystery puzzles)`],
     ['Chat', `${keyLabel(s.keys.chat)} to type`],
