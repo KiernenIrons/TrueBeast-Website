@@ -78,7 +78,7 @@ function ControlsTab({ engine }: { engine: PuzzleEngine | null }) {
           </Field>
           <Divider>Hold keys</Divider>
           <div className="grid sm:grid-cols-3 gap-x-4">
-            <Field label="Drop onto pieces" hint="Empty your pocket even over other pieces."><SelectBox value={c.pocketDropMod} options={MODS} onChange={v => upd('controls', { pocketDropMod: v })} /></Field>
+            <Field label="Drop onto pieces" hint="Put a pocket piece down even over other pieces."><SelectBox value={c.pocketDropMod} options={MODS} onChange={v => upd('controls', { pocketDropMod: v })} /></Field>
             <Field label="Speed boost" hint="Faster panning with the keyboard."><SelectBox value={c.fasterMod} options={MODS} onChange={v => upd('controls', { fasterMod: v })} /></Field>
             <Field label="Skip the check" hint="Sort or scatter hotkeys run straight away."><SelectBox value={c.forceMod} options={MODS} onChange={v => upd('controls', { forceMod: v })} /></Field>
           </div>
@@ -99,7 +99,7 @@ function ControlsTab({ engine }: { engine: PuzzleEngine | null }) {
           <Card>
             <Check2 checked={s.touch.dragPiecesOneFinger} onChange={v => upd('touch', { dragPiecesOneFinger: v })} label="One finger moves pieces" hint="Off: one finger always pans the table instead." />
             <Check2 checked={s.touch.doubleTapRotate} onChange={v => upd('touch', { doubleTapRotate: v })} label="Double-tap to turn" hint="Hard mode only." />
-            <Check2 checked={s.touch.longPressPocket} onChange={v => upd('touch', { longPressPocket: v })} label="Press and hold to pocket" hint="Hold a piece for half a second to carry it, then tap open table to drop it." />
+            <Check2 checked={s.touch.longPressPocket} onChange={v => upd('touch', { longPressPocket: v })} label="Press and hold to pocket" hint="Hold a piece for half a second to carry it, then tap open table to put pieces down one at a time." />
           </Card>
           <p className="mt-3 text-xs text-[#a6909f]">Pinch to zoom. Drag open table, or use two fingers, to pan.</p>
         </div>

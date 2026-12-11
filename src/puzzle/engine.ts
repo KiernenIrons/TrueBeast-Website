@@ -709,20 +709,18 @@ export class PuzzleEngine {
     this.dirty = true; this.emit();
   }
 
+  /** Put down the top piece of the pocket stack (the one shown by the cursor), one per click. */
   private placePocket(wx: number, wy: number) {
-    if (!this.pocket.length) return;
-    const step = Math.max(this.pw, this.ph) * 1.35;
-    const k = this.pocket.length, per = Math.ceil(Math.sqrt(k));
-    this.pocket.forEach((id, i) => {
-      const g = this.groups.get(id); if (!g) return;
-      const cx = wx + ((i % per) - (per - 1) / 2) * step, cy = wy + (Math.floor(i / per) - (Math.ceil(k / per) - 1) / 2) * step;
+    const id = this.pocket.pop();
+    if (id === undefined) return;
+    const g = this.groups.get(id);
+    if (g) {
       const [gx, gy] = this.groupCenter(g);
-      g.x = g.dx = g.x + cx - gx; g.y = g.dy = g.y + cy - gy;
+      g.x = g.dx = g.x + wx - gx; g.y = g.dy = g.y + wy - gy;
       g.pocket = false;
       this.toFront(g);
       this.send({ t: 'd', g: id, x: g.x, y: g.y, r: g.r });
-    });
-    this.pocket = [];
+    }
     playSound('drop');
     this.dirty = true; this.emit();
   }

@@ -454,7 +454,7 @@ export default function PuzzleRoom() {
       </div>
       {engine && engine.pocket.length > 0 && (
         <div className={`${panel} absolute bottom-3 left-1/2 -translate-x-1/2 z-20 px-4 py-1.5 text-sm flex items-center gap-2`}>
-          <span className="tb-display text-[#fb7c37] text-base">{engine.pocket.length}/{engine.pocketMax}</span> in your pocket · click open table to drop
+          <span className="tb-display text-[#fb7c37] text-base">{engine.pocket.length}/{engine.pocketMax}</span> in your pocket · click open table to put one down
         </div>
       )}
 
@@ -796,7 +796,7 @@ function HelpModal({ onClose, hard }: { onClose: () => void; hard: boolean }) {
     ['Move around', 'Drag empty space, or ' + [s.keys.up, s.keys.left, s.keys.down, s.keys.right].map(keyLabel).join(' ')],
     ['Zoom', 'Mouse wheel, or ' + keyLabel(s.keys.zoomOut) + ' / ' + keyLabel(s.keys.zoomIn)],
     ['Rotate (hard mode)', `Click a piece, or ${keyLabel(s.keys.rotCCW)} / ${keyLabel(s.keys.rotCW)} while holding it`],
-    ['Pocket pieces', 'Right-click pieces to carry up to 10, right-click open table to drop them'],
+    ['Pocket pieces', 'Right-click pieces to carry a few at once, right-click open table to put them down one at a time'],
     ['Find strays', `${keyLabel(s.keys.highlight)} spotlights every loose piece`],
     ['See the picture', `${keyLabel(s.keys.preview)} (not in mystery puzzles)`],
     ['Chat', `${keyLabel(s.keys.chat)} to type`],
