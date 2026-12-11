@@ -28,10 +28,11 @@ import {
   LayersThree01,
   UserPlus01,
   Microphone01,
+  UserCircle,
 } from '@untitledui/icons';
 import RecordingsTab from './admin/RecordingsTab';
 import SiteSettingsTab from './admin/SiteSettingsTab';
-import { Settings as SettingsIcon } from 'lucide-react';
+import { Settings as SettingsIcon, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { Tabs, TabList, TabPanel, Tab } from '@/components/application/tabs/tabs';
 import { Button } from '@/components/base/buttons/button';
 import { GlassCard } from '@/components/shared/GlassCard';
@@ -6602,24 +6603,45 @@ function RolePickersTab() {
 }
 
 const TAB_ITEMS = [
-  { id: 'announcements',    label: 'Announcements',    permKey: 'announcements' },
-  { id: 'announcements-v2', label: 'Announcements v2', permKey: 'announcementsV2' },
-  { id: 'role-pickers',     label: 'Role Pickers',     permKey: 'rolePickers' },
-  { id: 'cards',            label: 'Discord Cards',    permKey: 'discordCards' },
-  { id: 'card-maker',       label: 'Card Maker',       permKey: 'cardMaker' },
-  { id: 'tickets',          label: 'Tickets',          permKey: 'tickets' },
-  { id: 'reviews',          label: 'Reviews',          permKey: 'reviews' },
-  { id: 'analytics',        label: 'Analytics',        permKey: 'analytics' },
-  { id: 'recordings',       label: 'Recordings',       permKey: 'recordings', superOnly: true }, // the bot's admin API only trusts the super admin
-  { id: 'admin',            label: 'Admin',            permKey: 'adminManagement' },
-  { id: 'site-settings',    label: 'Site Settings',    permKey: 'siteSettings', superOnly: true }, // Kiernen only (firestore.rules: isSuperAdmin)
+  { id: 'announcements',    label: 'Announcements',    permKey: 'announcements',   group: 'Discord', blurb: 'Write and send announcements to Discord channels.' },
+  { id: 'announcements-v2', label: 'Announcements v2', permKey: 'announcementsV2', group: 'Discord', blurb: 'Build Components v2 announcements with the layout editor.' },
+  { id: 'role-pickers',     label: 'Role Pickers',     permKey: 'rolePickers',     group: 'Discord', blurb: 'Self-serve role buttons for the server.' },
+  { id: 'cards',            label: 'Discord Cards',    permKey: 'discordCards',    group: 'Discord', blurb: 'The card catalogue, collections and pack history.' },
+  { id: 'card-maker',       label: 'Card Maker',       permKey: 'cardMaker',       group: 'Discord', blurb: 'Design new cards and export them.' },
+  { id: 'tickets',          label: 'Tickets',          permKey: 'tickets',         group: 'Support', blurb: 'Tech support tickets and replies.' },
+  { id: 'reviews',          label: 'Reviews',          permKey: 'reviews',         group: 'Support', blurb: 'Reviews left after tickets are solved.' },
+  { id: 'analytics',        label: 'Analytics',        permKey: 'analytics',       group: 'Insights', blurb: 'Visits and activity across the site.' },
+  { id: 'recordings',       label: 'Recordings',       permKey: 'recordings',      group: 'Insights', blurb: 'Voice chat recordings made by the bot.', superOnly: true }, // the bot's admin API only trusts the super admin
+  { id: 'admin',            label: 'Admin',            permKey: 'adminManagement', group: 'Site', blurb: 'Who can use the admin panel, and what they can see.' },
+  { id: 'site-settings',    label: 'Site Settings',    permKey: 'siteSettings',    group: 'Site', blurb: 'Seasonal effects and site-wide switches.', superOnly: true }, // Kiernen only (firestore.rules: isSuperAdmin)
 ];
 
 const ADMIN_TAB_KEY = 'tb_admin_tab';
+const ADMIN_COLLAPSE_KEY = 'tb-admin-sidebar';
+
+const TAB_PANELS: Record<string, () => React.ReactNode> = {
+  'announcements':    () => <AnnouncementsTab />,
+  'announcements-v2': () => <AnnouncementsV2Tab />,
+  'role-pickers':     () => <RolePickersTab />,
+  'cards':            () => <DiscordCardsTab />,
+  'card-maker':       () => <CardMakerTab />,
+  'tickets':          () => <TicketsTab />,
+  'reviews':          () => <ReviewsTab />,
+  'analytics':        () => <AnalyticsTab />,
+  'recordings':       () => <RecordingsTab />,
+  'admin':            () => <AdminManagementTab />,
+  'site-settings':    () => <SiteSettingsTab />,
+};
 
 function AdminDashboard() {
-  const { user, logout } = useAuth();
-  const [activeTab, setActiveTab] = useState(() => localStorage.getItem(ADMIN_TAB_KEY) || 'announcements');
+  const { user, logout, photo, displayName } = useAuth();
+  // #tab in the URL wins (so links like /admin#tickets work), then the last tab used.
+  const [activeTab, setActiveTab] = useState(() => {
+    const h = window.location.hash.replace('#', '');
+    if (TAB_ITEMS.some((t) => t.id === h)) return h;
+    return localStorage.getItem(ADMIN_TAB_KEY) || 'announcements';
+  });
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(ADMIN_COLLAPSE_KEY) === '1');
   const [rolePerms, setRolePerms] = useState<Record<string, boolean> | null>(null);
   const [roleLoading, setRoleLoading] = useState(true);
 
@@ -6641,11 +6663,19 @@ function AdminDashboard() {
     return rolePerms[t.permKey] === true;
   });
 
-  const handleTabChange = (key: any) => {
-    const id = String(key);
+  const handleTabChange = (id: string) => {
     if (!visibleTabs.find((t) => t.id === id)) return;
     setActiveTab(id);
     localStorage.setItem(ADMIN_TAB_KEY, id);
+    history.replaceState(null, '', `#${id}`);
+    if (window.scrollY > 120) window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const toggleCollapsed = () => {
+    setCollapsed((c) => {
+      localStorage.setItem(ADMIN_COLLAPSE_KEY, c ? '0' : '1');
+      return !c;
+    });
   };
 
   useEffect(() => {
@@ -6677,56 +6707,127 @@ function AdminDashboard() {
     </PageLayout>
   );
 
+  const ic = 'w-[18px] h-[18px]';
   const TAB_ICON: Record<string, React.ReactNode> = {
-    'announcements':    <Bell01    className="w-4 h-4 mr-1.5 inline-block" />,
-    'announcements-v2': <LayersThree01  className="w-4 h-4 mr-1.5 inline-block" />,
-    'role-pickers':     <ShieldTick className="w-4 h-4 mr-1.5 inline-block" />,
-    'cards':            <Image01   className="w-4 h-4 mr-1.5 inline-block" />,
-    'card-maker':       <Image01   className="w-4 h-4 mr-1.5 inline-block" />,
-    'tickets':          <MessageSquare01 className="w-4 h-4 mr-1.5 inline-block" />,
-    'reviews':          <Star01    className="w-4 h-4 mr-1.5 inline-block" />,
-    'analytics':        <BarChart01 className="w-4 h-4 mr-1.5 inline-block" />,
-    'recordings':       <Microphone01 className="w-4 h-4 mr-1.5 inline-block" />,
-    'admin':            <Users01   className="w-4 h-4 mr-1.5 inline-block" />,
-    'site-settings':    <SettingsIcon className="w-4 h-4 mr-1.5 inline-block" />,
+    'announcements':    <Bell01 className={ic} />,
+    'announcements-v2': <LayersThree01 className={ic} />,
+    'role-pickers':     <ShieldTick className={ic} />,
+    'cards':            <Image01 className={ic} />,
+    'card-maker':       <Edit03 className={ic} />,
+    'tickets':          <MessageSquare01 className={ic} />,
+    'reviews':          <Star01 className={ic} />,
+    'analytics':        <BarChart01 className={ic} />,
+    'recordings':       <Microphone01 className={ic} />,
+    'admin':            <Users01 className={ic} />,
+    'site-settings':    <SettingsIcon className={ic} />,
+  };
+
+  const current = visibleTabs.find((t) => t.id === activeTab) ?? visibleTabs[0];
+  const groups = visibleTabs.reduce<{ name: string; tabs: typeof visibleTabs }[]>((acc, t) => {
+    const g = acc.find((x) => x.name === t.group);
+    if (g) g.tabs.push(t); else acc.push({ name: t.group, tabs: [t] });
+    return acc;
+  }, []);
+
+  const sideBtn = (extra = '') =>
+    `flex items-center gap-3 rounded-xl text-sm font-semibold transition-colors whitespace-nowrap px-3.5 py-2.5 ${
+      collapsed ? 'lg:justify-center lg:!px-0 lg:w-11 lg:h-11' : ''
+    } ${extra}`;
+
+  const navBtn = (t: (typeof visibleTabs)[number]) => {
+    const active = t.id === current?.id;
+    return (
+      <button
+        key={t.id}
+        type="button"
+        onClick={() => handleTabChange(t.id)}
+        aria-current={active ? 'page' : undefined}
+        title={collapsed ? t.label : undefined}
+        className={sideBtn(active ? 'bg-orange-500/15 text-orange-300' : 'text-gray-300 hover:text-white hover:bg-white/10')}
+      >
+        <span className="shrink-0">{TAB_ICON[t.id]}</span>
+        <span className={collapsed ? 'lg:sr-only' : ''}>{t.label}</span>
+      </button>
+    );
   };
 
   return (
-    <PageLayout gradientVariant="green" title="Admin Panel | TrueBeast">
+    <PageLayout gradientVariant="green" title={`${current?.label ?? 'Admin'} · Admin Panel | TrueBeast`}>
       <BotProvider>
-        <div className="max-w-[120rem] mx-auto px-3 sm:px-6 lg:px-8 py-6 sm:py-8">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8">
-            <div>
-              <h1 className="text-3xl font-bold font-display text-white">Admin Panel</h1>
-              <p className="text-gray-400 text-sm mt-1">
-                Signed in as <span className="text-green-400">{user?.email}</span>
-                {isSuperAdmin && <span className="ml-2 text-[10px] bg-yellow-500/15 text-yellow-400 border border-yellow-500/25 px-2 py-0.5 rounded-full font-medium uppercase tracking-wide">Super Admin</span>}
-              </p>
+        <section className="max-w-[120rem] mx-auto px-3 sm:px-6 lg:px-8 pt-6 pb-16 sm:pt-10">
+          <div className="flex flex-col lg:flex-row gap-6 lg:gap-8 items-start">
+            {/* Sidebar: a column on desktop (collapsible), a scrolling tab row on phones */}
+            <aside
+              className={`w-full lg:sticky lg:top-24 shrink-0 transition-[width] duration-300 ${collapsed ? 'lg:w-[76px]' : 'lg:w-64'}`}
+              aria-label="Admin sections"
+            >
+              <div className={`glass rounded-2xl p-3 lg:max-h-[calc(100vh-7.5rem)] lg:overflow-y-auto ${collapsed ? 'lg:px-2' : ''}`}>
+                <div className={`hidden lg:flex items-center gap-3 p-2 pb-4 mb-2 border-b border-white/10 ${collapsed ? 'justify-center' : ''}`}>
+                  {photo ? (
+                    <img src={photo} alt="" referrerPolicy="no-referrer" className="w-10 h-10 rounded-xl object-cover shrink-0" />
+                  ) : (
+                    <span className="w-10 h-10 text-base rounded-xl bg-orange-500 text-[#1a0c08] font-bold flex items-center justify-center shrink-0">
+                      {displayName.charAt(0).toUpperCase()}
+                    </span>
+                  )}
+                  {!collapsed && (
+                    <div className="min-w-0">
+                      <p className="text-white font-semibold truncate">{displayName}</p>
+                      <p className="text-xs text-gray-400 truncate">{isSuperAdmin ? 'Super admin' : 'Admin'}</p>
+                    </div>
+                  )}
+                </div>
+                <nav className={`flex lg:flex-col gap-1 overflow-x-auto lg:overflow-visible -mx-1 px-1 ${collapsed ? 'lg:items-center' : ''}`}>
+                  {groups.map((g, i) => (
+                    <div key={g.name} className={`contents lg:flex lg:flex-col lg:gap-1 ${collapsed ? 'lg:items-center' : ''}`}>
+                      {collapsed ? (
+                        i > 0 && <span className="hidden lg:block w-6 h-px bg-white/10 my-1.5" aria-hidden />
+                      ) : (
+                        <p className={`hidden lg:block px-3.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-500 ${i > 0 ? 'pt-3' : 'pt-1'}`}>{g.name}</p>
+                      )}
+                      {g.tabs.map(navBtn)}
+                    </div>
+                  ))}
+                </nav>
+                <div className={`hidden lg:flex flex-col gap-1 mt-2 pt-2 border-t border-white/10 ${collapsed ? 'items-center' : ''}`}>
+                  <a href="/account" title={collapsed ? 'My account' : undefined} className={sideBtn('text-gray-300 hover:text-white hover:bg-white/10')}>
+                    <UserCircle className={`${ic} shrink-0`} />
+                    <span className={collapsed ? 'sr-only' : ''}>My account</span>
+                  </a>
+                  <button type="button" onClick={logout} title={collapsed ? 'Sign out' : undefined} className={sideBtn('text-gray-300 hover:text-white hover:bg-white/10')}>
+                    <LogOut01 className={`${ic} shrink-0`} />
+                    <span className={collapsed ? 'sr-only' : ''}>Sign out</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={toggleCollapsed}
+                    aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                    aria-expanded={!collapsed}
+                    className={sideBtn('!font-normal text-gray-400 hover:text-white hover:bg-white/10')}
+                  >
+                    {collapsed ? <PanelLeftOpen className={ic} /> : <PanelLeftClose className={ic} />}
+                    {!collapsed && 'Collapse'}
+                  </button>
+                </div>
+              </div>
+            </aside>
+
+            {/* Section content */}
+            <div className="flex-1 min-w-0 w-full">
+              <header className="flex flex-wrap items-end justify-between gap-4 mb-6">
+                <div>
+                  <h1 className="font-display text-4xl sm:text-5xl text-white leading-none">{current?.label}</h1>
+                  <p className="text-gray-400 mt-2">{current?.blurb}</p>
+                </div>
+                <div className="flex gap-2 lg:hidden">
+                  <a href="/account" className="btn-secondary !py-2 !px-3.5 rounded-xl"><UserCircle className="w-4 h-4" /> Account</a>
+                  <button type="button" onClick={logout} className="btn-secondary !py-2 !px-3.5 rounded-xl"><LogOut01 className="w-4 h-4" /> Sign out</button>
+                </div>
+              </header>
+              {current && <div key={current.id}>{TAB_PANELS[current.id]?.()}</div>}
             </div>
-            <Button color="tertiary" size="sm" iconLeading={LogOut01} onClick={logout}>Sign Out</Button>
           </div>
-          <Tabs selectedKey={activeTab} onSelectionChange={handleTabChange}>
-            <TabList items={visibleTabs} type="underline" size="md" className="mb-6">
-              {visibleTabs.map((t) => (
-                <Tab key={t.id} id={t.id}>
-                  {TAB_ICON[t.id]}
-                  {t.label}
-                </Tab>
-              ))}
-            </TabList>
-            <TabPanel id="announcements"    className="mt-2"><AnnouncementsTab /></TabPanel>
-            <TabPanel id="announcements-v2" className="mt-2"><AnnouncementsV2Tab /></TabPanel>
-            <TabPanel id="role-pickers"     className="mt-2"><RolePickersTab /></TabPanel>
-            <TabPanel id="cards"            className="mt-2"><DiscordCardsTab /></TabPanel>
-            <TabPanel id="card-maker"        className="mt-2"><CardMakerTab /></TabPanel>
-            <TabPanel id="tickets"          className="mt-2"><TicketsTab /></TabPanel>
-            <TabPanel id="reviews"          className="mt-2"><ReviewsTab /></TabPanel>
-            <TabPanel id="analytics"        className="mt-2"><AnalyticsTab /></TabPanel>
-            <TabPanel id="recordings"       className="mt-2"><RecordingsTab /></TabPanel>
-            <TabPanel id="admin"            className="mt-2"><AdminManagementTab /></TabPanel>
-            <TabPanel id="site-settings"    className="mt-2"><SiteSettingsTab /></TabPanel>
-          </Tabs>
-        </div>
+        </section>
       </BotProvider>
     </PageLayout>
   );
