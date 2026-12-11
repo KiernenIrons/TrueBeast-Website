@@ -91,6 +91,8 @@ export class PuzzleEngine {
   private cssW = 0; private cssH = 0; private dpr = 1;
   cam = { x: 0, y: 0, zoom: 0.3 };
   private camAnim: { x: number; y: number; zoom: number } | null = null;
+  /** smooth wheel zoom: glide towards z, keeping the screen point (sx, sy) fixed */
+  private wheelZoom: { z: number; sx: number; sy: number } | null = null;
   private raf = 0;
   private dirty = true;
   private lastFrame = 0;
@@ -118,7 +120,6 @@ export class PuzzleEngine {
   private longPress = 0;
   private lastTap = { t: 0, g: -1 };
   private confetti: Confetto[] = [];
-  private ownTrail: TrailPoint[] = [];
   private overlayBoxAt = 0;
   private overlayBox: [number, number, number, number] | null = null;
 
@@ -532,7 +533,9 @@ export class PuzzleEngine {
     this.camAnim = null;
     this.dirty = true;
   }
-  zoomBy(f: number) { this.setZoom(this.cam.zoom * f); }
+  /** true while this player is carrying a piece */
+  get dragging() { return !!this.drag; }
+  zoomBy(f: number) { this.wheelZoom = null; this.setZoom(this.cam.zoom * f); }
 
   private tableBox(): [number, number, number, number] {
     let a = 0, b = 0, c = this.meta?.w || 1, d = this.meta?.h || 1;
@@ -549,6 +552,7 @@ export class PuzzleEngine {
     return { x: (a + c) / 2, y: (b + d) / 2, zoom: Math.max(lo, Math.min(hi, z)) };
   }
   private moveCam(target: { x: number; y: number; zoom: number }, instant: boolean) {
+    this.wheelZoom = null;
     if (instant || getSettings().a11y.reducedMotion) { this.cam = { ...target }; this.camAnim = null; }
     else this.camAnim = target;
     this.dirty = true;
@@ -796,7 +800,6 @@ export class PuzzleEngine {
       if (g && !g.placed && !g.held && g.pieces.length === 1) this.pocketGroup(g);
     }
     this.queueCursor();
-    if (getSettings().players.showOwnCursor) { this.ownTrail.push({ x, y, t: performance.now() }); if (this.ownTrail.length > 14) this.ownTrail.shift(); }
     if (!this.drag && !this.pan) this.applyCanvasCursor();
     this.dirty = true;
   }
@@ -828,8 +831,16 @@ export class PuzzleEngine {
     const [x, y] = this.localXY(e);
     const s = getSettings();
     const dy = e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY;
-    this.setZoom(this.cam.zoom * Math.exp(-dy * 0.0016 * s.controls.zoomSpeed), x, y);
-    if (this.drag) this.dragTo(...this.screenToWorld(x, y));
+    const f = Math.exp(-dy * 0.0016 * s.controls.zoomSpeed);
+    if (s.a11y.reducedMotion) {
+      this.setZoom(this.cam.zoom * f, x, y);
+      if (this.drag) this.dragTo(...this.screenToWorld(x, y));
+      return;
+    }
+    const [lo, hi] = this.zoomLimits();
+    const base = this.wheelZoom ? this.wheelZoom.z : this.cam.zoom;
+    this.wheelZoom = { z: Math.max(lo, Math.min(hi, base * f)), sx: x, sy: y };
+    this.dirty = true;
   }
 
   // Touch: one finger drags pieces / pans, two fingers pinch-zoom
@@ -1010,6 +1021,15 @@ export class PuzzleEngine {
       }
       if (target) this.camAnim = target;
     }
+    if (this.wheelZoom) {
+      const w = this.wheelZoom;
+      const k = 1 - Math.exp(-dt / 0.09); // ~90ms glide
+      const z = this.cam.zoom + (w.z - this.cam.zoom) * k;
+      this.setZoom(Math.abs(w.z - z) / w.z < 0.002 ? w.z : z, w.sx, w.sy);
+      if (this.cam.zoom === w.z) this.wheelZoom = null;
+      if (this.drag) this.dragTo(...this.screenToWorld(w.sx, w.sy));
+      active = true;
+    }
     if (this.camAnim) {
       const k = 1 - Math.pow(0.0015, dt);
       this.cam.x += (this.camAnim.x - this.cam.x) * k;
@@ -1038,7 +1058,6 @@ export class PuzzleEngine {
     }
     if (this.confetti.length) active = true;
     if ((this.highlightOn || this.autoHighlightActive) && s.a11y.shine) active = true;
-    if (s.players.showOwnCursor && this.pointer.inside) active = true;
     if (s.perf.debug) active = true;
 
     if (!active && !this.dirty) return;
@@ -1176,11 +1195,7 @@ export class PuzzleEngine {
       });
     }
 
-    // own custom cursor
-    if (s.players.showOwnCursor && this.pointer.inside && !overlay && !(this.drag && s.a11y.hideCursorDrag)) {
-      const p = getProfile();
-      drawCursor(ctx, cursorDef(p.cursor), this.pointer.x, this.pointer.y, size, now, p.color, this.ownTrail);
-    }
+    // (your own custom cursor is drawn by the room's OwnCursor layer, above all the UI)
 
     // confetti
     if (this.confetti.length) {

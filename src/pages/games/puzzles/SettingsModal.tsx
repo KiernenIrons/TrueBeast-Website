@@ -127,7 +127,7 @@ function SoundTab() {
   return (
     <div className="space-y-2.5">
       <div className="flex items-center gap-3 rounded-2xl border border-[#fb7c37]/30 bg-[#fb7c37]/10 px-4 py-3 mb-1">
-        <span className="text-sm flex-1">Want different sounds? Pick one for each action from the sound library.</span>
+        <span className="text-sm flex-1">Want different sounds? Pick a sound for each action and tune it by ear.</span>
         <a href="/games/puzzles/sounds" target="_blank" rel="noreferrer" className={primaryBtn + ' !py-1.5 text-xs shrink-0'}>Choose sounds</a>
       </div>
       <SoundRow label="Your pieces" value={s.sound.pieces} onChange={v => upd('sound', { pieces: v })} test={['snap']} />

@@ -15,6 +15,7 @@ import { apiUrl, addRecentRoom, formatDuration, getRoomKeys, forgetRecentRoom } 
 import { getSettings, setSettings, subscribeSettings, useProfile, useSettings, keyLabel } from '@/puzzle/settings';
 import { usePuzzleAccount } from '@/puzzle/account';
 import SettingsModal from './SettingsModal';
+import OwnCursor from './OwnCursor';
 import { panel, iconBtn, fieldCls, primaryBtn, ghostBtn, Modal, ProfileEditor, CursorSwatch, RANGE_CSS, Check2, Eyebrow } from './ui';
 
 type Pop = 'menu' | 'org' | 'bg' | 'players' | 'share' | null;
@@ -304,6 +305,7 @@ export default function PuzzleRoom() {
       <Helmet><title>{meta ? `${meta.name} | Puzzles | TrueBeast` : 'Puzzle | TrueBeast'}</title></Helmet>
       <style>{RANGE_CSS}</style>
       <canvas key={settings.perf.lowLatency ? 'll' : 'n'} ref={canvasRef} className="absolute inset-0 w-full h-full touch-none" />
+      <OwnCursor engine={engine} />
 
       {/* Loading */}
       {!ready && (

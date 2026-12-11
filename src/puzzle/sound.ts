@@ -1,10 +1,21 @@
-// Puzzle sounds. Each action plays one sound: either a sample from the CC0 library
-// (public/sounds/puzzle, picked on /games/puzzles/sounds) or the built-in synthesised click.
+// Puzzle sounds, all synthesised in the browser (no audio files). Each action plays ONE sound,
+// described by a small recipe (SynthParams) that the /games/puzzles/sounds page lets players tune.
 import { useSyncExternalStore } from 'react';
 import { getSettings } from './settings';
-import { isLibrarySound, soundRate, soundUrl } from './soundLibrary';
 
 export type PuzzleSound = 'pick' | 'drop' | 'snap' | 'frame' | 'chat' | 'party' | 'join';
+export type SynthType = 'wood' | 'pop' | 'click' | 'bubble' | 'chime' | 'horn';
+/** pitch in Hz, length in ms, bright/body/vol 0..1 */
+export interface SynthParams { type: SynthType; pitch: number; length: number; bright: number; body: number; vol: number }
+
+export const SYNTH_TYPES: [SynthType, string, string][] = [
+  ['wood', 'Wood tock', 'A knock on a wooden block'],
+  ['pop', 'Pop', 'Round pop with a quick pitch drop, like a cork'],
+  ['click', 'Click', 'A short crisp tick'],
+  ['bubble', 'Bubble', 'A little upward bloop'],
+  ['chime', 'Chime', 'A soft bell ding'],
+  ['horn', 'Party horn', 'A buzzy party blower toot'],
+];
 
 export const SOUND_ACTIONS: [PuzzleSound, string, string][] = [
   ['pick', 'Pick up a piece', 'You grab a piece'],
@@ -16,34 +27,72 @@ export const SOUND_ACTIONS: [PuzzleSound, string, string][] = [
   ['party', 'Puzzle finished', 'The last piece goes in'],
 ];
 
-/** Defaults for everyone; per-browser picks override them. ('synth', the old built-in click, is only a fallback if a file fails.) */
-export const DEFAULT_SOUND_PICKS: Record<PuzzleSound, string> = {
-  pick: 'clicks/classic_click', drop: 'clicks/ball_tap', snap: 'pops/hard_pop_click', frame: 'pops/dry_pop',
-  chat: 'pops/message_pop', join: 'wins/quick_tone', party: 'party/happy_party_horn',
+const P = (type: SynthType, pitch: number, length: number, bright: number, body: number, vol: number): SynthParams => ({ type, pitch, length, bright, body, vol });
+
+/** Ready-made sounds shown on the picker page. */
+export const SOUND_PRESETS: [string, SynthParams][] = [
+  ['Wood tock', P('wood', 1150, 45, 0.5, 0.4, 0.7)],
+  ['Low wood tock', P('wood', 720, 60, 0.35, 0.55, 0.7)],
+  ['Hollow knock', P('wood', 480, 90, 0.25, 0.8, 0.8)],
+  ['Soft pop', P('pop', 620, 90, 0.45, 0.7, 0.85)],
+  ['Deep pop', P('pop', 380, 120, 0.35, 0.8, 0.95)],
+  ['Cork pop', P('pop', 900, 70, 0.8, 0.6, 0.85)],
+  ['Bubble', P('bubble', 650, 110, 0.4, 0.5, 0.7)],
+  ['Big bubble', P('bubble', 380, 170, 0.6, 0.6, 0.8)],
+  ['Crisp click', P('click', 2400, 18, 0.75, 0.3, 0.6)],
+  ['Soft click', P('click', 1300, 28, 0.35, 0.55, 0.6)],
+  ['Tick', P('click', 3600, 10, 0.9, 0.2, 0.5)],
+  ['Ding', P('chime', 1320, 380, 0.4, 0.5, 0.55)],
+  ['Bright chime', P('chime', 1760, 600, 0.75, 0.4, 0.5)],
+  ['Low bell', P('chime', 660, 700, 0.5, 0.6, 0.6)],
+  ['Party horn', P('horn', 440, 800, 0.55, 0.6, 0.8)],
+  ['Low party horn', P('horn', 300, 900, 0.45, 0.7, 0.85)],
+  ['Squeaky party horn', P('horn', 640, 650, 0.75, 0.8, 0.7)],
+  ['Long party blowout', P('horn', 400, 1400, 0.6, 0.5, 0.8)],
+];
+
+export const DEFAULT_SOUNDS: Record<PuzzleSound, SynthParams> = {
+  pick: P('wood', 1150, 45, 0.5, 0.4, 0.6),
+  drop: P('wood', 760, 55, 0.35, 0.5, 0.55),
+  snap: P('pop', 620, 90, 0.55, 0.7, 0.9),
+  frame: P('pop', 880, 110, 0.7, 0.7, 1),
+  chat: P('bubble', 700, 120, 0.4, 0.5, 0.6),
+  join: P('chime', 1320, 350, 0.4, 0.5, 0.5),
+  party: P('horn', 440, 800, 0.55, 0.6, 0.8),
 };
 
-const PICK_KEY = 'tb-puzzle-sounds';
-let picks: Record<PuzzleSound, string> = loadPicks();
-const pickListeners = new Set<() => void>();
-function loadPicks(): Record<PuzzleSound, string> {
-  try {
-    const raw = JSON.parse(localStorage.getItem(PICK_KEY) || '{}');
-    const out = { ...DEFAULT_SOUND_PICKS };
-    for (const k of Object.keys(out) as PuzzleSound[]) if (isLibrarySound(raw[k])) out[k] = raw[k]; // old 'synth' picks fall back to the new defaults
-    return out;
-  } catch { return { ...DEFAULT_SOUND_PICKS }; }
+// ── Per-browser picks ───────────────────────────────────────────────────────
+const PICK_KEY = 'tb-puzzle-sounds-v2';
+const TYPES = new Set(SYNTH_TYPES.map(t => t[0]));
+const clamp = (v: unknown, lo: number, hi: number, d: number) => typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d;
+function cleanParams(raw: unknown, d: SynthParams): SynthParams {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<SynthParams>;
+  return {
+    type: TYPES.has(r.type as SynthType) ? r.type as SynthType : d.type,
+    pitch: clamp(r.pitch, 80, 5000, d.pitch), length: clamp(r.length, 5, 2000, d.length),
+    bright: clamp(r.bright, 0, 1, d.bright), body: clamp(r.body, 0, 1, d.body), vol: clamp(r.vol, 0, 1, d.vol),
+  };
 }
+function loadPicks(): Record<PuzzleSound, SynthParams> {
+  let raw: Record<string, unknown> = {};
+  try { raw = JSON.parse(localStorage.getItem(PICK_KEY) || '{}'); } catch { /* ignore */ }
+  const out = { ...DEFAULT_SOUNDS };
+  for (const k of Object.keys(out) as PuzzleSound[]) if (raw[k]) out[k] = cleanParams(raw[k], DEFAULT_SOUNDS[k]);
+  return out;
+}
+let picks = loadPicks();
+const listeners = new Set<() => void>();
 export function getSoundPicks() { return picks; }
-export function setSoundPick(kind: PuzzleSound, id: string) {
-  picks = { ...picks, [kind]: id };
+export function setSoundPick(kind: PuzzleSound, p: SynthParams) {
+  picks = { ...picks, [kind]: cleanParams(p, DEFAULT_SOUNDS[kind]) };
   localStorage.setItem(PICK_KEY, JSON.stringify(picks));
-  pickListeners.forEach(l => l());
+  listeners.forEach(l => l());
 }
-export function resetSoundPicks() { picks = { ...DEFAULT_SOUND_PICKS }; localStorage.removeItem(PICK_KEY); pickListeners.forEach(l => l()); }
-function subscribePicks(l: () => void) { pickListeners.add(l); return () => { pickListeners.delete(l); }; }
-export function useSoundPicks() { return useSyncExternalStore(subscribePicks, getSoundPicks, getSoundPicks); }
+export function resetSoundPicks() { picks = { ...DEFAULT_SOUNDS }; localStorage.removeItem(PICK_KEY); listeners.forEach(l => l()); }
+const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
+export function useSoundPicks() { return useSyncExternalStore(subscribe, getSoundPicks, getSoundPicks); }
 
-// ── Audio plumbing ──────────────────────────────────────────────────────────
+// ── Audio ───────────────────────────────────────────────────────────────────
 let ctx: AudioContext | null = null;
 let noiseBuf: AudioBuffer | null = null;
 function ac() {
@@ -55,85 +104,120 @@ function ac() {
   if (ctx.state === 'suspended') ctx.resume().catch(() => {});
   return ctx;
 }
-
-// decoded samples, keyed by URL (pitched variants share one buffer)
-const buffers = new Map<string, AudioBuffer | Promise<AudioBuffer | null> | 'error'>();
-function fetchSample(a: AudioContext, id: string): Promise<AudioBuffer | null> {
-  const url = soundUrl(id);
-  const b = buffers.get(url);
-  if (b instanceof AudioBuffer) return Promise.resolve(b);
-  if (b === 'error' || !url) return Promise.resolve(null);
-  if (b) return b;
-  const p = fetch(url).then(r => r.arrayBuffer()).then(d => a.decodeAudioData(d))
-    .then(buf => { buffers.set(url, buf); return buf; })
-    .catch(() => { buffers.set(url, 'error'); return null; });
-  buffers.set(url, p);
-  return p;
-}
-function loadSample(a: AudioContext, id: string): AudioBuffer | null {
-  const b = buffers.get(soundUrl(id));
-  if (b instanceof AudioBuffer) return b;
-  if (!b) fetchSample(a, id);
-  return null;
-}
-function playBuffer(a: AudioContext, buf: AudioBuffer, id: string, out: AudioNode, t: number) {
-  const s = a.createBufferSource(); s.buffer = buf; s.playbackRate.value = soundRate(id); s.connect(out); s.start(t);
-}
-/** Start loading the picked samples so the first play isn't silent. */
-export function preloadSounds() {
-  const a = ac(); if (!a) return;
-  Object.values(picks).forEach(id => { if (id !== 'synth') loadSample(a, id); });
-}
-
 function noise(a: AudioContext) {
   if (!noiseBuf || noiseBuf.sampleRate !== a.sampleRate) {
-    noiseBuf = a.createBuffer(1, Math.floor(a.sampleRate * 0.2), a.sampleRate);
+    noiseBuf = a.createBuffer(1, Math.floor(a.sampleRate * 2), a.sampleRate);
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
   const s = a.createBufferSource(); s.buffer = noiseBuf; return s;
 }
+/** Gain node (connected to dest) with a fast attack and an exponential decay over len seconds. */
+function env(a: AudioContext, dest: AudioNode, t: number, peak: number, len: number, attack = 0.002) {
+  const g = a.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), t + attack);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + attack + Math.max(0.003, len));
+  g.connect(dest);
+  return g;
+}
+function osc(a: AudioContext, type: OscillatorType, dest: AudioNode, t: number, stop: number) {
+  const o = a.createOscillator(); o.type = type; o.connect(dest); o.start(t); o.stop(stop + 0.03); return o;
+}
 
-/** One click: a filtered noise transient plus a tiny pitched "tock" body. */
-function click(a: AudioContext, dest: AudioNode, t: number, { freq = 3000, body = 1800, len = 0.012, vol = 1, q = 1.2 } = {}) {
-  const n = noise(a), f = a.createBiquadFilter(), g = a.createGain();
-  f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q;
-  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
-  n.connect(f); f.connect(g); g.connect(dest);
-  n.start(t, Math.random() * 0.15); n.stop(t + len + 0.01);
-  if (body) {
-    const o = a.createOscillator(), og = a.createGain();
-    o.type = 'triangle';
-    o.frequency.setValueAtTime(body, t); o.frequency.exponentialRampToValueAtTime(body * 0.6, t + len * 1.4);
-    og.gain.setValueAtTime(vol * 0.55, t); og.gain.exponentialRampToValueAtTime(0.0001, t + len * 1.4);
-    o.connect(og); og.connect(dest); o.start(t); o.stop(t + len * 1.5 + 0.01);
+/** Render one sound recipe into dest starting at t (exported so it can be measured offline). */
+export function render(a: AudioContext, p: SynthParams, dest: AudioNode, t: number) {
+  const len = p.length / 1000, f = p.pitch;
+  switch (p.type) {
+    case 'wood': {
+      // modal synthesis: a block of wood rings at a few inharmonic modes that each decay away,
+      // with a tiny pitch dip at the strike and a short noise 'knock' on top
+      const modes: [number, number, number][] = [[1, 0.75, 1], [2.71, 0.2 + p.bright * 0.45, 0.45], [5.15, p.bright * 0.25, 0.22], [0.5, p.body * 0.35, 1.1]];
+      for (const [m, amp, d] of modes) if (amp > 0.01) {
+        const o = osc(a, 'sine', env(a, dest, t, amp, len * d, 0.0008), t, t + len * d + 0.01);
+        o.frequency.setValueAtTime(f * m * 1.04, t); o.frequency.exponentialRampToValueAtTime(f * m, t + 0.006);
+      }
+      const n = noise(a), bp = a.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f * 2.2; bp.Q.value = 1.4;
+      n.connect(bp); bp.connect(env(a, dest, t, 0.35 + p.bright * 0.3, 0.005, 0.0004)); n.start(t, Math.random()); n.stop(t + 0.015);
+      break;
+    }
+    case 'pop': {
+      // a sine that drops quickly from high to its pitch, plus a tiny transient
+      const o = osc(a, 'sine', env(a, dest, t, 0.9, len, 0.0015), t, t + len + 0.01);
+      const drop = Math.min(0.03, len * 0.35);
+      o.frequency.setValueAtTime(f * (1.8 + p.bright * 2.2), t);
+      o.frequency.exponentialRampToValueAtTime(f, t + drop);
+      o.frequency.exponentialRampToValueAtTime(f * (0.92 - p.body * 0.12), t + len);
+      const n = noise(a), hp = a.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2500 + p.bright * 4000;
+      n.connect(hp); hp.connect(env(a, dest, t, 0.25 * p.bright + 0.01, 0.006, 0.0005)); n.start(t, Math.random()); n.stop(t + 0.02);
+      if (p.body > 0.3) { // a soft lower tone underneath for roundness
+        const o2 = osc(a, 'sine', env(a, dest, t, 0.35 * (p.body - 0.3), len * 0.8, 0.003), t, t + len);
+        o2.frequency.setValueAtTime(f * 0.9, t); o2.frequency.exponentialRampToValueAtTime(f * 0.5, t + len);
+      }
+      break;
+    }
+    case 'click': {
+      const n = noise(a), bp = a.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f * (1 + p.bright); bp.Q.value = 0.9;
+      n.connect(bp); bp.connect(env(a, dest, t, 2.2, len, 0.0005)); n.start(t, Math.random()); n.stop(t + len + 0.01);
+      const o = osc(a, 'triangle', env(a, dest, t, 0.6 * p.body + 0.05, len * 1.2, 0.0005), t, t + len * 1.2);
+      o.frequency.setValueAtTime(f * 0.6, t); o.frequency.exponentialRampToValueAtTime(f * 0.4, t + len);
+      break;
+    }
+    case 'bubble': {
+      const o = osc(a, 'sine', env(a, dest, t, 0.8, len, 0.004), t, t + len);
+      o.frequency.setValueAtTime(f, t);
+      o.frequency.exponentialRampToValueAtTime(f * (1.5 + p.bright * 1.2), t + len * 0.7);
+      if (p.body > 0.2) {
+        const o2 = osc(a, 'triangle', env(a, dest, t, 0.2 * p.body, len * 0.6, 0.004), t, t + len);
+        o2.frequency.setValueAtTime(f * 2, t); o2.frequency.exponentialRampToValueAtTime(f * 3, t + len * 0.7);
+      }
+      break;
+    }
+    case 'chime': {
+      // bell partials; the higher ones fade faster
+      const parts: [number, number, number][] = [[1, 1, 1], [2.76, 0.12 + p.bright * 0.5, 0.6], [5.4, p.bright * 0.3, 0.35], [0.5, p.body * 0.4, 1.2]];
+      for (const [m, amp, d] of parts) if (amp > 0.01) { const o = osc(a, 'sine', env(a, dest, t, 0.5 * amp, len * d, 0.002), t, t + len * d); o.frequency.value = f * m; }
+      break;
+    }
+    case 'horn': {
+      // party blower: two detuned saws through a resonant low-pass, a pitch "unroll" up, flutter, then a sag at the end
+      const out = a.createGain();
+      out.gain.setValueAtTime(0.0001, t);
+      out.gain.exponentialRampToValueAtTime(0.32, t + 0.025);
+      out.gain.setValueAtTime(0.32, t + Math.max(0.03, len - 0.09));
+      out.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      const lp = a.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900 + p.bright * 3200; lp.Q.value = 5;
+      lp.connect(out); out.connect(dest);
+      const lfo = a.createOscillator(), lfoG = a.createGain();
+      lfo.frequency.value = 16 + p.body * 14; lfoG.gain.value = f * 0.025 * (0.4 + p.body);
+      lfo.connect(lfoG); lfo.start(t); lfo.stop(t + len + 0.05);
+      for (const det of [0, 7]) {
+        const o = osc(a, 'sawtooth', lp, t, t + len);
+        o.detune.value = det;
+        o.frequency.setValueAtTime(f * 0.8, t);
+        o.frequency.exponentialRampToValueAtTime(f, t + Math.min(0.09, len * 0.2));
+        o.frequency.setValueAtTime(f, t + Math.max(0.1, len - 0.12));
+        o.frequency.exponentialRampToValueAtTime(f * 0.86, t + len);
+        lfoG.connect(o.frequency);
+      }
+      // breath
+      const n = noise(a), bp = a.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1800; bp.Q.value = 0.7;
+      const ng = a.createGain(); ng.gain.setValueAtTime(0.0001, t); ng.gain.exponentialRampToValueAtTime(0.06, t + 0.02); ng.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      n.connect(bp); bp.connect(ng); ng.connect(dest); n.start(t, Math.random()); n.stop(t + len + 0.02);
+      break;
+    }
   }
 }
 
-function synth(kind: PuzzleSound, a: AudioContext, out: AudioNode, t: number) {
-  const j = () => 1 + (Math.random() - 0.5) * 0.12;
-  switch (kind) {
-    case 'pick': click(a, out, t, { freq: 4200 * j(), body: 2600 * j(), len: 0.01, vol: 0.45 }); break;
-    case 'drop': click(a, out, t, { freq: 2400 * j(), body: 1300 * j(), len: 0.014, vol: 0.4 }); break;
-    case 'snap': click(a, out, t, { freq: 3400 * j(), body: 2000 * j(), len: 0.016, vol: 1 }); break;
-    case 'frame': click(a, out, t, { freq: 4600 * j(), body: 2800 * j(), len: 0.02, vol: 1 }); break;
-    case 'chat': click(a, out, t, { freq: 5200, body: 3100, len: 0.008, vol: 0.5 }); break;
-    case 'join': click(a, out, t, { freq: 3800, body: 2200, len: 0.01, vol: 0.5 }); break;
-    case 'party': click(a, out, t, { freq: 1600, body: 900, len: 0.05, vol: 1.2, q: 0.7 }); break;
-  }
-}
-
-/** Play a sound id ('synth' needs a kind) at a volume, ignoring settings. Used by the picker page. */
-export function previewSound(id: string, kind: PuzzleSound = 'snap', vol = 0.7) {
+/** Play a recipe at a volume, ignoring settings (picker page). */
+export function previewSynth(p: SynthParams, vol = 0.8) {
   const a = ac(); if (!a) return;
-  const out = a.createGain(); out.gain.value = vol; out.connect(a.destination);
-  const t = a.currentTime + 0.004;
-  if (id === 'synth') return synth(kind, a, out, t);
-  const buf = loadSample(a, id);
-  if (buf) return playBuffer(a, buf, id, out, t);
-  // first time: play as soon as it's decoded
-  fetchSample(a, id).then(b => { if (b) playBuffer(a, b, id, out, a.currentTime); });
+  const out = a.createGain(); out.gain.value = vol * p.vol; out.connect(a.destination);
+  render(a, p, out, a.currentTime + 0.005);
 }
+
+/** Warms up the audio context; synthesised sounds need no loading. */
+export function preloadSounds() { ac(); }
 
 /** mine = caused by this player (uses the "your moves" volume); others use "other players" volume. */
 export function playSound(kind: PuzzleSound, mine = true) {
@@ -141,11 +225,7 @@ export function playSound(kind: PuzzleSound, mine = true) {
   const vol = kind === 'chat' || kind === 'join' ? s.chat : (mine ? s.pieces : s.others);
   if (vol <= 0.001) return;
   const a = ac(); if (!a) return;
-  const t = a.currentTime + 0.004;
-  const out = a.createGain(); out.gain.value = vol; out.connect(a.destination);
-  const id = picks[kind];
-  const buf = loadSample(a, id);
-  if (buf) return playBuffer(a, buf, id, out, t);
-  if (buffers.get(soundUrl(id)) === 'error') synth(kind, a, out, t); // file failed: built-in click instead
-  // otherwise it's still loading (they preload when the room opens), so stay quiet this once
+  const p = picks[kind];
+  const out = a.createGain(); out.gain.value = vol * p.vol; out.connect(a.destination);
+  render(a, { ...p, pitch: p.pitch * (1 + (Math.random() - 0.5) * 0.04) }, out, a.currentTime + 0.004); // tiny pitch variety
 }
