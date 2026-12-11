@@ -952,6 +952,23 @@ async function handleJoin(c, msg) {
     c.pid = nextPid++;
     c.room = room;
     c.x = room.img.w / 2; c.y = room.img.h / 2;
+    // Reconnect (phones drop sockets a lot): the old socket may not have timed out yet. Hand its pocket to the new
+    // connection and retire it, instead of leaving the pieces held by a dead player until the ping sweep notices.
+    c.sid = /^[A-Za-z0-9]{8,24}$/.test(msg.sid || '') ? msg.sid : null;
+    let resumed = false;
+    if (c.sid) for (const o of room.clients.values()) {
+        if (o === c || o.sid !== c.sid || o.cid !== c.cid) continue;
+        resumed = !o.spectator && !c.spectator;
+        room.clients.delete(o.pid);
+        const freed = [];
+        for (const g of room.groups.values()) if (g.held === o.pid) {
+            if (g.pocket && resumed) { g.held = c.pid; broadcast(room, { t: 'h', g: g.id, p: c.pid, pk: 1 }); }
+            else { g.held = 0; g.pocket = false; freed.push(g.id); }
+        }
+        if (freed.length) broadcast(room, { t: 'rel', g: freed });
+        broadcast(room, o.spectator ? { t: 'spec', n: room.clients.size - playerCount(room) } : { t: 'pl', p: o.pid });
+        try { o.ws.terminate(); } catch { /* already gone */ }
+    }
     room.clients.set(c.pid, c);
     if (!c.spectator) {
         room.members.add(c.cid);
@@ -972,7 +989,7 @@ async function handleJoin(c, msg) {
     });
     if (!c.spectator) {
         broadcast(room, { t: 'pj', p: playerView(c) }, c);
-        sysChat(room, `${c.name} joined`);
+        if (!resumed) sysChat(room, `${c.name} joined`);
     } else broadcast(room, { t: 'spec', n: room.clients.size - playerCount(room) }, c);
 }
 

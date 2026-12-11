@@ -108,6 +108,8 @@ export class PuzzleEngine {
   private closedByUs = false;
   private pingTimer = 0;
   private reconnectTimer = 0;
+  /** This tab's session: lets the server hand our pocket back after a dropped connection. */
+  private sid = Math.random().toString(36).slice(2, 12).padEnd(10, '0');
 
   // input state
   private pointer = { x: -1, y: -1, inside: false };
@@ -159,7 +161,7 @@ export class PuzzleEngine {
     ws.onopen = () => {
       const p = getProfile();
       ws.send(JSON.stringify({
-        t: 'join', room: this.opts.roomId, cid: clientId(), name: p.name, color: p.color, cursor: p.cursor,
+        t: 'join', room: this.opts.roomId, cid: clientId(), sid: this.sid, name: p.name, color: p.color, cursor: p.cursor,
         token: this.opts.token || undefined, pw: this.opts.password || undefined,
         ownerKey: this.opts.ownerKey || undefined, obs: this.opts.mode === 'overlay' ? (this.opts.obsKey || 'none') : undefined,
         stream: this.opts.streamKey || undefined,
@@ -203,6 +205,8 @@ export class PuzzleEngine {
         this.done = m.meta.completedAt ? { at: m.meta.completedAt, startedAt: m.meta.startedAt, stats: this.stats } : null;
         this.drag = null; this.pocket = [];
         this.setGroups(m.groups);
+        // after a reconnect the server hands our pocketed pieces to the new connection
+        for (const g of this.groups.values()) if (g.pocket && g.held === m.you.pid) this.pocket.push(g.id);
         clearInterval(this.pingTimer);
         this.pingTimer = window.setInterval(() => this.send({ t: 'ping', n: performance.now() }), 5000);
         this.send({ t: 'ping', n: performance.now() });
@@ -740,12 +744,33 @@ export class PuzzleEngine {
     this.dirty = true; this.emit();
   }
 
-  /** Put pocket pieces down in the middle of the view (the pocket bar's buttons; handy on phones). */
+  /** Put pocket pieces down on clear table near the middle of the view (the pocket bar's buttons; handy on phones).
+   *  Never on the frame or other pieces: a piece dropped onto the half-built picture blends in and looks lost. */
   dropPocket(all = false) {
     const n = all ? this.pocket.length : Math.min(1, this.pocket.length);
+    const L = Math.min(this.pw, this.ph), meta = this.meta!;
+    const [vl, vt] = this.screenToWorld(this.cssW * 0.08, this.cssH * 0.18);
+    const [vr, vb] = this.screenToWorld(this.cssW * 0.82, this.cssH * 0.66); // clear of the header, dock and chat on phones
+    const taken: [number, number][] = [];
+    const free = (x: number, y: number) => {
+      if (x > -L * 0.8 && x < meta.w + L * 0.8 && y > -L * 0.8 && y < meta.h + L * 0.8) return false;
+      if (taken.some(([a, b]) => Math.hypot(a - x, b - y) < L * 1.4)) return false;
+      for (const [ox, oy] of [[0, 0], [-0.6, -0.6], [0.6, -0.6], [-0.6, 0.6], [0.6, 0.6]]) if (this.hitTest(x + ox * L, y + oy * L)) return false;
+      return true;
+    };
+    const cx = (vl + vr) / 2, cy = (vt + vb) / 2;
     for (let i = 0; i < n; i++) {
-      const step = Math.min(this.pw, this.ph) * 1.3, a = i * 2.4, d = i ? step * Math.sqrt(i) : 0;
-      this.placePocket(this.cam.x + Math.cos(a) * d, this.cam.y + Math.sin(a) * d);
+      let spot: [number, number] | null = null;
+      // spiral out from the middle of the view, preferring spots on screen
+      for (let k = 0; k < 900 && !spot; k++) {
+        const a = k * 2.39996, d = L * 0.7 * Math.sqrt(k);
+        const x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d;
+        const onScreen = x > vl && x < vr && y > vt && y < vb;
+        if ((onScreen || k > 400) && free(x, y)) spot = [x, y];
+      }
+      const [x, y] = spot || [cx, cy];
+      taken.push([x, y]);
+      this.placePocket(x, y);
     }
   }
 

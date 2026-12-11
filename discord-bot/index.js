@@ -399,6 +399,7 @@ async function partyReact(msg) {
 
 // ── Latest update notes (shown via /bot-updates) ─────────────────────────────
 const UPDATE_NOTES = [
+    { name: '📱 Puzzle pocket on phones', value: 'Pocketed pieces no longer go missing when your phone reconnects, and there are Put one down / All buttons that drop pieces on clear table where you can see them.' },
     { name: '🧩 Puzzles start tidy', value: 'New puzzles lay their pieces out neatly round the frame, ready to go.' },
     { name: '🧹 Abandoned puzzles get cleared', value: 'Puzzles nobody started are removed after an hour empty, and barely-started ones after 3 days, so the lobby stays fresh. Shuffling also keeps matching pieces apart now.' },
     { name: '🎒 Puzzle pocket tidy-up', value: 'Your pocket now carries up to 5 pieces, stacked by your cursor with a counter showing how many you hold.' },
