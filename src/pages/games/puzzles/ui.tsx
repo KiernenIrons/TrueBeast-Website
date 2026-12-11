@@ -1,8 +1,9 @@
 // Small building blocks shared by the puzzle room, settings and overlay.
-import { useEffect, useRef, type ReactNode } from 'react';
-import { X, Lock, BadgeCheck, Sparkles } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { X, Lock, BadgeCheck, Sparkles, Gift } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { CURSORS, cursorDef, drawCursor, MEMBER_CURSOR_COUNT } from '@/puzzle/cursors';
+import { CURSORS, cursorDef, drawCursor } from '@/puzzle/cursors';
+import { claimCursorUnlock } from '@/puzzle/account';
 import { PLAYER_COLORS, setProfile, useProfile } from '@/puzzle/settings';
 
 // TrueBeast "Stream Glow" look: deep plum glass, orange accent with a soft glow, Barlow Condensed headings.
@@ -170,17 +171,30 @@ export function CursorSwatch({ id, color, size = 44, label, bg }: { id: string; 
 /** Name, colour and cursor picker. Signed-in players use their site username; guests pick a guest name. */
 export function ProfileEditor({ onChange, compact }: { onChange?: () => void; compact?: boolean }) {
   const profile = useProfile();
-  const { openAuth } = useAuth();
+  const { openAuth, user } = useAuth();
+  const [offer, setOffer] = useState<string | null>(null); // special cursor the player is about to unlock
+  const [unlockErr, setUnlockErr] = useState('');
+  const [busy, setBusy] = useState(false);
   const set = (p: Parameters<typeof setProfile>[0]) => { setProfile(p); onChange?.(); };
+  const canPick = profile.registered && profile.unlockKnown && !profile.unlocked && !profile.allCursors;
+  const allowed = (id: string, tier: string) => tier === 'free' || profile.allCursors || profile.unlocked === id;
+  const claim = async (id: string) => {
+    if (!user) return;
+    setBusy(true); setUnlockErr('');
+    try { await claimCursorUnlock(user, id); setOffer(null); onChange?.(); }
+    catch (e) { setUnlockErr((e as Error).message); }
+    finally { setBusy(false); }
+  };
   const statics = CURSORS.filter(c => !c.animated), animated = CURSORS.filter(c => c.animated);
   const grid = (list: typeof CURSORS) => (
     <div className="grid grid-cols-6 sm:grid-cols-8 gap-1.5">
       {list.map(c => {
-        const locked = c.tier === 'member' && !profile.registered;
+        const locked = !allowed(c.id, c.tier);
+        const title = !locked ? c.name : !profile.registered ? `${c.name}: make a free account to unlock 1 cursor` : canPick ? `${c.name}: unlock this as your free cursor` : `${c.name}: you've already unlocked your free cursor`;
         return (
-          <button key={c.id} type="button" title={locked ? `${c.name}: sign in to unlock` : c.name}
-            onClick={() => locked ? openAuth('register') : set({ cursor: c.id })}
-            className={`relative rounded-xl flex items-center justify-center p-1 border transition-all ${profile.cursor === c.id ? 'border-[#fb7c37] bg-[#fb7c37]/15 shadow-[0_0_14px_-2px_rgba(251,124,55,0.6)]' : 'border-white/[0.07] bg-white/[0.03] hover:bg-white/[0.08]'}`}>
+          <button key={c.id} type="button" title={title}
+            onClick={() => !locked ? set({ cursor: c.id }) : !profile.registered ? openAuth('register') : canPick ? setOffer(c.id) : undefined}
+            className={`relative rounded-xl flex items-center justify-center p-1 border transition-all ${profile.cursor === c.id || offer === c.id ? 'border-[#fb7c37] bg-[#fb7c37]/15 shadow-[0_0_14px_-2px_rgba(251,124,55,0.6)]' : canPick && locked ? 'border-[#fb7c37]/25 bg-white/[0.03] hover:bg-[#fb7c37]/10' : 'border-white/[0.07] bg-white/[0.03] hover:bg-white/[0.08]'} ${locked && !canPick && profile.registered ? 'cursor-not-allowed' : ''}`}>
             <span className={locked ? 'opacity-35 grayscale' : ''}><CursorSwatch id={c.id} color={profile.color} size={34} /></span>
             {locked && <span className="absolute bottom-0.5 right-0.5 w-4 h-4 rounded-full bg-[#1b1019] border border-white/20 flex items-center justify-center"><Lock size={9} /></span>}
           </button>
@@ -197,13 +211,27 @@ export function ProfileEditor({ onChange, compact }: { onChange?: () => void; co
             <span className="font-semibold truncate">{profile.name}</span>
             <a href="/account#general" className="ml-auto text-xs text-[#fb7c37] hover:underline shrink-0">Change username</a>
           </div>
-          <div className="text-xs text-[#a99bb3] mt-1">Your TrueBeast username. You have every cursor unlocked.</div>
+          <div className="text-xs text-[#a99bb3] mt-1">Your TrueBeast username{profile.allCursors ? '. You have every cursor.' : profile.unlocked ? `. Your unlocked cursor: ${cursorDef(profile.unlocked).name}.` : '.'}</div>
+          {canPick && (
+            <div className="rounded-2xl border border-[#fb7c37]/40 p-3.5 mt-3" style={{ background: 'linear-gradient(135deg, rgba(251,124,55,0.18), rgba(168,36,104,0.14) 60%, rgba(100,50,196,0.14))' }}>
+              <div className="tb-display text-[17px] text-white flex items-center gap-1.5"><Gift size={15} className="text-[#fb7c37]" /> Pick your free cursor</div>
+              {offer ? (
+                <div className="flex items-center gap-3 mt-2">
+                  <span className="rounded-xl bg-black/25 p-1"><CursorSwatch id={offer} color={profile.color} size={40} /></span>
+                  <div className="text-xs text-[#e6d9e2] flex-1">Unlock <b className="text-white">{cursorDef(offer).name}</b>? It's yours to keep, and you only get to pick one.</div>
+                  <button type="button" className={primaryBtn + ' !py-1.5 text-xs'} disabled={busy} onClick={() => claim(offer)}>{busy ? 'Unlocking…' : 'Unlock it'}</button>
+                  <button type="button" className={ghostBtn + ' !py-1.5 text-xs'} onClick={() => setOffer(null)}>Back</button>
+                </div>
+              ) : <div className="text-xs text-[#d8cde0] mt-0.5">Your account comes with 1 special cursor of your choice. Tap any locked cursor below to choose it.</div>}
+              {unlockErr && <div className="text-xs text-rose-300 mt-2">{unlockErr}</div>}
+            </div>
+          )}
         </Field>
       ) : (
         <>
           <div className="rounded-2xl border border-[#fb7c37]/35 p-3.5 mb-3" style={{ background: 'linear-gradient(135deg, rgba(251,124,55,0.16), rgba(168,36,104,0.14) 60%, rgba(100,50,196,0.14))' }}>
             <div className="tb-display text-[17px] text-white flex items-center gap-1.5"><Sparkles size={15} className="text-[#fb7c37]" /> Make a free account</div>
-            <div className="text-xs text-[#d8cde0] mt-0.5">Play with your TrueBeast username and a verified badge, and unlock {MEMBER_CURSOR_COUNT} more cursors, including animated ones and the TrueBeast cursors.</div>
+            <div className="text-xs text-[#d8cde0] mt-0.5">Unlock <b className="text-white">1 special cursor of your choice</b> (animated ones included) and play with your own username and a verified badge. It's free and takes a minute.</div>
             <div className="flex gap-2 mt-2.5">
               <button type="button" className={primaryBtn + ' !py-1.5 text-xs'} onClick={() => openAuth('register')}>Create free account</button>
               <button type="button" className={ghostBtn + ' !py-1.5 text-xs'} onClick={() => openAuth('signin')}>Sign in</button>
@@ -228,7 +256,7 @@ export function ProfileEditor({ onChange, compact }: { onChange?: () => void; co
           </label>
         </div>
       </Field>
-      <Field label="Cursor" hint={profile.registered ? 'Other players see this cursor. Animated ones move for everyone.' : 'Locked cursors unlock with a free account.'}>
+      <Field label="Cursor" hint={!profile.registered ? 'Make a free account to unlock 1 of the locked cursors.' : canPick ? 'Tap a locked cursor to unlock it as your free pick.' : 'Other players see this cursor. Animated ones move for everyone.'}>
         <Eyebrow className="mb-1.5">Classic</Eyebrow>
         {grid(statics)}
         <Eyebrow className="mt-3 mb-1.5">Animated</Eyebrow>

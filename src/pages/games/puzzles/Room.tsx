@@ -16,6 +16,7 @@ import { getSettings, setSettings, subscribeSettings, useProfile, useSettings, k
 import { usePuzzleAccount } from '@/puzzle/account';
 import SettingsModal from './SettingsModal';
 import OwnCursor from './OwnCursor';
+import { PickCursorBanner } from './AccountPrompt';
 import { panel, iconBtn, fieldCls, primaryBtn, ghostBtn, Modal, ProfileEditor, CursorSwatch, RANGE_CSS, Check2, Eyebrow } from './ui';
 
 type Pop = 'menu' | 'org' | 'bg' | 'players' | 'share' | null;
@@ -338,6 +339,7 @@ export default function PuzzleRoom() {
             {engine?.done && <MenuItem icon={<Trophy size={15} />} onClick={() => { setPop(null); setShowDone(true); }}>Scoreboard</MenuItem>}
           </div>
         )}
+        {ready && <div className="mt-2 w-[min(320px,calc(100vw-130px))] sm:w-[320px]"><PickCursorBanner compact onChange={() => engine?.updateProfile()} /></div>}
         {meta?.locked && ready && (
           <div className={`${panel} mt-2 px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-2`}><Lock size={13} className="text-[#fb7c37]" /> {mod ? 'Frozen for everyone but you' : 'The host froze this puzzle'}</div>
         )}

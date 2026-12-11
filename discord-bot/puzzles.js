@@ -55,7 +55,20 @@ const HOLD_TIMEOUT = 90 * SEC;
 const CREATE_PER_HOUR = 8;
 // Cursors guests can use; the rest need a signed-in account (FREE_CURSOR_IDS in src/puzzle/cursors.ts)
 const FREE_CURSORS = new Set(['arrow', 'arrow-outline', 'watermelon', 'frog', 'fox', 'cat', 'dog', 'pizza', 'donut', 'puzzle', 'rainbow']);
-function allowedCursor(c, id) { const v = clean(id, 24) || 'arrow'; return c.user || FREE_CURSORS.has(v) ? v : 'arrow'; }
+// Every other cursor (keep in sync with src/puzzle/cursors.ts). An account unlocks ONE of these, once; the super admin has all.
+const UNLOCKABLE_CURSORS = new Set(['tb','taco','gem','controller','alien','unicorn','octopus','cactus','mushroom','bolt','moon','crown','skull','snowman','tree','penguin','duck','sparkle','comet','tb-glow','star-spin','heart-beat','frog-hop','fire','ghost','ufo','party','planet','snowflake','rocket','wave','bee']);
+const UNLOCKS_FILE = path.join(ROOT, 'unlocks.json');
+const unlocks = new Map(); // uid -> cursor id
+function allowedCursor(c, id) {
+    const v = clean(id, 24) || 'arrow';
+    if (FREE_CURSORS.has(v)) return v;
+    if (c.user && (c.user.admin || unlocks.get(c.user.uid) === v)) return v;
+    return 'arrow';
+}
+async function saveUnlocks() {
+    await fsp.writeFile(UNLOCKS_FILE + '.tmp', JSON.stringify(Object.fromEntries(unlocks)));
+    await fsp.rename(UNLOCKS_FILE + '.tmp', UNLOCKS_FILE);
+}
 
 const rooms = new Map();        // id → room
 const groups = new Map();       // id → community group
@@ -349,6 +362,8 @@ async function handleHttp(req, res, url) {
     const p = url.pathname;
     if (!started) return sendJson(res, 503, { error: 'Puzzles are starting up, try again in a moment.' });
 
+    if (p === '/api/puzzle-unlock') return handleUnlock(req, res);
+
     const im = /^\/api\/puzzles\/img\/([A-Za-z0-9]{6,20}(?:_t)?\.jpg)$/.exec(p);
     if (im && req.method === 'GET') {
         const file = path.join(IMG_DIR, im[1]);
@@ -467,6 +482,22 @@ async function createRoom(req, res) {
     await saveRoom(room);
     console.log(`[Puzzles] Created ${id} (${cols}x${rows}${room.hard ? ', hard' : ''}${room.mystery ? ', mystery' : ''}) by ${room.ownerName}`);
     return sendJson(res, 200, { id, ownerKey: room.ownerKey, obsKey: room.obsKey });
+}
+
+// GET /api/puzzle-unlock -> { cursor: id | null, all?: true }; POST { cursor } claims the account's one unlock
+async function handleUnlock(req, res) {
+    const user = await verifyToken(bearer(req));
+    if (!user) return sendJson(res, 401, { error: 'Sign in to unlock a cursor.' });
+    if (req.method === 'GET') return sendJson(res, 200, { cursor: unlocks.get(user.uid) || null, all: user.admin || undefined });
+    if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed' });
+    let body; try { body = await readBody(req, 2000); } catch { return sendJson(res, 400, { error: 'Bad request' }); }
+    const id = clean(body.cursor, 24);
+    if (!UNLOCKABLE_CURSORS.has(id)) return sendJson(res, 400, { error: 'That cursor can\'t be unlocked.' });
+    if (unlocks.has(user.uid)) return sendJson(res, 409, { error: 'You\'ve already unlocked a cursor.', cursor: unlocks.get(user.uid) });
+    unlocks.set(user.uid, id);
+    await saveUnlocks().catch(e => console.error('[Puzzles] unlocks save failed:', e.message));
+    console.log(`[Puzzles] ${user.name} unlocked cursor ${id}`);
+    return sendJson(res, 200, { cursor: id });
 }
 
 async function handleGroups(req, res, url) {
@@ -922,6 +953,8 @@ async function load() {
     }
     try { for (const g of JSON.parse(await fsp.readFile(GROUPS_FILE, 'utf8'))) groups.set(g.id, g); }
     catch (e) { if (e.code !== 'ENOENT') console.error('[Puzzles] groups load failed:', e.message); }
+    try { for (const [uid, id] of Object.entries(JSON.parse(await fsp.readFile(UNLOCKS_FILE, 'utf8')))) unlocks.set(uid, id); }
+    catch (e) { if (e.code !== 'ENOENT') console.error('[Puzzles] unlocks load failed:', e.message); }
     console.log(`[Puzzles] Loaded ${rooms.size} rooms, ${groups.size} groups`);
 }
 
@@ -950,6 +983,6 @@ async function flushPuzzles() {
     await saveAll();
 }
 
-function isPuzzlePath(p) { return p.startsWith('/api/puzzles') || p.startsWith('/api/puzzle-groups'); }
+function isPuzzlePath(p) { return p.startsWith('/api/puzzles') || p.startsWith('/api/puzzle-groups') || p === '/api/puzzle-unlock'; }
 
 module.exports = { attachPuzzles, handlePuzzleHttp: handleHttp, flushPuzzles, isPuzzlePath };

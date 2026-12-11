@@ -8,6 +8,7 @@ import { gridOptions } from '@/puzzle/geometry';
 import { PuzzleEngine } from '@/puzzle/engine';
 import { getProfile, useProfile } from '@/puzzle/settings';
 import { usePuzzleAccount } from '@/puzzle/account';
+import { GuestOrAccount, PickCursorBanner, guestChosen } from './AccountPrompt';
 
 interface PicsumItem { id: string; author: string; width: number; height: number; url: string }
 type Source = 'gallery' | 'upload' | 'link';
@@ -130,7 +131,8 @@ export default function CreatePuzzle() {
   const [params] = useSearchParams();
   usePuzzleAccount();
   const profile = useProfile();
-  const { user, openAuth } = useAuth();
+  const { user, openAuth, loading: authLoading } = useAuth();
+  const [guestOk, setGuestOk] = useState(guestChosen);
   const [source, setSource] = useState<Source>('gallery');
   const [gallery, setGallery] = useState<PicsumItem[]>([]);
   const [page, setPage] = useState(() => 1 + Math.floor(Math.random() * 30));
@@ -270,6 +272,8 @@ export default function CreatePuzzle() {
         <Link to="/games/puzzles" className="inline-flex items-center gap-2 text-sm text-gray-400 hover:text-white mb-4"><ArrowLeft size={16} /> All puzzles</Link>
         <h1 className="font-display text-4xl sm:text-5xl font-bold text-white mb-2">Create a puzzle</h1>
         <p className="text-gray-400 mb-8">Pick a picture, crop it, choose how many pieces, then share the link.</p>
+        {!authLoading && !user && !guestOk ? <GuestOrAccount onGuest={() => setGuestOk(true)} /> : <>
+        {user && <div className="mb-5"><PickCursorBanner /></div>}
 
         <div className="grid lg:grid-cols-[1fr_380px] gap-6 items-start">
           {/* Left: picture */}
@@ -426,11 +430,12 @@ export default function CreatePuzzle() {
             </button>
             {!user && (
               <p className="text-xs text-gray-400 mt-3 flex gap-1.5"><HelpCircle size={14} className="shrink-0 mt-px" />
-                <span>You can play as a guest. <button type="button" className="text-orange-400 underline" onClick={() => openAuth('signin')}>Sign in</button> to manage your puzzle from any device.</span>
+                <span>Playing as a guest. <button type="button" className="text-orange-400 underline" onClick={() => openAuth('register')}>Make a free account</button> to unlock a special cursor of your choice.</span>
               </p>
             )}
           </div>
         </div>
+        </>}
       </div>
     </PageLayout>
   );

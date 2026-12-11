@@ -1,5 +1,10 @@
 # Beast Bot Changelog
 
+## [2026-12-11] — Puzzle cursor unlocks
+
+- New `/api/puzzle-unlock` in `puzzles.js` (Firebase ID token required): GET returns `{cursor, all}`, POST `{cursor}` saves the account's one free special cursor (400 if not unlockable, 409 if already picked)
+- Unlocks stored in `/data/puzzles/unlocks.json`. `allowedCursor` now allows free cursors, the account's unlocked cursor, or any cursor for admins; anything else falls back to the arrow
+
 ## [2026-12-11] — Multiplayer jigsaw puzzles server
 
 - New `puzzles.js`, attached to the recorder's HTTP server (port 8080): `/api/puzzles` (lobby, room summaries, create with image upload, images), `/api/puzzle-groups` (groups/communities) and the `/api/puzzle-ws` WebSocket for live rooms (cursors, piece moves, snapping, chat, moderation, spectator overlays)

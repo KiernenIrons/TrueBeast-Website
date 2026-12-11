@@ -135,25 +135,43 @@ export function subscribeSettings(l: () => void) { listeners.add(l); return () =
 export function useSettings() { return useSyncExternalStore(subscribeSettings, getSettings, getSettings); }
 
 // ── Profile ─────────────────────────────────────────────────────────────────
-/** name = the site username when signed in (registered), otherwise the guest name. */
-export interface PuzzleProfile { name: string; color: string; cursor: string; set: boolean; registered: boolean }
+/** name = the site username when signed in (registered), otherwise the guest name.
+ *  unlocked = the one special cursor this account picked (null = not picked yet); allCursors = super admin. */
+export interface PuzzleProfile { name: string; color: string; cursor: string; set: boolean; registered: boolean; unlocked: string | null; allCursors: boolean; unlockKnown: boolean }
 interface StoredProfile { name: string; color: string; cursor: string; set: boolean }
 const PKEY = 'tb-puzzle-profile';
 export const PLAYER_COLORS = ['#fb7c37', '#f43f5e', '#ec4899', '#a855f7', '#6366f1', '#3b82f6', '#06b6d4', '#14b8a6', '#22c55e', '#84cc16', '#eab308', '#f97316', '#ffffff', '#94a3b8'];
 
 let stored: StoredProfile = loadProfile();
 let accountName: string | null = null;
+let accountUnlock: { cursor: string | null; all: boolean } | null = null; // null = not fetched yet
 let profile: PuzzleProfile = compute();
+/** Free cursors for everyone; an account adds the one it unlocked (the super admin gets all). */
+export function cursorAllowed(id: string) {
+  if (cursorDef(id).tier === 'free') return true;
+  if (accountName === null || !accountUnlock) return false;
+  return accountUnlock.all || accountUnlock.cursor === id;
+}
 const plisteners = new Set<() => void>();
 function compute(): PuzzleProfile {
   const registered = accountName !== null;
-  const cursor = !registered && cursorDef(stored.cursor).tier === 'member' ? 'arrow' : stored.cursor;
-  return { ...stored, name: accountName ?? stored.name, cursor, registered, set: stored.set || registered };
+  const cursor = cursorAllowed(stored.cursor) ? stored.cursor : 'arrow';
+  return {
+    ...stored, name: accountName ?? stored.name, cursor, registered, set: stored.set || registered,
+    unlocked: registered ? accountUnlock?.cursor ?? null : null, allCursors: registered && !!accountUnlock?.all, unlockKnown: registered && !!accountUnlock,
+  };
 }
 /** Called by usePuzzleAccount: the signed-in user's site username, or null for guests. */
 export function setAccountName(name: string | null) {
   if (name === accountName) return;
   accountName = name;
+  if (name === null) accountUnlock = null;
+  profile = compute();
+  plisteners.forEach(l => l());
+}
+/** Called by usePuzzleAccount once the server says which cursor this account unlocked. */
+export function setAccountUnlock(u: { cursor: string | null; all: boolean } | null) {
+  accountUnlock = u;
   profile = compute();
   plisteners.forEach(l => l());
 }
@@ -166,7 +184,7 @@ function loadProfile(): StoredProfile {
 }
 export function getProfile() { return profile; }
 export function setProfile(p: Partial<StoredProfile>) {
-  if (p.cursor && accountName === null && cursorDef(p.cursor).tier === 'member') delete p.cursor;
+  if (p.cursor && !cursorAllowed(p.cursor)) delete p.cursor;
   stored = { ...stored, ...p, set: true };
   stored.name = stored.name.slice(0, 24).trim() || 'Guest';
   localStorage.setItem(PKEY, JSON.stringify(stored));
