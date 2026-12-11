@@ -571,7 +571,8 @@ export class PuzzleEngine {
     this.emit();
   }
   toggleHighlight() { this.highlightOn = !this.highlightOn; this.dirty = true; this.emit(); }
-  get autoHighlightActive() { return getSettings().a11y.autoHighlight && this.progress >= 0.9 && this.progress < 1; }
+  /** Auto spotlight only for the last 5 pieces (5 joins left to finish). */
+  get autoHighlightActive() { const left = this.groups.size - 1; return getSettings().a11y.autoHighlight && left > 0 && left <= 5; }
 
   // ── Hit testing ──────────────────────────────────────────────────────────
   /** Exact hit first; if that misses, accept a piece whose edge is within a few screen pixels,

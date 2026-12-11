@@ -179,7 +179,7 @@ function A11yTab() {
     <div>
       <Divider>Finding pieces</Divider>
       <Card className="!pb-3">
-        <Check2 checked={a.autoHighlight} onChange={v => upd('a11y', { autoHighlight: v })} label="Auto spotlight" hint="Switches the spotlight on by itself when only a few pieces are left." />
+        <Check2 checked={a.autoHighlight} onChange={v => upd('a11y', { autoHighlight: v })} label="Auto spotlight" hint="Switches the spotlight on by itself for the last 5 pieces." />
         <div className="text-xs font-semibold text-[#c5b1bf] mt-2 mb-2">Spotlight style</div>
         <div className="flex gap-2 flex-wrap">{chip(a.outline, 'Outline', 'outline')}{chip(a.shine, 'Shimmer', 'shine')}{chip(a.enlarge, 'Bigger', 'enlarge')}</div>
       </Card>
