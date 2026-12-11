@@ -1,5 +1,11 @@
 # Beast Bot Changelog
 
+## [2026-12-11] — Puzzle stream links
+
+- New `/api/puzzle-stream` in `puzzles.js`: signed in, GET returns the account's stream key (made on first use, starting on the puzzle they're in) and POST `{reset:true}` makes a new one. Public `GET ?k=<key>` returns `{room, name}`: the last puzzle that account joined as a player
+- Joining a room as a player updates the account's stream room. Overlays may join as spectators with `stream: <key>` when that key's current room matches
+- Stored in `/data/puzzles/streams.json`, saved with the 15s save loop
+
 ## [2026-12-11] — Puzzle cursor unlocks
 
 - New `/api/puzzle-unlock` in `puzzles.js` (Firebase ID token required): GET returns `{cursor, all}`, POST `{cursor}` saves the account's one free special cursor (400 if not unlockable, 409 if already picked)

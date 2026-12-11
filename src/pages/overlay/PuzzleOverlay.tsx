@@ -1,11 +1,14 @@
 /* OBS browser-source overlay for a puzzle room: /overlay/puzzle/:id?k=<obsKey>&view=board|preview|progress|chat|players
+   Stream link: /overlay/puzzle/live?s=<streamKey>&… follows whichever puzzle that account last joined (polls the server).
    Board options: pieces, frame, cursors, names, chat, progress (1/0), cam=table|frame|follow, follow=<name>, zoom, bg=<hex>.
    Joins as a spectator (doesn't take a player slot), transparent background by default. */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { PuzzleEngine } from '@/puzzle/engine';
-import { apiUrl, formatDuration } from '@/puzzle/api';
+import { api, apiUrl, formatDuration } from '@/puzzle/api';
+
+const IN_OBS = /\bOBS\//.test(navigator.userAgent);
 
 export default function PuzzleOverlay() {
   const { id = '' } = useParams();
@@ -18,6 +21,24 @@ export default function PuzzleOverlay() {
   useSyncExternalStore(useCallback((l: () => void) => engine ? engine.subscribe(l) : () => {}, [engine]), () => engine?.version ?? -1);
   const [now, setNow] = useState(Date.now());
 
+  // Stream link: ask the server which puzzle the streamer is in, every few seconds
+  const live = id === 'live';
+  const streamKey = live ? q.get('s') || '' : '';
+  const [liveRoom, setLiveRoom] = useState<string | null>(null);
+  const [liveName, setLiveName] = useState('');
+  const [liveErr, setLiveErr] = useState('');
+  useEffect(() => {
+    if (!live) return;
+    let stop = false;
+    const poll = () => api<{ room: string | null; name: string }>(`/api/puzzle-stream?k=${encodeURIComponent(streamKey)}`)
+      .then(r => { if (stop) return; setLiveErr(''); setLiveRoom(r.room); setLiveName(r.name); })
+      .catch(e => { if (!stop && /wrong|reset/i.test((e as Error).message)) setLiveErr((e as Error).message); });
+    poll();
+    const t = setInterval(poll, 4000);
+    return () => { stop = true; clearInterval(t); };
+  }, [live, streamKey]);
+  const roomId = live ? liveRoom : id;
+
   useEffect(() => {
     const prev = [document.documentElement.style.background, document.body.style.background, document.documentElement.style.colorScheme];
     // color-scheme: dark (site default) makes browsers paint a dark backdrop behind a transparent page
@@ -29,18 +50,19 @@ export default function PuzzleOverlay() {
   }, []);
 
   useEffect(() => {
+    if (!roomId) { setEngine(null); return; }
     const e = new PuzzleEngine({
-      roomId: id, mode: 'overlay', obsKey: q.get('k') || '',
+      roomId, mode: 'overlay', obsKey: q.get('k') || '', streamKey: streamKey || undefined,
       overlay: {
         pieces: flag('pieces', true), frame: flag('frame', true), cursors: flag('cursors', true), names: flag('names', true),
         cam: (['table', 'frame', 'follow'].includes(q.get('cam') || '') ? q.get('cam') : 'table') as 'table' | 'frame' | 'follow',
-        follow: q.get('follow') || '', zoom: Number(q.get('zoom')) || 0.6, bg,
+        follow: q.get('follow') || liveName, zoom: Number(q.get('zoom')) || 0.6, bg,
       },
     });
     setEngine(e);
     return () => e.destroy();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
+  }, [roomId]);
 
   useEffect(() => { if (engine && canvasRef.current && view === 'board') engine.attach(canvasRef.current); }, [engine, view]);
 
@@ -49,7 +71,11 @@ export default function PuzzleOverlay() {
   const elapsed = meta?.startedAt ? (meta.completedAt || now) - meta.startedAt : 0;
   const box = 'bg-[#1b1019]/85 text-white rounded-xl border border-white/10 backdrop-blur';
 
+  if (liveErr) return <div className="fixed top-4 left-4 bg-black/80 text-white text-sm px-4 py-2 rounded-lg">Puzzle overlay: {liveErr}</div>;
+  // Waiting for the streamer to join a puzzle: stay invisible on stream, explain in a normal browser
+  if (live && !roomId) return IN_OBS ? null : <div className="fixed top-4 left-4 bg-black/80 text-white text-sm px-4 py-2 rounded-lg">Stream overlay is ready. Join any puzzle and it will show up here.</div>;
   if (engine?.error) {
+    if (live) return null; // the poll will move us to the next puzzle
     return <div className="fixed top-4 left-4 bg-black/80 text-white text-sm px-4 py-2 rounded-lg">Puzzle overlay: {engine.error.text}</div>;
   }
 

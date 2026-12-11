@@ -399,6 +399,7 @@ async function partyReact(msg) {
 
 // ── Latest update notes (shown via /bot-updates) ─────────────────────────────
 const UPDATE_NOTES = [
+    { name: '📺 One OBS link for every puzzle', value: 'Signed-in streamers get a single puzzle overlay link that follows them to whatever puzzle they join. Set it up in OBS once and never swap links again.' },
     { name: '🎁 Free cursor for puzzle accounts', value: 'Make a free account on truebeast.io and pick 1 special puzzle cursor to keep, animated ones included. Already have an account? Your pick is waiting in the puzzle settings.' },
     { name: '🧩 Multiplayer jigsaw puzzles', value: 'New on truebeast.io/games/puzzles: turn any picture into a jigsaw and solve it live with friends. Chat, custom cursors, hard mode, groups and OBS overlays included.' },
     { name: '🔐 Locked-down bot data', value: 'Beast Bot now signs in with its own account when it saves anything. Stats, streaks and giveaway entries can only be changed by the bot and the admins.' },

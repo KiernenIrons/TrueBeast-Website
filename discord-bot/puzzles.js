@@ -65,6 +65,16 @@ function allowedCursor(c, id) {
     if (c.user && (c.user.admin || unlocks.get(c.user.uid) === v)) return v;
     return 'arrow';
 }
+// Stream links: one OBS overlay link per account that follows whichever puzzle the account last joined as a player
+const STREAMS_FILE = path.join(ROOT, 'streams.json');
+const streams = new Map();      // uid -> { key, room, name }
+const streamKeys = new Map();   // key -> uid
+let streamsDirty = false;
+async function saveStreams() {
+    streamsDirty = false;
+    await fsp.writeFile(STREAMS_FILE + '.tmp', JSON.stringify(Object.fromEntries(streams)));
+    await fsp.rename(STREAMS_FILE + '.tmp', STREAMS_FILE);
+}
 async function saveUnlocks() {
     await fsp.writeFile(UNLOCKS_FILE + '.tmp', JSON.stringify(Object.fromEntries(unlocks)));
     await fsp.rename(UNLOCKS_FILE + '.tmp', UNLOCKS_FILE);
@@ -363,6 +373,7 @@ async function handleHttp(req, res, url) {
     if (!started) return sendJson(res, 503, { error: 'Puzzles are starting up, try again in a moment.' });
 
     if (p === '/api/puzzle-unlock') return handleUnlock(req, res);
+    if (p === '/api/puzzle-stream') return handleStream(req, res, url);
 
     const im = /^\/api\/puzzles\/img\/([A-Za-z0-9]{6,20}(?:_t)?\.jpg)$/.exec(p);
     if (im && req.method === 'GET') {
@@ -482,6 +493,34 @@ async function createRoom(req, res) {
     await saveRoom(room);
     console.log(`[Puzzles] Created ${id} (${cols}x${rows}${room.hard ? ', hard' : ''}${room.mystery ? ', mystery' : ''}) by ${room.ownerName}`);
     return sendJson(res, 200, { id, ownerKey: room.ownerKey, obsKey: room.obsKey });
+}
+
+// GET /api/puzzle-stream?k=<key> -> { room, name } (public; room is null until the account joins a puzzle)
+// GET /api/puzzle-stream (signed in) -> { key }, made on first use; POST { reset: true } -> a new key, old links stop working
+async function handleStream(req, res, url) {
+    const k = url.searchParams.get('k');
+    if (k !== null && req.method === 'GET') {
+        const uid = streamKeys.get(k);
+        if (!uid) return sendJson(res, 404, { error: 'This stream link is wrong or was reset. Copy a new one from a puzzle\'s Invite & stream menu.' });
+        const s = streams.get(uid);
+        return sendJson(res, 200, { room: s.room && rooms.has(s.room) ? s.room : null, name: s.name || '' });
+    }
+    const user = await verifyToken(bearer(req));
+    if (!user) return sendJson(res, 401, { error: 'Sign in to get a stream link.' });
+    let s = streams.get(user.uid);
+    const newKey = () => { if (s.key) streamKeys.delete(s.key); s.key = rid(20); streamKeys.set(s.key, user.uid); streamsDirty = true; };
+    if (!s) {
+        // Start on the puzzle they're in right now, if any
+        let room = null, name = user.name || '';
+        for (const r of rooms.values()) for (const o of r.clients.values()) if (!o.spectator && o.user?.uid === user.uid) { room = r.id; name = o.name; }
+        s = { key: '', room, name }; streams.set(user.uid, s); newKey();
+    }
+    if (req.method === 'POST') {
+        let body; try { body = await readBody(req, 500); } catch { return sendJson(res, 400, { error: 'Bad request' }); }
+        if (body.reset) newKey();
+    } else if (req.method !== 'GET') return sendJson(res, 405, { error: 'Method not allowed' });
+    if (streamsDirty) await saveStreams().catch(e => console.error('[Puzzles] streams save failed:', e.message));
+    return sendJson(res, 200, { key: s.key });
 }
 
 // GET /api/puzzle-unlock -> { cursor: id | null, all?: true }; POST { cursor } claims the account's one unlock
@@ -828,7 +867,9 @@ async function handleJoin(c, msg) {
     const isOwner = safeEq(msg.ownerKey, room.ownerKey) || (!!c.user && c.user.uid === room.ownerUid);
     c.mod = isOwner || !!c.user?.admin || isGroupMod(room.groupId, c.user);
     c.spectator = !!msg.obs;
-    if (c.spectator && !safeEq(msg.obs, room.obsKey) && !c.mod) return fail('obs', 'This overlay link is wrong or was reset. Copy a new one from the puzzle\'s Share menu.');
+    const streamUid = typeof msg.stream === 'string' ? streamKeys.get(msg.stream) : null;
+    const streamOk = !!streamUid && streams.get(streamUid)?.room === room.id;
+    if (c.spectator && !safeEq(msg.obs, room.obsKey) && !c.mod && !streamOk) return fail('obs', 'This overlay link is wrong or was reset. Copy a new one from the puzzle\'s Share menu.');
     const memberKey = c.user ? 'u:' + c.user.uid : null;
     if (!c.mod && !c.spectator) {
         if (room.banned.has(c.cid) || (memberKey && room.banned.has(memberKey))) return fail('kicked', 'You were removed from this puzzle.');
@@ -845,6 +886,8 @@ async function handleJoin(c, msg) {
     if (!c.spectator) {
         room.members.add(c.cid);
         if (memberKey) room.members.add(memberKey);
+        const s = c.user && streams.get(c.user.uid);
+        if (s && (s.room !== room.id || s.name !== c.name)) { s.room = room.id; s.name = c.name; streamsDirty = true; }
         room.lastActive = Date.now(); room.dirty = true;
     }
     send(c.ws, {
@@ -929,6 +972,7 @@ function tick() {
 async function saveAll() {
     for (const room of rooms.values()) if (room.dirty) await saveRoom(room).catch(e => console.error(`[Puzzles] save ${room.id} failed:`, e.message));
     if (groupsDirty) await saveGroups().catch(e => console.error('[Puzzles] groups save failed:', e.message));
+    if (streamsDirty) await saveStreams().catch(e => console.error('[Puzzles] streams save failed:', e.message));
 }
 
 async function expire() {
@@ -955,6 +999,8 @@ async function load() {
     catch (e) { if (e.code !== 'ENOENT') console.error('[Puzzles] groups load failed:', e.message); }
     try { for (const [uid, id] of Object.entries(JSON.parse(await fsp.readFile(UNLOCKS_FILE, 'utf8')))) unlocks.set(uid, id); }
     catch (e) { if (e.code !== 'ENOENT') console.error('[Puzzles] unlocks load failed:', e.message); }
+    try { for (const [uid, s] of Object.entries(JSON.parse(await fsp.readFile(STREAMS_FILE, 'utf8')))) { streams.set(uid, s); streamKeys.set(s.key, uid); } }
+    catch (e) { if (e.code !== 'ENOENT') console.error('[Puzzles] streams load failed:', e.message); }
     console.log(`[Puzzles] Loaded ${rooms.size} rooms, ${groups.size} groups`);
 }
 
@@ -983,6 +1029,6 @@ async function flushPuzzles() {
     await saveAll();
 }
 
-function isPuzzlePath(p) { return p.startsWith('/api/puzzles') || p.startsWith('/api/puzzle-groups') || p === '/api/puzzle-unlock'; }
+function isPuzzlePath(p) { return p.startsWith('/api/puzzles') || p.startsWith('/api/puzzle-groups') || p === '/api/puzzle-unlock' || p === '/api/puzzle-stream'; }
 
 module.exports = { attachPuzzles, handlePuzzleHttp: handleHttp, flushPuzzles, isPuzzlePath };

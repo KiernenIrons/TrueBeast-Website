@@ -33,7 +33,7 @@ export interface OverlayOpts {
 }
 export interface JoinOpts {
   roomId: string; mode: 'play' | 'overlay';
-  token?: string | null; password?: string; ownerKey?: string; obsKey?: string; overlay?: OverlayOpts;
+  token?: string | null; password?: string; ownerKey?: string; obsKey?: string; streamKey?: string; overlay?: OverlayOpts;
 }
 export type EngineEvent =
   | { type: 'toast'; text: string }
@@ -154,6 +154,7 @@ export class PuzzleEngine {
         t: 'join', room: this.opts.roomId, cid: clientId(), name: p.name, color: p.color, cursor: p.cursor,
         token: this.opts.token || undefined, pw: this.opts.password || undefined,
         ownerKey: this.opts.ownerKey || undefined, obs: this.opts.mode === 'overlay' ? (this.opts.obsKey || 'none') : undefined,
+        stream: this.opts.streamKey || undefined,
       }));
     };
     ws.onmessage = (ev) => {

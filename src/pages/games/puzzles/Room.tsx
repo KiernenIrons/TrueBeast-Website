@@ -11,7 +11,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import AuthModal from '@/components/auth/AuthModal';
 import { PuzzleEngine, type EngineEvent } from '@/puzzle/engine';
 import { preloadSounds } from '@/puzzle/sound';
-import { apiUrl, addRecentRoom, formatDuration, getRoomKeys, forgetRecentRoom } from '@/puzzle/api';
+import { api, apiUrl, addRecentRoom, formatDuration, getRoomKeys, forgetRecentRoom } from '@/puzzle/api';
 import { getSettings, setSettings, subscribeSettings, useProfile, useSettings, keyLabel } from '@/puzzle/settings';
 import { usePuzzleAccount } from '@/puzzle/account';
 import SettingsModal from './SettingsModal';
@@ -545,17 +545,33 @@ function SharePanel({ engine }: { engine: PuzzleEngine }) {
   const invite = `${origin}/games/puzzles/${meta.id}${withPw && meta.password ? `?pw=${encodeURIComponent(meta.password)}` : ''}`;
   const [o, setO] = useState({ pieces: true, frame: true, cursors: true, names: true, chat: false, progress: true, cam: 'table' as 'table' | 'frame' | 'follow', follow: '', transparent: true });
   const [view, setView] = useState<'board' | 'preview' | 'progress' | 'chat' | 'players'>('board');
+  // Stream link: one overlay link per account that follows you to every puzzle
+  const { user, openAuth } = useAuth();
+  const [scope, setScope] = useState<'all' | 'room'>(user ? 'all' : 'room');
+  const [streamKey, setStreamKey] = useState('');
+  const [streamErr, setStreamErr] = useState('');
+  const streamCall = useCallback(async (reset: boolean) => {
+    if (!user) return;
+    try {
+      const token = await user.getIdToken();
+      const r = await api<{ key: string }>('/api/puzzle-stream', reset ? { method: 'POST', body: { reset: true }, token } : { token });
+      setStreamKey(r.key); setStreamErr('');
+    } catch (e) { setStreamErr((e as Error).message); }
+  }, [user]);
+  useEffect(() => { if (user) streamCall(false); else setScope('room'); }, [user, streamCall]);
+  const live = scope === 'all';
   const obsUrl = useMemo(() => {
-    if (!meta.obsKey) return '';
-    const q = new URLSearchParams({ k: meta.obsKey, view });
+    const key = live ? streamKey : meta.obsKey;
+    if (!key) return '';
+    const q = new URLSearchParams(live ? { s: key, view } : { k: key, view });
     if (view === 'board') {
       (['pieces', 'frame', 'cursors', 'names', 'chat', 'progress'] as const).forEach(k => q.set(k, o[k] ? '1' : '0'));
       q.set('cam', o.cam);
-      if (o.cam === 'follow' && o.follow) q.set('follow', o.follow);
+      if (o.cam === 'follow' && o.follow && !live) q.set('follow', o.follow);
       if (!o.transparent) q.set('bg', getSettings().bg.replace('#', ''));
     }
-    return `${origin}/overlay/puzzle/${meta.id}?${q}`;
-  }, [meta.obsKey, meta.id, o, view, origin]);
+    return `${origin}/overlay/puzzle/${live ? 'live' : meta.id}?${q}`;
+  }, [live, streamKey, meta.obsKey, meta.id, o, view, origin]);
   return (
     <Flyout title="Invite & stream" width="w-[360px]">
       <div className="px-1">
@@ -568,11 +584,20 @@ function SharePanel({ engine }: { engine: PuzzleEngine }) {
       </p>
       <div className="h-px bg-gradient-to-r from-white/15 to-transparent my-4" />
       <Eyebrow className="mb-1.5 flex items-center gap-1.5"><Tv size={13} /> Stream overlay (OBS)</Eyebrow>
-      {!meta.obsKey ? (
-        <p className="text-xs text-[#a6909f]">Only the host can make overlay links. Ask them for one.</p>
+      <div className="grid grid-cols-2 gap-1 rounded-xl bg-black/25 p-1 mb-3">
+        {([['all', 'Every puzzle'], ['room', 'This puzzle only']] as const).map(([k, l]) => (
+          <button key={k} type="button" onClick={() => setScope(k)} className={`rounded-lg py-1.5 text-xs font-semibold transition-all ${scope === k ? 'bg-white/15 text-white' : 'text-[#c5b1bf] hover:text-white'}`}>{l}</button>
+        ))}
+      </div>
+      {live && !user ? (
+        <p className="text-xs text-[#a6909f]">Get one overlay link that follows you to every puzzle you join, so you never have to change it in OBS. <button type="button" className="text-[#fb7c37] underline" onClick={() => openAuth('signin')}>Sign in</button> to get yours.</p>
+      ) : live && !streamKey ? (
+        <p className="text-xs text-[#a6909f]">{streamErr || 'Getting your stream link…'}</p>
+      ) : !live && !meta.obsKey ? (
+        <p className="text-xs text-[#a6909f]">Only the host can make overlay links for this puzzle. Ask them for one, or use your own <b className="text-[#e6d9e2]">Every puzzle</b> link.</p>
       ) : (
         <>
-          <p className="text-xs text-[#a6909f] mb-3">Paste this into a <b className="text-[#e6d9e2]">Browser source</b> (1920×1080 works well). It mirrors the table live without using a player slot. Keep the link to yourself: anyone who has it can watch.</p>
+          <p className="text-xs text-[#a6909f] mb-3">Paste this into a <b className="text-[#e6d9e2]">Browser source</b> (1920×1080 works well). {live ? <>It always shows the <b className="text-[#e6d9e2]">last puzzle you joined</b>, so set it up once and it switches by itself.</> : 'It mirrors this table live.'} It doesn't use a player slot. Keep the link to yourself: anyone who has it can watch.</p>
           <div className="grid grid-cols-5 gap-1 mb-3">
             {([['board', 'Board'], ['preview', 'Picture'], ['progress', 'Progress'], ['chat', 'Chat'], ['players', 'Players']] as const).map(([k, l]) => (
               <button key={k} type="button" onClick={() => setView(k)} className={`rounded-lg py-1.5 text-xs font-semibold transition-all ${view === k ? 'bg-[#fb7c37] text-[#1a0c08] shadow-[0_4px_12px_-4px_rgba(251,124,55,0.8)]' : 'bg-white/[0.06] hover:bg-white/10'}`}>{l}</button>
@@ -587,11 +612,11 @@ function SharePanel({ engine }: { engine: PuzzleEngine }) {
               <div className="col-span-2 mt-1">
                 <div className="text-xs text-[#a99bb3] mb-1">Camera</div>
                 <div className="grid grid-cols-3 gap-1">
-                  {([['table', 'Whole table'], ['frame', 'Frame only'], ['follow', 'Follow player']] as const).map(([k, l]) => (
+                  {([['table', 'Whole table'], ['frame', 'Frame only'], ['follow', live ? 'Follow me' : 'Follow player']] as const).map(([k, l]) => (
                     <button key={k} type="button" onClick={() => setO({ ...o, cam: k })} className={`rounded-lg py-1.5 text-xs font-semibold ${o.cam === k ? 'bg-white/20 text-white' : 'bg-white/[0.06] hover:bg-white/10'}`}>{l}</button>
                   ))}
                 </div>
-                {o.cam === 'follow' && (
+                {o.cam === 'follow' && !live && (
                   <select className={fieldCls + ' mt-2'} value={o.follow} onChange={e => setO({ ...o, follow: e.target.value })}>
                     <option value="">The owner</option>
                     {[...engine.players.values()].map(p => <option key={p.pid} value={p.name}>{p.name}</option>)}
@@ -603,7 +628,7 @@ function SharePanel({ engine }: { engine: PuzzleEngine }) {
           <CopyField value={obsUrl} />
           <div className="flex gap-2 mt-2">
             <a href={obsUrl} target="_blank" rel="noreferrer" className={ghostBtn + ' !py-1.5 text-xs flex-1'}><ExternalLink size={14} /> Open</a>
-            <button type="button" className={ghostBtn + ' !py-1.5 text-xs flex-1'} onClick={() => engine.mod('obsKey')} title="Old overlay links stop working">New link</button>
+            <button type="button" className={ghostBtn + ' !py-1.5 text-xs flex-1'} onClick={() => live ? streamCall(true) : engine.mod('obsKey')} title="Old overlay links stop working">New link</button>
           </div>
         </>
       )}
