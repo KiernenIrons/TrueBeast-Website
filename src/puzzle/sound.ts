@@ -1,6 +1,4 @@
-// Synthesised puzzle sounds (no audio files). Everything is short and clicky, like a mechanical keyboard:
-// pick-up tick, put-down tap, click-clack when pieces join, a quick triple click when a piece locks into
-// the frame, a tiny chat tick and a confetti crackle at the end.
+// Synthesised puzzle sounds (no audio files): one short click per action, nothing layered.
 import { getSettings } from './settings';
 
 let ctx: AudioContext | null = null;
@@ -54,24 +52,10 @@ export function playSound(kind: PuzzleSound, mine = true) {
   switch (kind) {
     case 'pick': click(a, out, t, { freq: 4200 * j(), body: 2600 * j(), len: 0.01, vol: 0.45 }); break;
     case 'drop': click(a, out, t, { freq: 2400 * j(), body: 1300 * j(), len: 0.014, vol: 0.4 }); break;
-    case 'snap': // click-clack
-      click(a, out, t, { freq: 3600 * j(), body: 2100 * j(), len: 0.012, vol: 1 });
-      click(a, out, t + 0.032, { freq: 2800 * j(), body: 1600 * j(), len: 0.014, vol: 0.75 });
-      break;
-    case 'frame': // locks in: three quick rising clicks
-      [0, 0.045, 0.09].forEach((d, i) => click(a, out, t + d, { freq: 2800 + i * 700, body: 1500 + i * 450, len: 0.012, vol: 0.85 - i * 0.1 }));
-      click(a, out, t + 0.14, { freq: 6500, body: 0, len: 0.02, vol: 0.35, q: 3 });
-      break;
-    case 'chat': click(a, out, t, { freq: 5200, body: 3100, len: 0.008, vol: 0.5 }); click(a, out, t + 0.06, { freq: 6000, body: 3600, len: 0.008, vol: 0.35 }); break;
+    case 'snap': click(a, out, t, { freq: 3400 * j(), body: 2000 * j(), len: 0.016, vol: 1 }); break;
+    case 'frame': click(a, out, t, { freq: 4600 * j(), body: 2800 * j(), len: 0.02, vol: 1 }); break;
+    case 'chat': click(a, out, t, { freq: 5200, body: 3100, len: 0.008, vol: 0.5 }); break;
     case 'join': click(a, out, t, { freq: 3800, body: 2200, len: 0.01, vol: 0.5 }); break;
-    case 'party': {
-      // popper burst then a crackle of little confetti clicks
-      click(a, out, t, { freq: 1600, body: 900, len: 0.05, vol: 1.2, q: 0.7 });
-      for (let i = 0; i < 26; i++) {
-        const d = 0.05 + Math.random() * 0.9;
-        click(a, out, t + d, { freq: 3000 + Math.random() * 4000, body: Math.random() < 0.5 ? 0 : 2000 + Math.random() * 2000, len: 0.006 + Math.random() * 0.008, vol: 0.25 + Math.random() * 0.35 });
-      }
-      break;
-    }
+    case 'party': click(a, out, t, { freq: 1600, body: 900, len: 0.05, vol: 1.2, q: 0.7 }); break;
   }
 }

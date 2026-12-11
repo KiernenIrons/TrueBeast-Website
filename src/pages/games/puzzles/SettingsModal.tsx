@@ -127,8 +127,8 @@ function SoundTab() {
   return (
     <div className="space-y-2.5">
       <p className="text-xs text-[#a6909f] mb-1">Every sound is a short click. Hit play to hear a sample.</p>
-      <SoundRow label="Your pieces" value={s.sound.pieces} onChange={v => upd('sound', { pieces: v })} test={['pick', 'snap', 'frame']} />
-      <SoundRow label="Other players" value={s.sound.others} onChange={v => upd('sound', { others: v })} test={['snap', 'frame']} />
+      <SoundRow label="Your pieces" value={s.sound.pieces} onChange={v => upd('sound', { pieces: v })} test={['snap']} />
+      <SoundRow label="Other players" value={s.sound.others} onChange={v => upd('sound', { others: v })} test={['snap']} />
       <SoundRow label="Chat and joins" value={s.sound.chat} onChange={v => upd('sound', { chat: v })} test={['chat']} />
     </div>
   );
