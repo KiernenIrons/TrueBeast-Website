@@ -574,14 +574,24 @@ export class PuzzleEngine {
   get autoHighlightActive() { return getSettings().a11y.autoHighlight && this.progress >= 0.9 && this.progress < 1; }
 
   // ── Hit testing ──────────────────────────────────────────────────────────
+  /** Exact hit first; if that misses, accept a piece whose edge is within a few screen pixels,
+   *  so grabbing near an outline (between tabs, just past an edge) picks the piece instead of panning. */
   private hitTest(wx: number, wy: number): Group | null {
     if (!this.meta || !this.paths.length) return null;
-    const { cols, rows } = this.meta;
+    const exact = this.hitScan(wx, wy, 0);
+    if (exact) return exact;
+    const tol = Math.min(16 / this.cam.zoom, 0.3 * Math.min(this.pw, this.ph));
+    return this.hitScan(wx, wy, tol);
+  }
+
+  private hitScan(wx: number, wy: number, tol: number): Group | null {
+    const { cols, rows } = this.meta!;
+    if (tol > 0) { this.hitCtx.lineWidth = tol * 2; this.hitCtx.lineJoin = 'round'; }
     for (let i = this.order.length - 1; i >= 0; i--) {
       const g = this.groups.get(this.order[i]);
       if (!g || g.pocket) continue;
       const [a, b, c, d] = this.worldBB(g);
-      if (wx < a || wx > c || wy < b || wy > d) continue;
+      if (wx < a - tol || wx > c + tol || wy < b - tol || wy > d + tol) continue;
       const [lx, ly] = rotV(wx - g.dx, wy - g.dy, (4 - g.r) & 3);
       const col = Math.floor(lx / this.pw), row = Math.floor(ly / this.ph);
       for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
@@ -589,7 +599,8 @@ export class PuzzleEngine {
         if (cc < 0 || rr < 0 || cc >= cols || rr >= rows) continue;
         const p = rr * cols + cc;
         if (this.pieceGroup[p] !== g.id) continue;
-        if (this.hitCtx.isPointInPath(this.paths[p], lx - cc * this.pw, ly - rr * this.ph)) return g;
+        const px = lx - cc * this.pw, py = ly - rr * this.ph;
+        if (tol > 0 ? this.hitCtx.isPointInStroke(this.paths[p], px, py) : this.hitCtx.isPointInPath(this.paths[p], px, py)) return g;
       }
     }
     return null;
