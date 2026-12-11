@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Plus, UsersRound, Search, Lock, BadgeCheck, RotateCw, HelpCircle, Users, Puzzle, Trophy, Loader2, Tv, MessageSquare, Sparkles, Radio } from 'lucide-react';
 import PageLayout from '@/components/layout/PageLayout';
 import { usePuzzleAccount } from '@/puzzle/account';
-import { api, apiUrl, recentRooms, ownedRoomIds, timeAgo, type RoomSummary } from '@/puzzle/api';
+import { api, apiUrl, recentRooms, ownedRoomIds, timeAgo, formatDuration, type RoomSummary } from '@/puzzle/api';
 
 type Filter = 'all' | 'live' | 'open' | 'done';
 
@@ -27,6 +27,7 @@ function PlayerDots({ r }: { r: RoomSummary }) {
 export function RoomCard({ r, mine }: { r: RoomSummary; mine?: boolean }) {
   const pct = Math.floor(r.progress * 100);
   const full = r.players >= r.maxPlayers;
+  const solveTime = r.completedAt && r.startedAt ? formatDuration(r.completedAt - r.startedAt) : null;
   return (
     <Link to={`/games/puzzles/${r.id}`} className="group glass rounded-2xl overflow-hidden card-lift block">
       <div className="relative aspect-[3/2] bg-black/30 overflow-hidden">
@@ -40,7 +41,7 @@ export function RoomCard({ r, mine }: { r: RoomSummary; mine?: boolean }) {
         )}
         <div className="absolute top-2 left-2 flex flex-wrap gap-1">
           {r.players > 0 && <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-red-500 text-white flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" /> LIVE</span>}
-          {r.completedAt && <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-black/70 text-white flex items-center gap-1"><Trophy size={11} /> Done</span>}
+          {r.completedAt && <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-black/70 text-white flex items-center gap-1"><Trophy size={11} /> {solveTime ? `Done in ${solveTime}` : 'Done'}</span>}
           {mine && <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-orange-500 text-[#1a0c08]">Yours</span>}
         </div>
         <div className="absolute top-2 right-2 flex gap-1">
@@ -53,7 +54,7 @@ export function RoomCard({ r, mine }: { r: RoomSummary; mine?: boolean }) {
       <div className="p-3.5">
         <div className="font-semibold text-white truncate">{r.name}</div>
         <div className="flex items-center justify-between text-xs text-gray-400 mt-1">
-          <span>{r.pieces} pieces · {pct}%</span>
+          <span>{r.pieces} pieces · {solveTime ? <span className="text-orange-300 font-semibold">solved in {solveTime}</span> : `${pct}%`}</span>
           <span className={`flex items-center gap-1 ${full ? 'text-red-400' : ''}`}><Users size={12} /> {r.players}/{r.maxPlayers}</span>
         </div>
         <div className="text-xs text-gray-500 mt-1 truncate">by {r.ownerName}{r.groupName ? ` · ${r.groupName}` : ''} · {timeAgo(r.lastActive)}</div>
