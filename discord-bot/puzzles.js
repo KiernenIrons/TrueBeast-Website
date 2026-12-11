@@ -213,11 +213,65 @@ function scatter(room, list, randomRotate) {
     });
 }
 
+// Sorting must never give the answer away: within a bucket the order is random, then pieces that
+// really belong together (including diagonals) are swapped apart so none ends up near its true neighbour.
+// buckets: [[start, end), …] index ranges of `ordered` that may be swapped with each other.
+function spreadNeighbours(room, ordered, cells, buckets, cell) {
+    const n = ordered.length;
+    if (n < 3) return;
+    const cols = room.cols, rows = room.rows;
+    const at = new Map(ordered.map((g, i) => [g.pieces[0], i]));
+    const bucketOf = new Int32Array(n);
+    buckets.forEach(([s, e], b) => { for (let i = s; i < e; i++) bucketOf[i] = b; });
+    const near = cell * 1.9;
+    const clash = (i, slot) => { // would ordered[i] sitting in cells[slot] be close to one of its real neighbours?
+        const p = ordered[i].pieces[0], c = p % cols, r = (p - c) / cols;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+            if (!dx && !dy) continue;
+            const x = c + dx, y = r + dy;
+            if (x < 0 || y < 0 || x >= cols || y >= rows) continue;
+            const j = at.get(y * cols + x);
+            if (j === undefined || j === i) continue;
+            const a = cells[slot], b = cells[j];
+            if (Math.hypot(a[0] - b[0], a[1] - b[1]) < near) return true;
+        }
+        return false;
+    };
+    const swap = (i, k) => {
+        [ordered[i], ordered[k]] = [ordered[k], ordered[i]];
+        at.set(ordered[i].pieces[0], i); at.set(ordered[k].pieces[0], k);
+    };
+    // Swap within the piece's own bucket first; if a bucket is too small to fix it, allow the next bucket over
+    for (let pass = 0; pass < 16; pass++) {
+        let bad = 0;
+        const wide = pass >= 10;
+        for (let i = 0; i < n; i++) {
+            if (!clash(i, i)) continue;
+            bad++;
+            const b = bucketOf[i];
+            const s = wide ? buckets[Math.max(0, b - 1)][0] : buckets[b][0];
+            const e = wide ? buckets[Math.min(buckets.length - 1, b + 1)][1] : buckets[b][1];
+            for (let t = 0; t < 40; t++) {
+                const k = s + Math.floor(Math.random() * (e - s));
+                if (k === i) continue;
+                swap(i, k);
+                if (!clash(i, i) && !clash(k, k)) break;
+                swap(i, k);
+            }
+        }
+        if (!bad) return;
+    }
+}
+
 function organize(room, list) {
-    // Edges first (closest ring), then the rest; inside each, keep piece order so rows stay tidy
-    list.sort((a, b) => (isEdge(room, b.pieces[0]) - isEdge(room, a.pieces[0])) || (a.pieces[0] - b.pieces[0]));
-    const cells = ringCells(room, list.length, cellSize(room));
-    list.forEach((g, i) => { const [cx, cy] = cells[i]; setGroupCenter(room, g, cx, cy); });
+    // Edges first (closest ring), then the rest, each in random order with true neighbours kept apart
+    const edges = shuffle(list.filter(g => isEdge(room, g.pieces[0])));
+    const inner = shuffle(list.filter(g => !isEdge(room, g.pieces[0])));
+    const ordered = [...edges, ...inner];
+    const cell = cellSize(room);
+    const cells = ringCells(room, ordered.length, cell);
+    spreadNeighbours(room, ordered, cells, [[0, edges.length], [edges.length, ordered.length]].filter(([s, e]) => e > s), cell);
+    ordered.forEach((g, i) => { const [cx, cy] = cells[i]; setGroupCenter(room, g, cx, cy); });
 }
 
 // Zones: edge pieces, then colour buckets (hue from the creator's browser), each in its own arc
@@ -229,11 +283,16 @@ function organizeZones(room, list) {
     };
     const byZone = new Map();
     for (const g of list) { const z = zoneOf(g); (byZone.get(z) || byZone.set(z, []).get(z)).push(g); }
-    const ordered = [...byZone.keys()].sort((a, b) => a - b).flatMap(z => byZone.get(z).sort((a, b) => a.pieces[0] - b.pieces[0]));
+    const zoneKeys = [...byZone.keys()].sort((a, b) => a - b);
+    const ordered = zoneKeys.flatMap(z => shuffle(byZone.get(z)));
+    const buckets = []; let s = 0;
+    for (const z of zoneKeys) { buckets.push([s, s + byZone.get(z).length]); s += byZone.get(z).length; }
     const cx = room.img.w / 2, cy = room.img.h / 2;
     const start = Math.atan2(-cy, -cx); // top-left corner direction
     const ang = ([x, y]) => { let a = Math.atan2(y - cy, x - cx) - start; while (a < 0) a += Math.PI * 2; return a; };
-    const cells = ringCells(room, ordered.length, cellSize(room)).sort((a, b) => ang(a) - ang(b) || a[2] - b[2]);
+    const cell = cellSize(room);
+    const cells = ringCells(room, ordered.length, cell).sort((a, b) => ang(a) - ang(b) || a[2] - b[2]);
+    spreadNeighbours(room, ordered, cells, buckets, cell);
     ordered.forEach((g, i) => { const [x, y] = cells[i]; setGroupCenter(room, g, x, y); });
 }
 

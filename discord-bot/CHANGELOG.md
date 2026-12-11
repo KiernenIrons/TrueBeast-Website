@@ -1,5 +1,9 @@
 # Beast Bot Changelog
 
+## [2026-12-11] — Puzzle sorting no longer gives the answer away
+
+- `organize` and `organizeZones` used to order pieces by piece index, which put true neighbours side by side. Each bucket (edges / inner / colour zone) is now shuffled, then `spreadNeighbours` swaps pieces until none sits within 1.9 cells of a piece it really borders (diagonals included), falling back to the next bucket over when a bucket is too small
+
 ## [2026-12-11] — Group puzzle join errors name the group
 
 - `puzzles.js`: the `group` join error now carries `group: {id, name, emoji, private}` so the site can offer "Join group & play" (public groups) or point to the group page (private groups)
