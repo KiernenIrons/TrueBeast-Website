@@ -44,7 +44,6 @@ export type EngineEvent =
 
 const ROT: [number, number, number, number][] = [[1, 0, 0, 1], [0, 1, -1, 0], [-1, 0, 0, -1], [0, -1, 1, 0]];
 const BTN: MouseButton[] = ['left', 'middle', 'right'];
-const POCKET_MAX = 10;
 
 function modHeld(m: Modifier, e: { shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey?: boolean }) {
   return m === 'shift' ? e.shiftKey : m === 'ctrl' ? (e.ctrlKey || !!e.metaKey) : m === 'alt' ? e.altKey : false;
@@ -56,7 +55,9 @@ export class PuzzleEngine {
   status: Status = 'connecting';
   error: { code: string; text: string; group?: { id: string; name: string; emoji: string; private: boolean } } | null = null;
   meta: Meta | null = null;
-  you: { pid: number; mod: boolean; owner: boolean; spectator: boolean } | null = null;
+  you: { pid: number; mod: boolean; owner: boolean; spectator: boolean; pocketMax?: number } | null = null;
+  /** How many pieces fit in your pocket (5, more for subscribers; the server decides). */
+  get pocketMax() { return this.you?.pocketMax || 5; }
   players = new Map<number, Player>();
   spectators = 0;
   chat: ChatMsg[] = [];
@@ -697,8 +698,8 @@ export class PuzzleEngine {
   }
 
   private pocketGroup(g: Group) {
-    if (!this.canAct || g.placed || g.held || g.pieces.length > 1 || this.pocket.length >= POCKET_MAX || this.pocket.includes(g.id)) {
-      if (this.pocket.length >= POCKET_MAX) this.onEvent?.({ type: 'toast', text: `Your pocket holds up to ${POCKET_MAX} pieces.` });
+    if (!this.canAct || g.placed || g.held || g.pieces.length > 1 || this.pocket.length >= this.pocketMax || this.pocket.includes(g.id)) {
+      if (this.pocket.length >= this.pocketMax) this.onEvent?.({ type: 'toast', text: `Your pocket is full (${this.pocketMax} pieces). Put some down first.` });
       return;
     }
     this.send({ t: 'pk', g: g.id });
@@ -1180,20 +1181,36 @@ export class PuzzleEngine {
       }
     }
 
-    // own pocket follows the cursor
-    if (this.pocket.length && this.pointer.inside && !overlay) {
-      const thumb = Math.max(26, Math.min(56, L * this.cam.zoom));
-      this.pocket.forEach((id, i) => {
-        const g = this.groups.get(id); if (!g) return;
-        const p = g.pieces[0];
-        const x = this.pointer.x + 18 + (i % 5) * thumb * 0.7, y = this.pointer.y + 18 + Math.floor(i / 5) * thumb * 0.7;
+    // own pocket: a stack to the top right of the cursor showing only the latest piece, with a count when there's more than one
+    const top = this.groups.get(this.pocket[this.pocket.length - 1]);
+    if (top && this.pointer.inside && !overlay) {
+      const k = this.pocket.length;
+      const thumb = Math.max(30, Math.min(60, L * this.cam.zoom));
+      const cx = this.pointer.x + 20 + thumb / 2, cy = this.pointer.y - 14 - thumb / 2;
+      // cards underneath hint at the stack
+      for (let j = Math.min(k - 1, 2); j >= 1; j--) {
         ctx.save();
-        ctx.translate(x + thumb / 2, y + thumb / 2);
-        ctx.rotate(g.r * Math.PI / 2);
-        const sc = thumb / L;
-        ctx.drawImage(this.sprites[p], -(pw / 2 + pad) * sc, -(ph / 2 + pad) * sc, sw * sc, sh * sc);
+        ctx.translate(cx + j * 4, cy - j * 4);
+        ctx.fillStyle = 'rgba(27,16,25,0.9)'; ctx.strokeStyle = 'rgba(255,255,255,0.28)'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.roundRect(-thumb * 0.42, -thumb * 0.42, thumb * 0.84, thumb * 0.84, 7); ctx.fill(); ctx.stroke();
         ctx.restore();
-      });
+      }
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(top.r * Math.PI / 2);
+      const sc = thumb / L;
+      ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 2;
+      ctx.drawImage(this.sprites[top.pieces[0]], -(pw / 2 + pad) * sc, -(ph / 2 + pad) * sc, sw * sc, sh * sc);
+      ctx.restore();
+      if (k > 1) {
+        const bx = cx + thumb * 0.42 + 4, by = cy - thumb * 0.42 - 4, rad = 11;
+        ctx.save();
+        ctx.fillStyle = '#fb7c37'; ctx.strokeStyle = '#1b1019'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(bx, by, rad, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#1a0c08'; ctx.font = 'bold 12px Inter, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(String(k), bx, by + 0.5);
+        ctx.restore();
+      }
     }
 
     // (your own custom cursor is drawn by the room's OwnCursor layer, above all the UI)

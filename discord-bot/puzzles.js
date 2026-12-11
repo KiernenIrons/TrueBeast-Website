@@ -50,7 +50,10 @@ const SAVE_MS = 15 * SEC;
 const IDLE_EXPIRE = 30 * DAY;
 const DONE_EXPIRE = 7 * DAY;
 const CHAT_KEEP = 150;
-const POCKET_MAX = 10;
+// Pocket size: 5 pieces, more for subscribers. Subscriptions aren't built yet (see TODO.md), so only the super admin gets the bigger pocket for now.
+const POCKET_FREE = 5, POCKET_SUB = 20;
+function isSubscriber(user) { return !!user?.admin; }
+function pocketMax(c) { return isSubscriber(c.user) ? POCKET_SUB : POCKET_FREE; }
 const HOLD_TIMEOUT = 90 * SEC;
 const CREATE_PER_HOUR = 8;
 // Cursors guests can use; the rest need a signed-in account (FREE_CURSOR_IDS in src/puzzle/cursors.ts)
@@ -793,7 +796,7 @@ function handleMessage(c, msg) {
             if (g.held && g.held !== c.pid && Date.now() - g.heldAt < HOLD_TIMEOUT && [...room.clients.values()].some(o => o.pid === g.held)) return deny();
             if (msg.t === 'pk') {
                 let n = 0; for (const o of room.groups.values()) if (o.held === c.pid && o.pocket) n++;
-                if (n >= POCKET_MAX) return deny();
+                if (n >= pocketMax(c)) return deny();
             }
             g.held = c.pid; g.heldAt = Date.now(); g.pocket = msg.t === 'pk';
             broadcast(room, { t: 'h', g: g.id, p: c.pid, pk: g.pocket ? 1 : 0 });
@@ -954,7 +957,7 @@ async function handleJoin(c, msg) {
     }
     send(c.ws, {
         t: 'welcome',
-        you: { pid: c.pid, mod: c.mod, owner: isOwner, spectator: c.spectator },
+        you: { pid: c.pid, mod: c.mod, owner: isOwner, spectator: c.spectator, pocketMax: pocketMax(c) },
         meta: c.mod ? ownerMeta(room) : publicMeta(room),
         groups: serializeGroups(room),
         players: [...room.clients.values()].filter(o => !o.spectator).map(playerView),

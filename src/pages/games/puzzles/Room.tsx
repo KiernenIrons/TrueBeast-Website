@@ -454,7 +454,7 @@ export default function PuzzleRoom() {
       </div>
       {engine && engine.pocket.length > 0 && (
         <div className={`${panel} absolute bottom-3 left-1/2 -translate-x-1/2 z-20 px-4 py-1.5 text-sm flex items-center gap-2`}>
-          <span className="tb-display text-[#fb7c37] text-base">{engine.pocket.length}/10</span> in your pocket · click open table to drop
+          <span className="tb-display text-[#fb7c37] text-base">{engine.pocket.length}/{engine.pocketMax}</span> in your pocket · click open table to drop
         </div>
       )}
 

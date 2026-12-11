@@ -399,6 +399,7 @@ async function partyReact(msg) {
 
 // ── Latest update notes (shown via /bot-updates) ─────────────────────────────
 const UPDATE_NOTES = [
+    { name: '🎒 Puzzle pocket tidy-up', value: 'Your pocket now carries up to 5 pieces, stacked by your cursor with a counter showing how many you hold.' },
     { name: '🧩 Fairer puzzle sorting', value: 'Sorting pieces no longer lines up pieces that belong together. Sort tools mix them up so pieces never land next to their real neighbours.' },
     { name: '📺 One OBS link for every puzzle', value: 'Signed-in streamers get a single puzzle overlay link that follows them to whatever puzzle they join. Set it up in OBS once and never swap links again.' },
     { name: '🎁 Free cursor for puzzle accounts', value: 'Make a free account on truebeast.io and pick 1 special puzzle cursor to keep, animated ones included. Already have an account? Your pick is waiting in the puzzle settings.' },

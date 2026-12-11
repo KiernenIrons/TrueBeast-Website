@@ -53,7 +53,7 @@ function KeyField({ action, label }: { action: KeyAction; label: string }) {
   );
 }
 
-function ControlsTab() {
+function ControlsTab({ engine }: { engine: PuzzleEngine | null }) {
   const s = useSettings();
   const [sub, setSub] = useState<'mk' | 'touch'>('mk');
   const c = s.controls;
@@ -71,7 +71,7 @@ function ControlsTab() {
             <Field label="Pan the table"><SelectBox value={c.panButton} options={BUTTONS} onChange={v => upd('controls', { panButton: v })} /></Field>
             <Field label="Grab pieces"><SelectBox value={c.pickButton} options={BUTTONS} onChange={v => upd('controls', { pickButton: v })} /></Field>
             <Field label="Turn pieces" hint="Hard mode only. Click without moving to turn a quarter."><SelectBox value={c.rotateButton} options={BUTTONS} onChange={v => upd('controls', { rotateButton: v })} /></Field>
-            <Field label="Pocket pieces" hint="Carry up to 10. Hold the button to sweep up several."><SelectBox value={c.pocketButton} options={BUTTONS} onChange={v => upd('controls', { pocketButton: v })} /></Field>
+            <Field label="Pocket pieces" hint={`Carry up to ${engine?.pocketMax ?? 5}. Hold the button to sweep up several.`}><SelectBox value={c.pocketButton} options={BUTTONS} onChange={v => upd('controls', { pocketButton: v })} /></Field>
           </div>
           <Field label="Scroll zoom speed">
             <Range value={c.zoomSpeed} min={0.25} max={2.5} step={0.05} onChange={v => upd('controls', { zoomSpeed: v })} ticks={[0.25, 1, 1.75, 2.5]} format={v => `${v}×`} />
@@ -318,7 +318,7 @@ export default function SettingsModal({ engine, onClose, initialTab = 'players' 
         </nav>
         <div className="flex-1 min-w-0 overflow-y-auto tb-scroll px-5 py-4 max-h-[calc(92vh-64px)]">
           <div className="tb-display text-[26px] text-white mb-3">{cur[1]}</div>
-          {tab === 'controls' && <ControlsTab />}
+          {tab === 'controls' && <ControlsTab engine={engine} />}
           {tab === 'sound' && <SoundTab />}
           {tab === 'players' && <PlayersTab engine={engine} />}
           {tab === 'a11y' && <A11yTab />}

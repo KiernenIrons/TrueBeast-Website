@@ -1,5 +1,9 @@
 # Beast Bot Changelog
 
+## [2026-12-11] — Puzzle pocket limit
+
+- Pocket now holds 5 pieces (`POCKET_FREE`), 20 for subscribers (`POCKET_SUB`). `isSubscriber()` is a placeholder (super admin only) until subscriptions exist (see TODO.md). The limit is sent to the client as `you.pocketMax` in the welcome message
+
 ## [2026-12-11] — Puzzle sorting no longer gives the answer away
 
 - `organize` and `organizeZones` used to order pieces by piece index, which put true neighbours side by side. Each bucket (edges / inner / colour zone) is now shuffled, then `spreadNeighbours` swaps pieces until none sits within 1.9 cells of a piece it really borders (diagonals included), falling back to the next bucket over when a bucket is too small
