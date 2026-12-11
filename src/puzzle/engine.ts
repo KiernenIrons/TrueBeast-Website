@@ -110,6 +110,7 @@ export class PuzzleEngine {
   private drag: { g: number; offx: number; offy: number; sx: number; sy: number; moved: boolean; toggle: boolean; btn: MouseButton; pointerId: number } | null = null;
   private pan: { x: number; y: number; pointerId: number } | null = null;
   private pocketSweep = false;
+  private doneShownAt = 0;
   private keys = new Set<KeyAction>();
   private fast = false;
   private lastMoveSent = 0;
@@ -413,7 +414,7 @@ export class PuzzleEngine {
     const maxSide = low ? 220 : 560;
     const scale = Math.min(low ? 0.6 : 1.25, maxSide / Math.max(sw, sh));
     const iw = img.naturalWidth / meta.w, ih = img.naturalHeight / meta.h;
-    const k = Math.min(pw, ph) * 0.028;
+    const k = Math.min(pw, ph) * 0.014; // bevel width: kept thin so finished pictures don't show a heavy grid
     const sprites: HTMLCanvasElement[] = [], shadows: HTMLCanvasElement[] = [];
     const W = meta.w, H = meta.h;
     let t0 = performance.now();
@@ -432,10 +433,10 @@ export class PuzzleEngine {
       x.drawImage(img, sx0 * iw, sy0 * ih, (sx1 - sx0) * iw, (sy1 - sy0) * ih, sx0 - c * pw, sy0 - r * ph, sx1 - sx0, sy1 - sy0);
       // bevel: light along the top-left inside edge, dark along the bottom-right
       x.lineJoin = 'round';
-      x.save(); x.translate(k, k); x.lineWidth = k * 2; x.strokeStyle = 'rgba(255,255,255,0.32)'; x.stroke(path); x.restore();
-      x.save(); x.translate(-k, -k); x.lineWidth = k * 2; x.strokeStyle = 'rgba(0,0,0,0.38)'; x.stroke(path); x.restore();
+      x.save(); x.translate(k, k); x.lineWidth = k * 2; x.strokeStyle = 'rgba(255,255,255,0.24)'; x.stroke(path); x.restore();
+      x.save(); x.translate(-k, -k); x.lineWidth = k * 2; x.strokeStyle = 'rgba(0,0,0,0.26)'; x.stroke(path); x.restore();
       x.restore();
-      x.lineWidth = k * 0.6; x.strokeStyle = 'rgba(0,0,0,0.35)'; x.stroke(path);
+      x.lineWidth = Math.max(0.5, k * 0.5); x.strokeStyle = 'rgba(0,0,0,0.2)'; x.stroke(path);
       sprites.push(cv);
       if (s.a11y.shadows) {
         const ss = scale * 0.5;
@@ -1152,6 +1153,17 @@ export class PuzzleEngine {
         }
       }
     }
+
+    // finished: fade the whole picture in over the frame so the result has no seams
+    if (this.done && this.img && (!overlay || overlay.pieces)) {
+      if (!this.doneShownAt) this.doneShownAt = performance.now();
+      const a = Math.min(1, (performance.now() - this.doneShownAt) / 1200);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = a;
+      ctx.drawImage(this.img, tx(0), ty(0), meta.w * S, meta.h * S);
+      ctx.globalAlpha = 1;
+      if (a < 1) this.dirty = true;
+    } else this.doneShownAt = 0;
 
     // cursors (CSS px)
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
