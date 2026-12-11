@@ -5,14 +5,14 @@ import {
   Image as ImageIcon, Users, Maximize, Minimize, ChevronUp, ChevronDown, LayoutGrid,
   Shuffle, Sparkles, Crosshair, Lock, Unlock, MessageSquare, MessageSquareOff, RotateCcw, ExternalLink, X, Copy,
   Check, Send, Crown, UserPlus, ChevronLeft, ChevronRight, Tv, ArrowLeft, Plus, Minus, Expand, BadgeCheck, Timer, Trophy, Ghost, UserMinus, HelpCircle,
-  Dices, KeyRound, Eye, EyeOff, Wand2, Palette, Rows3, SlidersHorizontal,
+  Dices, KeyRound, Eye, EyeOff, Wand2, Palette, Rows3, SlidersHorizontal, UsersRound,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import AuthModal from '@/components/auth/AuthModal';
 import { PuzzleEngine, type EngineEvent } from '@/puzzle/engine';
 import { preloadSounds } from '@/puzzle/sound';
 import { api, apiUrl, addRecentRoom, formatDuration, getRoomKeys, forgetRecentRoom } from '@/puzzle/api';
-import { getSettings, setSettings, subscribeSettings, useProfile, useSettings, keyLabel } from '@/puzzle/settings';
+import { getProfile, getSettings, setSettings, subscribeSettings, useProfile, useSettings, keyLabel } from '@/puzzle/settings';
 import { usePuzzleAccount } from '@/puzzle/account';
 import SettingsModal from './SettingsModal';
 import OwnCursor from './OwnCursor';
@@ -120,6 +120,40 @@ function Gate({ children }: { children: ReactNode }) {
         <div className={`${panel} tb-pop w-full max-w-lg p-6`}>{children}</div>
       </div>
     </div>
+  );
+}
+
+/** Group-only puzzle: say which group, and let people sign in and/or join it right here. */
+function GroupGate({ group, text }: { group?: { id: string; name: string; emoji: string; private: boolean }; text: string }) {
+  const { user, openAuth } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const join = async () => {
+    if (!user || !group) return;
+    setBusy(true); setErr('');
+    try {
+      await api(`/api/puzzle-groups/${group.id}/join`, { method: 'POST', body: { name: getProfile().name }, token: await user.getIdToken() });
+      window.location.reload();
+    } catch (e) { setErr((e as Error).message); setBusy(false); }
+  };
+  const name = group ? `${group.emoji} ${group.name}` : 'the group';
+  return (
+    <>
+      <GateTitle><UsersRound size={26} className="text-[#fb7c37]" /> Group puzzle</GateTitle>
+      {!group ? <p className="text-sm text-[#a6909f] mb-4">{text}</p>
+      : group.private ? (
+        <p className="text-sm text-[#a6909f] mb-4">This puzzle is for members of <b className="text-white">{name}</b>. It's a private group, so ask whoever sent you this link for the group's invite link{user ? '' : ', then sign in and join'}.</p>
+      ) : (
+        <p className="text-sm text-[#a6909f] mb-4">This puzzle is for members of <b className="text-white">{name}</b>. {user ? 'Join the group (it\'s free) and you\'ll go straight in.' : 'Sign in or make a free account, then join the group in one click.'}</p>
+      )}
+      {err && <p className="text-sm text-rose-300 mb-3">{err}</p>}
+      {!user ? (
+        <button type="button" className={primaryBtn + ' w-full'} onClick={() => openAuth('signin')}>Sign in or create an account</button>
+      ) : group && !group.private ? (
+        <button type="button" className={primaryBtn + ' w-full'} disabled={busy} onClick={join}>{busy ? 'Joining…' : `Join ${group.name} & play`}</button>
+      ) : null}
+      {group && <Link to={`/games/puzzles/groups/${group.id}`} className={ghostBtn + ' w-full mt-2'}><UsersRound size={16} /> See the group</Link>}
+    </>
   );
 }
 
@@ -275,7 +309,9 @@ export default function PuzzleRoom() {
             <input autoFocus type="password" className={fieldCls} value={pwDraft} onChange={e => setPwDraft(e.target.value)} placeholder="Room password" />
             <button type="submit" className={primaryBtn + ' w-full mt-3'} disabled={!pwDraft}>Join</button>
           </form>
-        ) : error.code === 'registered' || (error.code === 'group' && !user) ? (
+        ) : error.code === 'group' ? (
+          <GroupGate group={error.group} text={error.text} />
+        ) : error.code === 'registered' ? (
           <>
             <GateTitle>Accounts only</GateTitle>
             <p className="text-sm text-[#a6909f] mb-4">{error.text}</p>

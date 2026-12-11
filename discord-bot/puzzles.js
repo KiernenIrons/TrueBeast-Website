@@ -856,7 +856,7 @@ function handleMod(c, msg) {
 
 async function handleJoin(c, msg) {
     const room = rooms.get(String(msg.room || ''));
-    const fail = (code, text) => { send(c.ws, { t: 'error', code, text }); c.ws.close(4000, code); };
+    const fail = (code, text, extra) => { send(c.ws, { t: 'error', code, text, ...extra }); c.ws.close(4000, code); };
     if (!room) return fail('missing', 'This puzzle doesn\'t exist or has expired.');
     c.cid = /^[A-Za-z0-9_-]{8,40}$/.test(msg.cid || '') ? msg.cid : 'anon-' + rid(10);
     c.user = msg.token ? await verifyToken(msg.token) : null;
@@ -873,7 +873,10 @@ async function handleJoin(c, msg) {
     const memberKey = c.user ? 'u:' + c.user.uid : null;
     if (!c.mod && !c.spectator) {
         if (room.banned.has(c.cid) || (memberKey && room.banned.has(memberKey))) return fail('kicked', 'You were removed from this puzzle.');
-        if (room.visibility === 'group' && !isGroupMember(room.groupId, c.user)) return fail('group', `Only members of ${groups.get(room.groupId)?.name || 'this group'} can join.`);
+        if (room.visibility === 'group' && !isGroupMember(room.groupId, c.user)) {
+            const g = groups.get(room.groupId);
+            return fail('group', `Only members of ${g?.name || 'this group'} can join.`, g ? { group: { id: g.id, name: g.name, emoji: g.emoji, private: g.visibility === 'private' } } : undefined);
+        }
         if (room.registeredOnly && !c.user) return fail('registered', 'Only signed-in players can join this puzzle.');
         const known = room.members.has(c.cid) || (memberKey && room.members.has(memberKey));
         if (room.password && !known && !safeEq(String(msg.pw || ''), room.password)) return fail('password', msg.pw ? 'Wrong password.' : 'This puzzle needs a password.');

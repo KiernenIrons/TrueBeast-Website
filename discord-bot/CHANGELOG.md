@@ -1,5 +1,9 @@
 # Beast Bot Changelog
 
+## [2026-12-11] — Group puzzle join errors name the group
+
+- `puzzles.js`: the `group` join error now carries `group: {id, name, emoji, private}` so the site can offer "Join group & play" (public groups) or point to the group page (private groups)
+
 ## [2026-12-11] — Puzzle stream links
 
 - New `/api/puzzle-stream` in `puzzles.js`: signed in, GET returns the account's stream key (made on first use, starting on the puzzle they're in) and POST `{reset:true}` makes a new one. Public `GET ?k=<key>` returns `{room, name}`: the last puzzle that account joined as a player

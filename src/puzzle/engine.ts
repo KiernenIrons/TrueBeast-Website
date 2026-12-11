@@ -54,7 +54,7 @@ interface Confetto { x: number; y: number; vx: number; vy: number; r: number; vr
 
 export class PuzzleEngine {
   status: Status = 'connecting';
-  error: { code: string; text: string } | null = null;
+  error: { code: string; text: string; group?: { id: string; name: string; emoji: string; private: boolean } } | null = null;
   meta: Meta | null = null;
   you: { pid: number; mod: boolean; owner: boolean; spectator: boolean } | null = null;
   players = new Map<number, Player>();
@@ -202,7 +202,7 @@ export class PuzzleEngine {
         this.emit();
         return;
       }
-      case 'error': this.error = { code: m.code, text: m.text }; this.status = 'error'; this.emit(); return;
+      case 'error': this.error = { code: m.code, text: m.text, group: m.group }; this.status = 'error'; this.emit(); return;
       case 'kicked': this.error = { code: 'kicked', text: 'You were removed from this puzzle.' }; this.status = 'error'; this.emit(); return;
       case 'gone': this.error = { code: 'gone', text: m.reason === 'deleted' ? 'The owner deleted this puzzle.' : 'This puzzle has expired.' }; this.status = 'error'; this.emit(); return;
       case 'pong': this.ping = Math.round(performance.now() - m.n); return;
