@@ -1,6 +1,48 @@
-// Synthesised puzzle sounds (no audio files): one short click per action, nothing layered.
+// Puzzle sounds. Each action plays one sound: either a sample from the CC0 library
+// (public/sounds/puzzle, picked on /games/puzzles/sounds) or the built-in synthesised click.
+import { useSyncExternalStore } from 'react';
 import { getSettings } from './settings';
+import { isLibrarySound, soundUrl } from './soundLibrary';
 
+export type PuzzleSound = 'pick' | 'drop' | 'snap' | 'frame' | 'chat' | 'party' | 'join';
+
+export const SOUND_ACTIONS: [PuzzleSound, string, string][] = [
+  ['pick', 'Pick up a piece', 'You grab a piece'],
+  ['drop', 'Put a piece down', 'You let go and nothing joins'],
+  ['snap', 'Pieces join', 'Two pieces click together'],
+  ['frame', 'Locks into the frame', 'A piece lands in its final spot'],
+  ['chat', 'Chat message', 'Someone sends a message'],
+  ['join', 'Player joins', 'Someone joins the table'],
+  ['party', 'Puzzle finished', 'The last piece goes in'],
+];
+
+/** 'synth' = built-in click. Defaults for everyone; per-browser picks override them. */
+export const DEFAULT_SOUND_PICKS: Record<PuzzleSound, string> = {
+  pick: 'synth', drop: 'synth', snap: 'synth', frame: 'synth', chat: 'synth', join: 'synth', party: 'synth',
+};
+
+const PICK_KEY = 'tb-puzzle-sounds';
+let picks: Record<PuzzleSound, string> = loadPicks();
+const pickListeners = new Set<() => void>();
+function loadPicks(): Record<PuzzleSound, string> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PICK_KEY) || '{}');
+    const out = { ...DEFAULT_SOUND_PICKS };
+    for (const k of Object.keys(out) as PuzzleSound[]) if (raw[k] === 'synth' || isLibrarySound(raw[k])) out[k] = raw[k];
+    return out;
+  } catch { return { ...DEFAULT_SOUND_PICKS }; }
+}
+export function getSoundPicks() { return picks; }
+export function setSoundPick(kind: PuzzleSound, id: string) {
+  picks = { ...picks, [kind]: id };
+  localStorage.setItem(PICK_KEY, JSON.stringify(picks));
+  pickListeners.forEach(l => l());
+}
+export function resetSoundPicks() { picks = { ...DEFAULT_SOUND_PICKS }; localStorage.removeItem(PICK_KEY); pickListeners.forEach(l => l()); }
+function subscribePicks(l: () => void) { pickListeners.add(l); return () => { pickListeners.delete(l); }; }
+export function useSoundPicks() { return useSyncExternalStore(subscribePicks, getSoundPicks, getSoundPicks); }
+
+// ── Audio plumbing ──────────────────────────────────────────────────────────
 let ctx: AudioContext | null = null;
 let noiseBuf: AudioBuffer | null = null;
 function ac() {
@@ -11,6 +53,23 @@ function ac() {
   }
   if (ctx.state === 'suspended') ctx.resume().catch(() => {});
   return ctx;
+}
+
+const buffers = new Map<string, AudioBuffer | 'loading' | 'error'>();
+function loadSample(a: AudioContext, id: string): AudioBuffer | null {
+  const b = buffers.get(id);
+  if (b instanceof AudioBuffer) return b;
+  if (!b) {
+    buffers.set(id, 'loading');
+    fetch(soundUrl(id)).then(r => r.arrayBuffer()).then(d => a.decodeAudioData(d))
+      .then(buf => buffers.set(id, buf)).catch(() => buffers.set(id, 'error'));
+  }
+  return null;
+}
+/** Start loading the picked samples so the first play isn't silent. */
+export function preloadSounds() {
+  const a = ac(); if (!a) return;
+  Object.values(picks).forEach(id => { if (id !== 'synth') loadSample(a, id); });
 }
 
 function noise(a: AudioContext) {
@@ -38,17 +97,8 @@ function click(a: AudioContext, dest: AudioNode, t: number, { freq = 3000, body 
   }
 }
 
-export type PuzzleSound = 'pick' | 'drop' | 'snap' | 'frame' | 'chat' | 'party' | 'join';
-
-/** mine = caused by this player (uses the "your moves" volume); others use "other players" volume. */
-export function playSound(kind: PuzzleSound, mine = true) {
-  const s = getSettings().sound;
-  const vol = kind === 'chat' || kind === 'join' ? s.chat : (mine ? s.pieces : s.others);
-  if (vol <= 0.001) return;
-  const a = ac(); if (!a) return;
-  const t = a.currentTime + 0.004;
-  const out = a.createGain(); out.gain.value = vol; out.connect(a.destination);
-  const j = () => 1 + (Math.random() - 0.5) * 0.12; // a little pitch variety so repeats don't sound robotic
+function synth(kind: PuzzleSound, a: AudioContext, out: AudioNode, t: number) {
+  const j = () => 1 + (Math.random() - 0.5) * 0.12;
   switch (kind) {
     case 'pick': click(a, out, t, { freq: 4200 * j(), body: 2600 * j(), len: 0.01, vol: 0.45 }); break;
     case 'drop': click(a, out, t, { freq: 2400 * j(), body: 1300 * j(), len: 0.014, vol: 0.4 }); break;
@@ -58,4 +108,34 @@ export function playSound(kind: PuzzleSound, mine = true) {
     case 'join': click(a, out, t, { freq: 3800, body: 2200, len: 0.01, vol: 0.5 }); break;
     case 'party': click(a, out, t, { freq: 1600, body: 900, len: 0.05, vol: 1.2, q: 0.7 }); break;
   }
+}
+
+/** Play a sound id ('synth' needs a kind) at a volume, ignoring settings. Used by the picker page. */
+export function previewSound(id: string, kind: PuzzleSound = 'snap', vol = 0.7) {
+  const a = ac(); if (!a) return;
+  const out = a.createGain(); out.gain.value = vol; out.connect(a.destination);
+  const t = a.currentTime + 0.004;
+  if (id === 'synth') return synth(kind, a, out, t);
+  const buf = loadSample(a, id);
+  if (buf) { const s = a.createBufferSource(); s.buffer = buf; s.connect(out); s.start(t); return; }
+  // first time: play as soon as it's decoded
+  fetch(soundUrl(id)).then(r => r.arrayBuffer()).then(d => a.decodeAudioData(d)).then(b => {
+    buffers.set(id, b); const s = a.createBufferSource(); s.buffer = b; s.connect(out); s.start();
+  }).catch(() => {});
+}
+
+/** mine = caused by this player (uses the "your moves" volume); others use "other players" volume. */
+export function playSound(kind: PuzzleSound, mine = true) {
+  const s = getSettings().sound;
+  const vol = kind === 'chat' || kind === 'join' ? s.chat : (mine ? s.pieces : s.others);
+  if (vol <= 0.001) return;
+  const a = ac(); if (!a) return;
+  const t = a.currentTime + 0.004;
+  const out = a.createGain(); out.gain.value = vol; out.connect(a.destination);
+  const id = picks[kind];
+  if (id !== 'synth') {
+    const buf = loadSample(a, id);
+    if (buf) { const src = a.createBufferSource(); src.buffer = buf; src.connect(out); src.start(t); return; }
+  }
+  synth(kind, a, out, t); // built-in click (also the stand-in while a sample is still loading)
 }

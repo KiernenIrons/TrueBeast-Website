@@ -10,6 +10,7 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import AuthModal from '@/components/auth/AuthModal';
 import { PuzzleEngine, type EngineEvent } from '@/puzzle/engine';
+import { preloadSounds } from '@/puzzle/sound';
 import { apiUrl, addRecentRoom, formatDuration, getRoomKeys, forgetRecentRoom } from '@/puzzle/api';
 import { getSettings, setSettings, subscribeSettings, useProfile, useSettings, keyLabel } from '@/puzzle/settings';
 import { usePuzzleAccount } from '@/puzzle/account';
@@ -197,6 +198,7 @@ export default function PuzzleRoom() {
   }, [engine, settings.perf.lowLatency]);
 
   useEffect(() => subscribeSettings(() => engine?.settingsChanged()), [engine]);
+  useEffect(() => { if (engine) preloadSounds(); }, [engine]);
 
   useEffect(() => {
     if (!engine) return;

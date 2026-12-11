@@ -33,6 +33,7 @@ const Recording = lazy(() => import('./pages/Recording'))
 const PuzzleLobby = lazy(() => import('./pages/games/puzzles/Lobby'))
 const PuzzleCreate = lazy(() => import('./pages/games/puzzles/Create'))
 const PuzzleRoom = lazy(() => import('./pages/games/puzzles/Room'))
+const PuzzleSoundPicker = lazy(() => import('./pages/games/puzzles/SoundPicker'))
 const PuzzleGroups = lazy(() => import('./pages/games/puzzles/Groups').then(m => ({ default: m.PuzzleGroups })))
 const PuzzleGroupPage = lazy(() => import('./pages/games/puzzles/Groups').then(m => ({ default: m.PuzzleGroupPage })))
 const PuzzleOverlay = lazy(() => import('./pages/overlay/PuzzleOverlay'))
@@ -77,6 +78,7 @@ export default function App() {
         <Route path="/games/clout-clicker" element={<CloutClicker />} />
         <Route path="/games/puzzles" element={<PuzzleLobby />} />
         <Route path="/games/puzzles/new" element={<PuzzleCreate />} />
+        <Route path="/games/puzzles/sounds" element={<PuzzleSoundPicker />} />
         <Route path="/games/puzzles/groups" element={<PuzzleGroups />} />
         <Route path="/games/puzzles/groups/:id" element={<PuzzleGroupPage />} />
         <Route path="/games/puzzles/:id" element={<PuzzleRoom />} />

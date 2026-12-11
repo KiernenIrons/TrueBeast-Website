@@ -126,7 +126,10 @@ function SoundTab() {
   const s = useSettings();
   return (
     <div className="space-y-2.5">
-      <p className="text-xs text-[#a6909f] mb-1">Every sound is a short click. Hit play to hear a sample.</p>
+      <div className="flex items-center gap-3 rounded-2xl border border-[#fb7c37]/30 bg-[#fb7c37]/10 px-4 py-3 mb-1">
+        <span className="text-sm flex-1">Want different sounds? Pick one for each action from the sound library.</span>
+        <a href="/games/puzzles/sounds" target="_blank" rel="noreferrer" className={primaryBtn + ' !py-1.5 text-xs shrink-0'}>Choose sounds</a>
+      </div>
       <SoundRow label="Your pieces" value={s.sound.pieces} onChange={v => upd('sound', { pieces: v })} test={['snap']} />
       <SoundRow label="Other players" value={s.sound.others} onChange={v => upd('sound', { others: v })} test={['snap']} />
       <SoundRow label="Chat and joins" value={s.sound.chat} onChange={v => upd('sound', { chat: v })} test={['chat']} />
