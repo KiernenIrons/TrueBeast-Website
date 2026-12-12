@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { Play } from 'lucide-react';
 import PageLayout from '@/components/layout/PageLayout';
 import { useProducts } from '@/components/merch/ProductCard';
-import { DropCountdown } from '@/components/merch/DropTeaser';
+import { DropCountdown, Secret } from '@/components/merch/DropTeaser';
 import type { ShopDrop } from '@/lib/shopConfig';
 import { SITE_CONFIG } from '@/config';
 import { formatMoney, type ProductSummary } from '@/lib/shopify';
@@ -216,10 +216,12 @@ function MerchTile({ product }: { product: ProductSummary }) {
 
 function DropTile({ drop, onReleased }: { drop: ShopDrop; onReleased: () => void }) {
   return (
-    <Link to={`/merch/${drop.handle}`} className="group flex flex-col gap-2.5 tb-tile" data-track={`drop_${drop.handle}`}>
+    <Link to={`/merch/${drop.handle}`} className="group flex flex-col gap-2.5 tb-tile" data-track={`drop_${drop.hidden ? 'secret' : drop.handle}`}>
       <DropCountdown drop={drop} onReleased={onReleased} shape="rounded-2xl aspect-[4/5]" />
       <div className="flex justify-between gap-3 font-semibold">
-        <span className="text-white truncate">{drop.title}</span>
+        {drop.hidden
+          ? <span className="text-white truncate"><span className="sr-only">Secret drop</span><Secret text="Beast Drop" /></span>
+          : <span className="text-white truncate">{drop.title}</span>}
         <span className="text-orange-400 shrink-0">Soon</span>
       </div>
     </Link>

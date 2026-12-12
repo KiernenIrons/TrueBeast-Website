@@ -1,5 +1,9 @@
 # Beast Bot Changelog
 
+## [2026-12-12] - Secret coming-soon drops
+- `publicView` (shop.js) leaves the name, price and real handle out of "Coming soon" drops (no date). They get a `soon-<hash>` handle, `hidden: true` and a 40px copy of the photo; the site shows blurred placeholders.
+- Drops re-read the product from Shopify every 2 minutes (name, photo, price, sale price), so price changes made in Shopify reach the site teasers.
+
 ## [2026-12-12] - Announcement role buttons
 - New `annrole:<roleId>` button handler (`handleAnnounceRoleButton`): announcements built with the new "Role" button type toggle that role. Refuses @everyone, managed roles, roles above the bot and any role with staff permissions.
 

@@ -20,6 +20,8 @@ export interface ShopDrop {
   /** null = "Coming soon": no date yet. */
   releaseAt: string | null;
   released: boolean;
+  /** "Coming soon" secret: the bot sends no name/price and a fake handle. */
+  hidden?: boolean;
 }
 
 export interface ShopPublic {

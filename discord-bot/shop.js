@@ -29,6 +29,7 @@
 const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
+const crypto = require('crypto');
 const { dropsInfo, configureDrops, postDrop, dropsOptInUrl } = require('./drops-discord');
 
 const API_VERSION = '2026-10';
@@ -152,7 +153,20 @@ function publicView() {
     const now = Date.now();
     const drops = Object.values(state.drops)
         .filter(d => d.status === 'scheduled' || (d.status === 'released' && now - (d.releasedAt || 0) < 24 * 60 * MIN))
-        .map(d => ({ handle: d.handle, title: d.title, image: d.image, price: d.price, compareAt: d.compareAt || null, currency: d.currency, releaseAt: d.releaseAt, released: d.status === 'released' }));
+        .map(d => {
+            // "Coming soon" (no date yet) stays a secret: no name, price or real
+            // handle in the public mirror, so it can't be read from devtools or
+            // the URL either. The site shows blurred placeholders instead.
+            if (d.status === 'scheduled' && !d.releaseAt) {
+                const key = crypto.createHash('sha256').update(`tb-soon:${d.handle}`).digest('hex').slice(0, 10);
+                // Shopify's CDN can resize: send a 40px copy so the full photo
+                // isn't sitting one right-click away. Blurred, it looks the same.
+                let image = d.image || null;
+                if (image) { try { const u = new URL(image); u.searchParams.set('width', '40'); image = u.toString(); } catch { /* keep */ } }
+                return { handle: `soon-${key}`, hidden: true, title: '', image, price: null, compareAt: null, currency: d.currency, releaseAt: null, released: false };
+            }
+            return { handle: d.handle, title: d.title, image: d.image, price: d.price, compareAt: d.compareAt || null, currency: d.currency, releaseAt: d.releaseAt, released: d.status === 'released' };
+        });
     const c = creds();
     const bannerLive = state.banner?.text && (!state.banner.endsAt || new Date(state.banner.endsAt).getTime() > now);
     return {
@@ -348,6 +362,7 @@ async function releaseDrop(drop) {
     return r;
 }
 let ticking = false;
+let lastSnapRefresh = 0;
 async function tick() {
     if (ticking || !isConnected()) return;
     ticking = true;
@@ -357,8 +372,25 @@ async function tick() {
             try { await releaseDrop(drop); lastError = ''; }
             catch (e) { lastError = `Couldn't release ${drop.title}: ${e.message}`; console.error('[Shop]', lastError); }
         }
-        // Expired banners / old drops drop out of the public view.
+        // Drops show a copy of the product (name, photo, price). Re-check
+        // Shopify every 2 minutes so price/name changes made there show up.
         const now = Date.now();
+        if (now - lastSnapRefresh > 2 * MIN) {
+            lastSnapRefresh = now;
+            let changed = false;
+            for (const drop of Object.values(state.drops)) {
+                const live = drop.status === 'scheduled' || (drop.status === 'released' && now - (drop.releasedAt || 0) < 24 * 60 * MIN);
+                if (!live) continue;
+                try {
+                    const snap = await productSnapshot(drop.productId);
+                    for (const k of ['handle', 'title', 'image', 'price', 'compareAt', 'currency']) {
+                        if ((drop[k] ?? null) !== (snap[k] ?? null)) { drop[k] = snap[k]; changed = true; }
+                    }
+                } catch { /* product gone or Shopify hiccup: keep the old copy */ }
+            }
+            if (changed) { await saveState(); syncPublic(); }
+        }
+        // Expired banners / old drops drop out of the public view.
         if (state.banner?.endsAt && new Date(state.banner.endsAt).getTime() < now && state.banner.text) {
             state.banner = { text: '', endsAt: null };
             await saveState();

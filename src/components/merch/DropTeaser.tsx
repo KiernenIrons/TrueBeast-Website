@@ -92,16 +92,38 @@ export function DropCountdown({ drop, size = 'card', onReleased, shape }: { drop
   );
 }
 
+/**
+ * Blurred stand-in text for a secret "coming soon" drop. The real name and
+ * price never reach the browser (the bot leaves them out), so this is only
+ * filler that looks like text under frosted glass.
+ */
+export function Secret({ text, className = '' }: { text: string; className?: string }) {
+  return (
+    <span className={`inline-block blur-[6px] select-none pointer-events-none ${className}`} aria-hidden>
+      {text}
+    </span>
+  );
+}
+
 /** Grid tile for an upcoming drop (same footprint as ProductCard). */
 export function DropCard({ drop, onReleased }: { drop: ShopDrop; onReleased?: () => void }) {
   return (
-    <Link to={`/merch/${drop.handle}`} className="group block" data-track={`drop_${drop.handle}`}>
+    <Link to={`/merch/${drop.handle}`} className="group block" data-track={`drop_${drop.hidden ? 'secret' : drop.handle}`}>
       <div className="glass rounded-2xl overflow-hidden border border-white/5 transition-all duration-300 group-hover:-translate-y-1">
         <DropCountdown drop={drop} onReleased={onReleased} />
         <div className="p-4">
           <p className="text-[11px] uppercase tracking-wider text-orange-300 mb-1">Coming soon</p>
-          <h3 className="text-white font-semibold text-sm leading-snug line-clamp-2">{drop.title}</h3>
-          {drop.price && <DropPrice drop={drop} />}
+          {drop.hidden ? (
+            <>
+              <h3 className="text-white font-semibold text-sm leading-snug"><span className="sr-only">Secret drop</span><Secret text="Beast Secret Drop" /></h3>
+              <p className="mt-2 text-gray-300 text-sm font-semibold"><Secret text="€00.00" /></p>
+            </>
+          ) : (
+            <>
+              <h3 className="text-white font-semibold text-sm leading-snug line-clamp-2">{drop.title}</h3>
+              {drop.price && <DropPrice drop={drop} />}
+            </>
+          )}
         </div>
       </div>
     </Link>
@@ -132,10 +154,27 @@ export function DropHero({ drop, onReleased }: { drop: ShopDrop; onReleased?: ()
       <DropCountdown drop={drop} size="big" onReleased={onReleased} />
       <div>
         <p className="text-sm font-semibold uppercase tracking-wider text-orange-300">New drop</p>
-        <h1 className="font-display text-5xl sm:text-6xl text-white mt-2 leading-none">{drop.title}</h1>
-        {drop.price && <DropPrice drop={drop} big />}
+        {drop.hidden ? (
+          <>
+            <h1 className="font-display text-5xl sm:text-6xl text-white mt-2 leading-none">
+              <span className="sr-only">Secret drop</span><Secret text="Beast Drop" />
+            </h1>
+            <p className="mt-5 text-2xl text-white font-semibold"><Secret text="€00.00" /></p>
+            <div className="mt-5 space-y-2 max-w-md" aria-hidden>
+              <div><Secret className="text-gray-400" text="Something new is on the way and it looks good." /></div>
+              <div><Secret className="text-gray-400" text="Details unlock when it drops, stay tuned." /></div>
+            </div>
+          </>
+        ) : (
+          <>
+            <h1 className="font-display text-5xl sm:text-6xl text-white mt-2 leading-none">{drop.title}</h1>
+            {drop.price && <DropPrice drop={drop} big />}
+          </>
+        )}
         <p className="text-gray-400 mt-5 leading-relaxed max-w-md">
-          {drop.releaseAt ? (
+          {drop.hidden ? (
+            <>Name, price and details are under wraps until it drops. Join the Discord to hear the moment it&apos;s out.</>
+          ) : drop.releaseAt ? (
             <>This one isn&apos;t out yet. It unlocks on {releaseLabel(drop.releaseAt)} (your time). Keep this page open and it&apos;ll
             switch over the moment it drops.</>
           ) : (

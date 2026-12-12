@@ -92,7 +92,7 @@ export default function MerchProduct() {
 
   if (!product && drop && !drop.released) {
     return (
-      <PageLayout title={` | TrueBeast Merch`} gradientVariant="green">
+      <PageLayout title={`${drop.hidden ? 'Coming soon' : drop.title} | TrueBeast Merch`} gradientVariant="green">
         <section className="max-w-[80rem] mx-auto px-4 sm:px-6 py-8 sm:py-14">
           <Link to="/merch" className="inline-flex items-center gap-2 text-sm text-gray-400 hover:text-white transition-colors mb-8">
             <ArrowLeft className="w-4 h-4" />
