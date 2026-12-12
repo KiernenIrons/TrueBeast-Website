@@ -1,0 +1,33 @@
+# File converter + YouTube downloader for truebeast.io/tools (server.js).
+# Deploy with: ~/.fly/bin/flyctl deploy (from convert-server/)
+# Separate from the bot so a heavy conversion can never slow it down. No secrets.
+# Stops itself when nobody is using it, so it only costs money while converting.
+
+app = 'truebeast-convert'
+primary_region = 'ord'
+
+[build]
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = 'stop'
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [http_service.concurrency]
+    type = 'requests'
+    soft_limit = 50
+    hard_limit = 200
+
+  [[http_service.checks]]
+    interval = '30s'
+    timeout = '5s'
+    grace_period = '20s'
+    method = 'GET'
+    path = '/health'
+
+[[vm]]
+  memory = '2048mb'
+  cpu_kind = 'shared'
+  cpus = 2

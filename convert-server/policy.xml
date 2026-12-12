@@ -1,0 +1,15 @@
+<policymap>
+  <!-- Limits for untrusted uploads. PDF/PS/EPS are allowed (Debian blocks them by default). -->
+  <policy domain="resource" name="memory" value="1GiB"/>
+  <policy domain="resource" name="map" value="2GiB"/>
+  <policy domain="resource" name="width" value="32KP"/>
+  <policy domain="resource" name="height" value="32KP"/>
+  <policy domain="resource" name="area" value="300MP"/>
+  <policy domain="resource" name="disk" value="6GiB"/>
+  <policy domain="resource" name="time" value="300"/>
+  <policy domain="delegate" rights="none" pattern="URL"/>
+  <policy domain="delegate" rights="none" pattern="HTTPS"/>
+  <policy domain="delegate" rights="none" pattern="HTTP"/>
+  <policy domain="coder" rights="none" pattern="{MVG,MSL,URL,HTTP,HTTPS,FTP,TEXT,LABEL,EPHEMERAL,SHOW,WIN,PLT}"/>
+  <policy domain="path" rights="none" pattern="@*"/>
+</policymap>

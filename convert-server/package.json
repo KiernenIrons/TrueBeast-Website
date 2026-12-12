@@ -1,0 +1,10 @@
+{
+  "name": "truebeast-convert",
+  "version": "1.0.0",
+  "private": true,
+  "description": "File converter + YouTube downloader API for truebeast.io tools",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  }
+}

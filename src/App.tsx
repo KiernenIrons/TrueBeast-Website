@@ -22,6 +22,8 @@ const ButtonBoard = lazyPage(() => import('./pages/tools/ButtonBoard'))
 const QRGenerator = lazyPage(() => import('./pages/tools/QRGenerator'))
 const Ripple = lazyPage(() => import('./pages/tools/Ripple'))
 const SocialsRotator = lazyPage(() => import('./pages/tools/SocialsRotator'))
+const FileConverter = lazyPage(() => import('./pages/tools/FileConverter'))
+const YouTubeDownloader = lazyPage(() => import('./pages/tools/YouTubeDownloader'))
 const CreateMeet = lazyPage(() => import('./pages/tools/meet/CreateMeet'))
 const MeetEvent = lazyPage(() => import('./pages/tools/meet/MeetEvent'))
 const CloutClicker = lazyPage(() => import('./pages/games/CloutClicker'))
@@ -64,6 +66,8 @@ export default function App() {
         <Route path="/tools/qr-generator" element={<QRGenerator />} />
         <Route path="/tools/ripple" element={<Ripple />} />
         <Route path="/tools/socials-rotator" element={<SocialsRotator />} />
+        <Route path="/tools/file-converter" element={<FileConverter />} />
+        <Route path="/tools/youtube-downloader" element={<YouTubeDownloader />} />
         <Route path="/meet" element={<CreateMeet />} />
         <Route path="/meet/:id" element={<MeetEvent />} />
         <Route path="/rec/:id" element={<Recording />} />

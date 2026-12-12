@@ -12,6 +12,8 @@ import {
   FileText,
   FlaskConical,
   CalendarDays,
+  ArrowRightLeft,
+  Download,
 } from 'lucide-react';
 import PageLayout from '@/components/layout/PageLayout';
 import { SITE_CONFIG } from '@/config';
@@ -21,6 +23,28 @@ import { SITE_CONFIG } from '@/config';
 // ---------------------------------------------------------------------------
 
 const BUILT_TOOLS = [
+  {
+    id: 'file-converter',
+    name: 'File Converter',
+    description: 'Convert video, audio, images, documents, spreadsheets, ebooks, archives and fonts.',
+    icon: ArrowRightLeft,
+    color: 'text-green-400',
+    bg: 'bg-green-500/10',
+    border: 'border-green-500/20',
+    to: '/tools/file-converter',
+    tag: 'Files',
+  },
+  {
+    id: 'youtube-downloader',
+    name: 'YouTube Downloader',
+    description: 'Save YouTube videos as MP4 up to 4K, or just the audio as MP3. No ads.',
+    icon: Download,
+    color: 'text-red-400',
+    bg: 'bg-red-500/10',
+    border: 'border-red-500/20',
+    to: '/tools/youtube-downloader',
+    tag: 'Video',
+  },
   {
     id: 'meet',
     name: 'Meet',
