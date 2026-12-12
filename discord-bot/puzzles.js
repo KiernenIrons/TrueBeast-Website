@@ -405,6 +405,24 @@ async function deleteRoom(room, reason) {
     await fsp.rm(path.join(ROOM_DIR, `${room.id}.json`), { force: true }).catch(() => {});
     await fsp.rm(path.join(IMG_DIR, room.img.file), { force: true }).catch(() => {});
     await fsp.rm(path.join(IMG_DIR, room.img.thumb), { force: true }).catch(() => {});
+    await fsp.rm(path.join(IMG_DIR, `${room.id}_og.jpg`), { force: true }).catch(() => {});
+}
+
+// 1200x630 crop of a room's picture for link previews (Discord etc.), made once and kept.
+let canvasLib = null;
+try { canvasLib = require('@napi-rs/canvas'); } catch { /* no previews without it */ }
+async function ogImage(room) {
+    const file = path.join(IMG_DIR, `${room.id}_og.jpg`);
+    if (await fsp.stat(file).catch(() => null)) return file;
+    if (!canvasLib) return null;
+    const im = await canvasLib.loadImage(await fsp.readFile(path.join(IMG_DIR, room.img.file)));
+    const W = 1200, H = 630;
+    const c = canvasLib.createCanvas(W, H);
+    const ctx = c.getContext('2d');
+    const s = Math.max(W / im.width, H / im.height);
+    ctx.drawImage(im, (W - im.width * s) / 2, (H - im.height * s) / 2, im.width * s, im.height * s);
+    await fsp.writeFile(file, await c.encode('jpeg', 82));
+    return file;
 }
 
 function imgUrl(file) { return `/api/puzzles/img/${file}`; }
@@ -487,6 +505,18 @@ async function handleHttp(req, res, url) {
         const st = await fsp.stat(file).catch(() => null);
         if (!st) return sendJson(res, 404, { error: 'Not found' });
         res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': st.size, 'Cache-Control': 'public, max-age=31536000, immutable' });
+        fs.createReadStream(file).pipe(res);
+        return;
+    }
+
+    const og = /^\/api\/puzzles\/og\/([A-Za-z0-9]{6,16})\.jpg$/.exec(p);
+    if (og && req.method === 'GET') {
+        const room = rooms.get(og[1]);
+        if (!room || room.mystery) return sendJson(res, 404, { error: 'Not found' });
+        const file = await ogImage(room).catch((e) => { console.error('[Puzzles] og image failed:', e.message); return null; });
+        if (!file) return sendJson(res, 404, { error: 'Not found' });
+        const st = await fsp.stat(file);
+        res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': st.size, 'Cache-Control': 'public, max-age=86400' });
         fs.createReadStream(file).pipe(res);
         return;
     }

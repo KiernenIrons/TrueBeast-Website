@@ -1,0 +1,12 @@
+name = "truebeast-previews"
+main = "index.js"
+compatibility_date = "2024-11-01"
+
+# Only pages whose address holds an ID go through the worker, and it only
+# changes anything when GitHub Pages has no file for the address (a 404).
+routes = [
+  { pattern = "truebeast.io/meet/*", zone_name = "truebeast.io" },
+  { pattern = "truebeast.io/games/puzzles/*", zone_name = "truebeast.io" },
+  { pattern = "truebeast.io/cards/u/*", zone_name = "truebeast.io" },
+  { pattern = "truebeast.io/merch/*", zone_name = "truebeast.io" },
+]

@@ -1,5 +1,8 @@
 # Beast Bot Changelog
 
+## [2026-12-12] - Puzzle link preview images
+- `GET /api/puzzles/og/<id>.jpg`: a 1200x630 crop of the room's picture (made once with @napi-rs/canvas, kept as `<id>_og.jpg`, removed with the room; 404 for mystery rooms). Used by the `truebeast-previews` Cloudflare worker for Discord link previews.
+
 ## [2026-12-12] — Puzzle points earn more cursor picks
 
 - `unlocks.json` is now uid -> `{ cursors: [ids], points }` (old single-id entries are migrated on load). Accounts start with 1 pick; `picksFor(points)` adds one at 300, 800, 1500, 2500, 4000, 6000, then every 2500
