@@ -29,6 +29,7 @@
 const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
+const { dropsInfo, configureDrops, postDrop, dropsOptInUrl } = require('./drops-discord');
 
 const API_VERSION = '2026-10';
 const ADMIN_EMAIL = 'kiernenyt@gmail.com';
@@ -151,7 +152,7 @@ function publicView() {
     const now = Date.now();
     const drops = Object.values(state.drops)
         .filter(d => d.status === 'scheduled' || (d.status === 'released' && now - (d.releasedAt || 0) < 24 * 60 * MIN))
-        .map(d => ({ handle: d.handle, title: d.title, image: d.image, price: d.price, currency: d.currency, releaseAt: d.releaseAt, released: d.status === 'released' }));
+        .map(d => ({ handle: d.handle, title: d.title, image: d.image, price: d.price, compareAt: d.compareAt || null, currency: d.currency, releaseAt: d.releaseAt, released: d.status === 'released' }));
     const c = creds();
     const bannerLive = state.banner?.text && (!state.banner.endsAt || new Date(state.banner.endsAt).getTime() > now);
     return {
@@ -159,6 +160,7 @@ function publicView() {
         storefrontToken: state.storefrontToken || '',
         banner: bannerLive ? state.banner : null,
         drops,
+        discordOptInUrl: dropsOptInUrl(),
         updatedAt: new Date().toISOString(),
     };
 }
@@ -252,6 +254,7 @@ async function updateProduct(id, body) {
         });
         const d = await gql('mutation($pid: ID!, $v: [ProductVariantsBulkInput!]!) { productVariantsBulkUpdate(productId: $pid, variants: $v) { userErrors { field message } } }', { pid: id, v: variants });
         userErrors(d.productVariantsBulkUpdate.userErrors);
+        if (state.drops[id]?.status === 'scheduled') await refreshDrop(state.drops[id]).catch(() => {});
     }
     if (typeof body.onSite === 'boolean') {
         if (body.onSite && state.drops[id]?.status === 'scheduled') {
@@ -273,28 +276,51 @@ function money(v) {
 // Drops (scheduled releases)
 // ---------------------------------------------------------------------------
 
+// The product's photo/title/price as the teaser shows them. compareAt = the
+// "was" price (a sale), shown crossed out.
+async function productSnapshot(productId) {
+    const d = await gql(`query($id: ID!) { product(id: $id) {
+        id title handle status featuredMedia { preview { image { url } } }
+        variants(first: 1) { nodes { price compareAtPrice } }
+    } shop { currencyCode } }`, { id: productId });
+    const p = d.product;
+    if (!p) throw new Error('That product doesn\'t exist anymore.');
+    const v = p.variants.nodes[0] || {};
+    return {
+        productId, handle: p.handle, title: p.title, image: p.featuredMedia?.preview?.image?.url || null,
+        price: v.price || null, compareAt: v.compareAtPrice && Number(v.compareAtPrice) > Number(v.price) ? v.compareAtPrice : null,
+        currency: d.shop.currencyCode,
+    };
+}
+
+async function refreshDrop(drop) {
+    Object.assign(drop, await productSnapshot(drop.productId));
+    await saveState();
+    syncPublic();
+}
+
 // releaseAtIso null/empty = "Coming soon" (no date yet): hidden from sale, shown
 // as a teaser, released by hand (or later given a date).
-async function scheduleDrop(productId, releaseAtIso) {
+// opts.note = the Discord release message (optional); opts.teaser = post a
+// "coming soon" message on Discord now (no ping).
+async function scheduleDrop(productId, releaseAtIso, opts = {}) {
     const soon = !releaseAtIso;
     const at = soon ? null : new Date(releaseAtIso).getTime();
     if (!soon && !Number.isFinite(at)) throw new Error('Pick a release date and time.');
     if (!soon && at < Date.now() + MIN) throw new Error('Pick a time at least a minute from now.');
-    const d = await gql(`query($id: ID!) { product(id: $id) {
-        id title handle status featuredMedia { preview { image { url } } }
-        variants(first: 1) { nodes { price } }
-    } shop { currencyCode } }`, { id: productId });
-    const p = d.product;
-    if (!p) throw new Error('That product doesn\'t exist anymore.');
+    const snap = await productSnapshot(productId);
     await setOnSite(productId, false); // nobody can buy it before the drop
+    const prev = state.drops[productId]?.status === 'scheduled' ? state.drops[productId] : null;
     state.drops[productId] = {
-        productId, handle: p.handle, title: p.title, image: p.featuredMedia?.preview?.image?.url || null,
-        price: p.variants.nodes[0]?.price || null, currency: d.shop.currencyCode,
+        ...snap,
         releaseAt: soon ? null : new Date(at).toISOString(), status: 'scheduled', createdAt: new Date().toISOString(),
+        note: typeof opts.note === 'string' ? opts.note.trim().slice(0, 1500) : prev?.note || '',
     };
     await saveState();
     syncPublic();
-    return state.drops[productId];
+    let discord = null;
+    if (opts.teaser) discord = await postDrop('teaser', state.drops[productId]).catch(e => ({ posted: false, why: e.message }));
+    return { ...state.drops[productId], discord };
 }
 
 async function cancelDrop(productId, releaseNow) {
@@ -315,8 +341,12 @@ async function releaseDrop(drop) {
     await saveState();
     syncPublic();
     console.log(`[Shop] Released ${drop.title}`);
+    // The announcement goes out by itself, so it can't be forgotten.
+    await refreshDrop(drop).catch(() => {});
+    const r = await postDrop('release', drop).catch(e => ({ posted: false, why: e.message }));
+    if (!r.posted) console.error('[Shop] drop post skipped:', r.why);
+    return r;
 }
-
 let ticking = false;
 async function tick() {
     if (ticking || !isConnected()) return;
@@ -650,10 +680,24 @@ async function handleShopHttp(req, res, url) {
             return send(res, 200, { ok: true });
         }
         m = /^\/products\/(\d+)\/drop$/.exec(p);
-        if (m && req.method === 'POST') return send(res, 200, { drop: await scheduleDrop(`gid://shopify/Product/${m[1]}`, body.comingSoon ? null : body.releaseAt || 'missing') });
+        if (m && req.method === 'POST') return send(res, 200, { drop: await scheduleDrop(`gid://shopify/Product/${m[1]}`, body.comingSoon ? null : body.releaseAt || 'missing', { note: body.note, teaser: !!body.teaser }) });
         if (m && req.method === 'DELETE') {
-            await cancelDrop(`gid://shopify/Product/${m[1]}`, url.searchParams.get('release') === 'now');
+            const r = await cancelDrop(`gid://shopify/Product/${m[1]}`, url.searchParams.get('release') === 'now');
+            return send(res, 200, { ok: true, discord: r || null });
+        }
+        m = /^\/products\/(\d+)\/announce$/.exec(p);
+        if (m && req.method === 'POST') {
+            const snap = await productSnapshot(`gid://shopify/Product/${m[1]}`);
+            const r = await postDrop(body.teaser ? 'teaser' : 'release', { ...snap, note: String(body.note || '').slice(0, 1500), releaseAt: state.drops[snap.productId]?.status === 'scheduled' ? state.drops[snap.productId].releaseAt : null });
+            if (!r.posted) return send(res, 400, { error: r.why });
             return send(res, 200, { ok: true });
+        }
+
+        if (p === '/discord' && req.method === 'GET') return send(res, 200, await dropsInfo());
+        if (p === '/discord' && req.method === 'POST') {
+            const r = await configureDrops(body);
+            syncPublic();
+            return send(res, 200, r);
         }
 
         if (p === '/discounts' && req.method === 'GET') return send(res, 200, { discounts: await listDiscounts() });
@@ -679,7 +723,13 @@ async function startShop() {
     if (started) return;
     started = true;
     await loadState();
-    if (isConnected()) syncPublic();
+    if (isConnected()) {
+        syncPublic();
+        // Older drops were saved without the sale price; fill it in.
+        for (const d of Object.values(state.drops)) if (d.status === 'scheduled' && d.compareAt === undefined) refreshDrop(d).catch(() => {});
+        // The Discord opt-in link becomes known once the bot logs in.
+        setTimeout(syncPublic, 30 * 1000);
+    }
     setInterval(() => tick().catch(e => console.error('[Shop] tick:', e.message)), 15 * 1000);
     tick().catch(() => {});
     console.log(`[Shop] ready (${isConnected() ? `connected to ${creds().shop}` : 'not connected'})`);

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Bell, Lock } from 'lucide-react';
-import { type ShopDrop } from '@/lib/shopConfig';
-import { formatMoney } from '@/lib/shopify';
+import { type ShopDrop, useShopPublic } from '@/lib/shopConfig';
+import { formatMoney, percentOff } from '@/lib/shopify';
 import { SITE_CONFIG } from '@/config';
 import { DiscordIcon } from '@/components/shared/DiscordIcon';
 
@@ -101,22 +101,39 @@ export function DropCard({ drop, onReleased }: { drop: ShopDrop; onReleased?: ()
         <div className="p-4">
           <p className="text-[11px] uppercase tracking-wider text-orange-300 mb-1">Coming soon</p>
           <h3 className="text-white font-semibold text-sm leading-snug line-clamp-2">{drop.title}</h3>
-          {drop.price && <p className="text-gray-400 text-sm mt-2">{formatMoney({ amount: drop.price, currencyCode: drop.currency })}</p>}
+          {drop.price && <DropPrice drop={drop} />}
         </div>
       </div>
     </Link>
   );
 }
 
+/** Price line: sale price, the crossed-out "was" price and the % off. */
+function DropPrice({ drop, big }: { drop: ShopDrop; big?: boolean }) {
+  const off = percentOff(drop.price, drop.compareAt);
+  return (
+    <p className={`flex flex-wrap items-baseline ${big ? 'gap-3 mt-5' : 'gap-2 mt-2'}`}>
+      <span className={big ? 'text-2xl text-white font-semibold' : 'text-gray-300 text-sm font-semibold'}>{formatMoney({ amount: drop.price!, currencyCode: drop.currency })}</span>
+      {off > 0 && drop.compareAt && (
+        <>
+          <span className={`text-gray-500 line-through ${big ? '' : 'text-xs'}`}>{formatMoney({ amount: drop.compareAt, currencyCode: drop.currency })}</span>
+          <span className={`self-center rounded-md bg-pink-500/15 text-pink-300 font-bold uppercase tracking-wide ${big ? 'text-xs px-2 py-1' : 'text-[10px] px-1.5 py-0.5'}`}>{off}% off</span>
+        </>
+      )}
+    </p>
+  );
+}
+
 /** Full product-page teaser for /merch/:handle before release. */
 export function DropHero({ drop, onReleased }: { drop: ShopDrop; onReleased?: () => void }) {
+  const optIn = useShopPublic().discordOptInUrl;
   return (
     <div className="grid lg:grid-cols-[1.3fr_1fr] gap-8 lg:gap-12 items-center">
       <DropCountdown drop={drop} size="big" onReleased={onReleased} />
       <div>
         <p className="text-sm font-semibold uppercase tracking-wider text-orange-300">New drop</p>
         <h1 className="font-display text-5xl sm:text-6xl text-white mt-2 leading-none">{drop.title}</h1>
-        {drop.price && <p className="text-2xl text-white font-semibold mt-5">{formatMoney({ amount: drop.price, currencyCode: drop.currency })}</p>}
+        {drop.price && <DropPrice drop={drop} big />}
         <p className="text-gray-400 mt-5 leading-relaxed max-w-md">
           {drop.releaseAt ? (
             <>This one isn&apos;t out yet. It unlocks on {releaseLabel(drop.releaseAt)} (your time). Keep this page open and it&apos;ll
@@ -126,7 +143,7 @@ export function DropHero({ drop, onReleased }: { drop: ShopDrop; onReleased?: ()
           )}
         </p>
         <div className="flex flex-wrap gap-3 mt-7">
-          <a href={SITE_CONFIG.social.discord ?? 'https://discord.gg/Nk8vekY'} target="_blank" rel="noopener noreferrer" className="btn-primary rounded-xl">
+          <a href={optIn || (SITE_CONFIG.social.discord ?? 'https://discord.gg/Nk8vekY')} target="_blank" rel="noopener noreferrer" className="btn-primary rounded-xl">
             <DiscordIcon size={18} /> Get pinged on Discord
           </a>
           <Link to="/merch" className="btn-secondary rounded-xl"><Bell className="w-4 h-4" /> See the rest</Link>

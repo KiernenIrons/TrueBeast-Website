@@ -4,7 +4,7 @@ import { ArrowLeft, Minus, Plus, ShoppingBag, Loader2, Shirt, Lock } from 'lucid
 import PageLayout from '@/components/layout/PageLayout';
 import { useCart } from '@/contexts/CartContext';
 import { track } from '@/lib/analytics';
-import { type Product, type ProductVariant, formatMoney, getProduct } from '@/lib/shopify';
+import { type Product, type ProductVariant, formatMoney, getProduct, percentOff } from '@/lib/shopify';
 import { useShopPublic, dropFor } from '@/lib/shopConfig';
 import { DropHero } from '@/components/merch/DropTeaser';
 
@@ -175,6 +175,9 @@ export default function MerchProduct() {
                 <div className="flex items-baseline gap-3 mt-4">
                   <span className="text-2xl font-bold text-green-400">{formatMoney(price)}</span>
                   {onSale && compareAt && <span className="text-gray-500 line-through">{formatMoney(compareAt)}</span>}
+                  {onSale && compareAt && percentOff(price.amount, compareAt.amount) > 0 && (
+                    <span className="self-center rounded-md bg-pink-500/15 text-pink-300 text-xs font-bold uppercase tracking-wide px-2 py-1">{percentOff(price.amount, compareAt.amount)}% off</span>
+                  )}
                 </div>
               </div>
 

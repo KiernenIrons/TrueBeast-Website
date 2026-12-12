@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Shirt } from 'lucide-react';
-import { type ProductSummary, formatMoney, getProducts } from '@/lib/shopify';
+import { type ProductSummary, formatMoney, getProducts, percentOff } from '@/lib/shopify';
 import { useShopPublic, type ShopDrop } from '@/lib/shopConfig';
 
 // ---------------------------------------------------------------------------
@@ -80,7 +80,7 @@ export function ProductCard({ product }: { product: ProductSummary }) {
           {!product.availableForSale ? (
             <span className="absolute top-3 left-3 glass rounded-lg px-2.5 py-1 text-xs font-medium text-gray-300">Sold out</span>
           ) : product.compareAtPrice ? (
-            <span className="absolute top-3 left-3 rounded-lg px-2.5 py-1 text-xs font-bold bg-green-500 text-green-950">Sale</span>
+            <span className="absolute top-3 left-3 rounded-lg px-2.5 py-1 text-xs font-bold bg-green-500 text-green-950">{percentOff(product.price.amount, product.compareAtPrice.amount) ? `-${percentOff(product.price.amount, product.compareAtPrice.amount)}%` : 'Sale'}</span>
           ) : null}
         </div>
 

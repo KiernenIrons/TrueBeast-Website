@@ -46,6 +46,7 @@ const { startCasino, isCasinoInteraction, handleCasinoInteraction, flushCasino }
 const { startSessions, isSessionInteraction, handleSessionInteraction, handleSessionChannelDelete, flushSessions } = require('./sessions');
 const { vcPingCommands, isVcPingCommand, handleVcPingCommand, startVcPing, flushVcPing } = require('./vcping');
 const { recorderCommands, isRecorderCommand, handleRecorderCommand, isRecorderInteraction, handleRecorderInteraction, startRecorder, flushRecorder, postRecordingStation } = require('./recorder');
+const { setDropsClient, isDropInteraction, handleDropInteraction } = require('./drops-discord');
 const { streakCommands, isStreakCommand, isStreakButton, handleStreakCommand, handleStreakAutocomplete, handleStreakButton, streakTick, initStreaks, serializeStreaks, saveStreakMirror } = require('./streaks');
 // Words that must never be used by the Unscramble game (checked at pick time, so they stay
 // banned even if someone re-adds them to a list below).
@@ -399,6 +400,7 @@ async function partyReact(msg) {
 
 // ── Latest update notes (shown via /bot-updates) ─────────────────────────────
 const UPDATE_NOTES = [
+    { name: '\uD83D\uDD14 Drops role', value: 'Grab the Drops role in the drops channel and you will be pinged the moment new TrueBeast merch goes on sale.' },
     { name: '🛍️ Merch drop countdowns', value: 'New merch can now be announced ahead of time on truebeast.io/merch with a live countdown, and it unlocks for everyone at the exact same moment.' },
     { name: '📱 Puzzle pocket on phones', value: 'Pocketed pieces no longer go missing when your phone reconnects, and there are Put one down / All buttons that drop pieces on clear table where you can see them.' },
     { name: '🧩 Puzzles start tidy', value: 'New puzzles lay their pieces out neatly round the frame, ready to go.' },
@@ -7866,6 +7868,9 @@ client.once('clientReady', async () => {
     // VC Ping: /vcping is the only way to ping @vcping (2 a week, 15 min in voice first)
     startVcPing(client, { afkChannelId: AFK_CHANNEL_ID }).catch(e => console.error('[VcPing] init failed:', e.message));
 
+    // Merch drops: opt-in Drops role + automatic release posts (drops-discord.js, driven by shop.js)
+    setDropsClient(client);
+
     // Recorder: Craig-style multi-track recording, download API, resumes recordings cut off by a deploy
     startRecorder(client, { modRoleId: MOD_ROLE_ID, ownerId: OWNER_DISCORD_ID, vcOwner: id => tempVoiceChannels.get(id)?.ownerId })
         .catch(e => console.error('[Recorder] init failed:', e.message));
@@ -10953,6 +10958,14 @@ client.on('interactionCreate', async (interaction) => {
         return handleCasinoInteraction(interaction).catch(e => {
             console.error('[Casino] interaction failed:', e);
             if (!interaction.replied && !interaction.deferred) interaction.reply({ content: '❌ Something went wrong — try again in a moment.', flags: 64 }).catch(() => {});
+        });
+    }
+
+    // Merch drops: the Notify me button toggles the Drops role
+    if (isDropInteraction(interaction)) {
+        return handleDropInteraction(interaction).catch(e => {
+            console.error('[Drops] button failed:', e.message);
+            if (!interaction.replied && !interaction.deferred) interaction.reply({ content: 'Could not change your Drops role, try again in a moment.', flags: 64 }).catch(() => {});
         });
     }
 

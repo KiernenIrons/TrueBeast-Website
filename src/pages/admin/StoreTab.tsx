@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   RefreshCw, ExternalLink, Loader2, AlertTriangle, CheckCircle2, Package, Clock, Percent, Receipt, Settings2,
-  Plus, Trash2, Power, Rocket, X, Tag, Copy, Megaphone, ChevronDown, ChevronUp, Sparkles,
+  Plus, Trash2, Power, Rocket, X, Tag, Copy, Megaphone, ChevronDown, ChevronUp, Sparkles, Bell,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCountdown } from '@/components/merch/DropTeaser';
@@ -23,7 +23,7 @@ interface Status {
   drops: Drop[]; fromEnv?: boolean;
 }
 interface Variant { id: string; title: string; price: string; compareAtPrice: string | null; inventoryQuantity: number | null; sku: string | null }
-interface Drop { productId: string; handle: string; title: string; image: string | null; price: string | null; currency: string; releaseAt: string | null; status: string }
+interface Drop { productId: string; handle: string; title: string; image: string | null; price: string | null; currency: string; releaseAt: string | null; status: string; note?: string }
 interface Product {
   id: string; title: string; handle: string; status: 'ACTIVE' | 'DRAFT' | 'ARCHIVED'; productType: string;
   totalInventory: number | null; tracksInventory: boolean; onSite: boolean | null; image: string | null;
@@ -306,19 +306,29 @@ function ProductRow({ p, currency, busy, open, onToggle, patch, call, reload, ad
   );
 }
 
+interface DiscordResult { posted: boolean; why?: string }
+interface DropResult { drop?: { discord?: DiscordResult | null } }
+/** Extra line for the status message about the Discord post. */
+function discordNote(r: DiscordResult | null | undefined, ok: string) {
+  if (!r) return '';
+  return r.posted ? ok : `(Nothing went to Discord: ${r.why})`;
+}
+
 function ProductManage({ p, currency, patch, call, reload, adminUrl, busy }: {
   p: Product; currency: string; patch: (b: Record<string, unknown>) => Promise<void>; call: Call; reload: () => Promise<void>; adminUrl: string | null; busy: boolean;
 }) {
   const [prices, setPrices] = useState(() => Object.fromEntries(p.variants.map((v) => [v.id, { price: v.price, compareAtPrice: v.compareAtPrice ?? '' }])));
   const [pct, setPct] = useState('20');
   const [releaseAt, setReleaseAt] = useState(() => toLocalInput(p.drop?.releaseAt ?? new Date(Date.now() + 24 * 3600e3).toISOString()));
+  const [note, setNote] = useState(p.drop?.note ?? '');
+  const [teaser, setTeaser] = useState(!p.drop);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
   const [working, setWorking] = useState(false);
 
-  const run = async (fn: () => Promise<void>, ok: string) => {
+  const run = async (fn: () => Promise<string | void>, ok: string) => {
     setWorking(true); setErr(''); setMsg('');
-    try { await fn(); setMsg(ok); } catch (e) { setErr(e instanceof Error ? e.message : 'Something went wrong.'); }
+    try { const extra = await fn(); setMsg(extra ? ` $extra` : ok); } catch (e) { setErr(e instanceof Error ? e.message : 'Something went wrong.'); }
     finally { setWorking(false); }
   };
 
@@ -342,17 +352,24 @@ function ProductManage({ p, currency, patch, call, reload, adminUrl, busy }: {
 
   const schedule = () => run(async () => {
     const iso = fromLocalInput(releaseAt);
-    await call(`/products/${numericId(p.id)}/drop`, { method: 'POST', body: JSON.stringify({ releaseAt: iso }) });
+    const r = await call<DropResult>(`/products/${numericId(p.id)}/drop`, { method: 'POST', body: JSON.stringify({ releaseAt: iso, note, teaser }) });
     await reload();
+    return discordNote(r.drop?.discord, 'Teaser posted on Discord.');
   }, 'Release scheduled. The site now shows a countdown over a blurred photo, and nobody can buy it until then.');
   const comingSoon = () => run(async () => {
-    await call(`/products/${numericId(p.id)}/drop`, { method: 'POST', body: JSON.stringify({ comingSoon: true }) });
+    const r = await call<DropResult>(`/products/${numericId(p.id)}/drop`, { method: 'POST', body: JSON.stringify({ comingSoon: true, note, teaser }) });
     await reload();
+    return discordNote(r.drop?.discord, 'Teaser posted on Discord.');
   }, 'Marked as coming soon. The site shows a blurred photo with "Coming soon" and nobody can buy it. Set a date or press Release now when it\'s ready.');
   const cancelDrop = (now: boolean) => run(async () => {
-    await call(`/products/${numericId(p.id)}/drop${now ? '?release=now' : ''}`, { method: 'DELETE' });
+    const r = await call<{ discord?: DiscordResult | null }>(`/products/${numericId(p.id)}/drop${now ? '?release=now' : ''}`, { method: 'DELETE' });
     await reload();
+    if (now) return discordNote(r.discord, 'The Discord post went out.');
   }, now ? 'Released! It\'s on sale now.' : 'Release cancelled. The product stays hidden until you switch it on.');
+
+  const announce = () => run(async () => {
+    await call(`/products/${numericId(p.id)}/announce`, { method: 'POST', body: JSON.stringify({ note, teaser: !!p.drop }) });
+  }, p.drop ? 'Teaser posted on Discord (no ping).' : 'Posted on Discord.');
 
   const onSale = p.variants.some((v) => v.compareAtPrice && Number(v.compareAtPrice) > Number(v.price));
 
@@ -406,12 +423,22 @@ function ProductManage({ p, currency, patch, call, reload, adminUrl, busy }: {
           )}
           {p.drop && (
             <>
-              <button type="button" onClick={() => cancelDrop(true)} disabled={working} className="btn-secondary rounded-xl !py-2 text-sm"><Rocket className="w-4 h-4" /> Release now</button>
+              <button type="button" title="Puts it on sale and posts it on Discord" onClick={() => cancelDrop(true)} disabled={working} className="btn-secondary rounded-xl !py-2 text-sm"><Rocket className="w-4 h-4" /> Release now</button>
               <button type="button" onClick={() => cancelDrop(false)} disabled={working} className="btn-secondary rounded-xl !py-2 text-sm"><X className="w-4 h-4" /> Cancel</button>
             </>
           )}
         </div>
-        <div className="flex flex-wrap gap-2 mt-5 pt-4 border-t border-white/10">
+        <label className={`${label} mt-4`} htmlFor={`note-${p.id}`}>Discord message when it drops (optional)</label>
+        <textarea id={`note-${p.id}`} className={`${input} min-h-[4.5rem]`} maxLength={1500} value={note} onChange={(e) => setNote(e.target.value)}
+          placeholder={`Leave empty for: "${p.title} just dropped. Go get it before it's gone!"`} />
+        <p className="text-xs text-gray-500 mt-1">Posted by itself the moment it goes on sale, with the photo, price and a Buy now button.</p>
+        <label className="flex items-center gap-2.5 text-sm text-gray-300 mt-2">
+          <input type="checkbox" className="w-4 h-4 accent-orange-500" checked={teaser} onChange={(e) => setTeaser(e.target.checked)} />
+          Also post a teaser on Discord now (no ping)
+        </label>
+        <button type="button" onClick={announce} disabled={working || busy} className="btn-secondary rounded-xl !py-2 text-sm mt-3">
+          <Bell className="w-4 h-4" /> {p.drop ? 'Post teaser now' : 'Announce on Discord'}
+        </button>        <div className="flex flex-wrap gap-2 mt-5 pt-4 border-t border-white/10">
           <select className={`${input} !w-auto !py-1.5`} value={p.status} disabled={working || busy}
             onChange={(e) => run(() => patch({ status: e.target.value }), 'Status saved.')} aria-label="Shopify status">
             <option value="ACTIVE">Active in Shopify</option>
@@ -506,7 +533,86 @@ function DropsSection({ call, status, onChanged, goProducts }: { call: Call; sta
         </div>
         {saved && <p className="text-sm text-gray-300 mt-3 flex gap-2"><CheckCircle2 className="w-4 h-4 text-orange-300" />{saved}</p>}
       </Card>
+
+      <DiscordDropsCard call={call} />
     </div>
+  );
+}
+
+interface DiscordInfo {
+  online: boolean; channels?: { id: string; name: string; category: string }[]; channelId?: string;
+  roleName?: string | null; members?: number | null; optInPosted?: boolean; optInUrl?: string; pingOnRelease?: boolean;
+}
+
+/** Drops role + where release posts go (drops-discord.js on the bot). */
+function DiscordDropsCard({ call }: { call: Call }) {
+  const [info, setInfo] = useState<DiscordInfo | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [msg, setMsg] = useState('');
+
+  useEffect(() => {
+    call<DiscordInfo>('/discord').then(setInfo).catch((e) => setErr(e instanceof Error ? e.message : 'Could not reach the bot.'));
+  }, [call]);
+
+  const save = async (body: Record<string, unknown>, ok: string) => {
+    setBusy(true); setErr(''); setMsg('');
+    try { setInfo(await call<DiscordInfo>('/discord', { method: 'POST', body: JSON.stringify(body) })); setMsg(ok); }
+    catch (e) { setErr(e instanceof Error ? e.message : 'Failed.'); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <Card title="Discord drops" icon={<Bell className="w-4 h-4" />}>
+      <p className="text-sm text-gray-400 mb-4">
+        People press <span className="text-white">🔔 Notify me</span> in the drops channel to get the <span className="text-white">Drops</span> role.
+        When something drops (its countdown ends or you press Release now) the bot posts it there by itself and pings the role, so you can&apos;t forget.
+      </p>
+      {!info ? (
+        err ? null : <p className="text-sm text-gray-400 flex gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Loading…</p>
+      ) : !info.online ? (
+        <p className="text-sm text-gray-400">The bot isn&apos;t online right now. Try again in a minute.</p>
+      ) : (
+        <div className="flex flex-col gap-4">
+          <div>
+            <label className={label} htmlFor="drops-channel">Drops channel</label>
+            <div className="flex flex-wrap gap-2">
+              <select id="drops-channel" className={`${input} !w-auto flex-1 min-w-[12rem]`} value={info.channelId ?? ''} disabled={busy}
+                onChange={(e) => e.target.value && save({ channelId: e.target.value }, 'Channel saved. Now post the Notify me message.')}>
+                <option value="">Pick a channel…</option>
+                {info.channels?.map((c) => <option key={c.id} value={c.id}>#{c.name}{c.category ? ` (${c.category})` : ''}</option>)}
+              </select>
+              {!info.channelId && (
+                <button type="button" disabled={busy} onClick={() => save({ createChannel: true }, 'Made #drops and posted the Notify me message in it.')} className="btn-primary rounded-xl !py-2 text-sm">
+                  <Plus className="w-4 h-4" /> Make #drops
+                </button>
+              )}
+            </div>
+          </div>
+          {info.channelId && (
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="button" disabled={busy} onClick={() => save({ postOptIn: true }, 'Notify me message posted and pinned.')} className="btn-secondary rounded-xl !py-2 text-sm">
+                <Bell className="w-4 h-4" /> {info.optInPosted ? 'Re-post Notify me message' : 'Post Notify me message'}
+              </button>
+              {info.optInUrl && <a href={info.optInUrl} target="_blank" rel="noopener noreferrer" className="text-sm text-orange-300 hover:text-orange-200 inline-flex items-center gap-1">Open it <ExternalLink className="w-3.5 h-3.5" /></a>}
+              {info.members !== null && info.members !== undefined && <span className="text-sm text-gray-400">{info.members} {info.members === 1 ? 'person has' : 'people have'} the Drops role</span>}
+            </div>
+          )}
+          {info.channelId && (
+            <label className="flex items-center gap-2.5 text-sm text-gray-300">
+              <input type="checkbox" className="w-4 h-4 accent-orange-500" checked={info.pingOnRelease !== false} disabled={busy}
+                onChange={(e) => save({ pingOnRelease: e.target.checked }, e.target.checked ? 'Release posts will ping the Drops role.' : 'Release posts will go out without a ping.')} />
+              Ping the Drops role when something drops
+            </label>
+          )}
+        </div>
+      )}
+      {(msg || err) && (
+        <p className={`text-sm mt-3 flex gap-2 ${err ? 'text-red-300' : 'text-gray-300'}`}>
+          {err ? <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" /> : <CheckCircle2 className="w-4 h-4 text-orange-300" />}{err || msg}
+        </p>
+      )}
+    </Card>
   );
 }
 

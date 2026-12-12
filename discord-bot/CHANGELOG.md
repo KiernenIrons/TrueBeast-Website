@@ -1,5 +1,10 @@
 # Beast Bot Changelog
 
+## [2026-12-12] - Discord drops (drops-discord.js)
+- Opt-in "Drops" role via a pinned 🔔 Notify me button (`drop:toggle`), channel picked/created from Admin → Store → Drops & banner.
+- Release posts go out automatically when a drop releases (countdown or Release now) and ping the role; optional custom message per drop, optional teaser post (no ping), "Announce on Discord" for any product.
+- Drops carry the sale ("was") price so teasers show it crossed out with % off.
+
 ## [2026-12-12] - Coming-soon drops, safer discount codes
 - Drops can be "Coming soon" with no date (`releaseAt: null`): hidden from sale, teased on the site, released by hand or given a date later.
 - Discount codes: min 4 chars, single-use option (1 use, once per customer, 10+ chars), per-IP rate limit (90/min) on `/api/shop/*`, cleaner sales channel names.

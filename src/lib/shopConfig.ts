@@ -14,6 +14,8 @@ export interface ShopDrop {
   title: string;
   image: string | null;
   price: string | null;
+  /** The "was" price during a sale (shown crossed out). */
+  compareAt?: string | null;
   currency: string;
   /** null = "Coming soon": no date yet. */
   releaseAt: string | null;
@@ -25,6 +27,8 @@ export interface ShopPublic {
   storefrontToken: string;
   banner: { text: string; endsAt: string | null } | null;
   drops: ShopDrop[];
+  /** Link to the Discord message with the Notify me (Drops role) button. */
+  discordOptInUrl?: string;
 }
 
 const EMPTY: ShopPublic = { storeDomain: '', storefrontToken: '', banner: null, drops: [] };

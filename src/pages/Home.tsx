@@ -205,7 +205,10 @@ function MerchTile({ product }: { product: ProductSummary }) {
       </div>
       <div className="flex justify-between gap-3 font-semibold">
         <span className="text-white truncate group-hover:text-orange-200 transition-colors">{product.title}</span>
-        <span className="text-orange-400 shrink-0">{formatMoney(product.price)}</span>
+        <span className="shrink-0 flex items-baseline gap-2">
+          {product.compareAtPrice && <span className="text-gray-500 text-sm font-normal line-through">{formatMoney(product.compareAtPrice)}</span>}
+          <span className="text-orange-400">{formatMoney(product.price)}</span>
+        </span>
       </div>
     </Link>
   );

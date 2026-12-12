@@ -91,6 +91,12 @@ export interface Cart {
 // Helpers
 // ---------------------------------------------------------------------------
 
+/** Whole-percent saving for a sale price, or 0 if it isn't on sale. */
+export function percentOff(price: string | number | null | undefined, was: string | number | null | undefined): number {
+  const p = Number(price), w = Number(was);
+  return p > 0 && w > p ? Math.round((1 - p / w) * 100) : 0;
+}
+
 export function formatMoney(m: Money): string {
   const n = Number(m.amount);
   try {
