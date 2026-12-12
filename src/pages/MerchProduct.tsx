@@ -235,7 +235,7 @@ export default function MerchProduct() {
 
               <p className="flex items-center gap-2 text-xs text-gray-500 -mt-2">
                 <Lock className="w-3.5 h-3.5" />
-                Secure checkout powered by Shopify. Made to order, so allow a few extra days.
+                Secure, encrypted checkout run by Shopify. We never see your card details. Made to order, so allow a few extra days.
               </p>
 
               {/* Description from Shopify (written by the store owner) */}

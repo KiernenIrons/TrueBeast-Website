@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { X, Minus, Plus, ShoppingBag, Lock, Loader2 } from 'lucide-react';
+import { X, Minus, Plus, ShoppingBag, Lock, Loader2, ShieldCheck } from 'lucide-react';
 import {
   type Cart,
   isShopifyConfigured,
@@ -241,7 +241,13 @@ function CartDrawer() {
               <Lock className="w-4 h-4" />
               Checkout
             </a>
-            <p className="text-gray-600 text-[11px] text-center">Secure checkout powered by Shopify</p>
+            <div className="rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-3 text-[11px] leading-relaxed text-gray-400">
+              <p className="flex items-center gap-1.5 text-gray-200 font-semibold text-xs mb-1">
+                <ShieldCheck className="w-3.5 h-3.5 text-green-400" /> Safe, encrypted checkout
+              </p>
+              You&apos;ll pay on the TrueBeast checkout, run by Shopify, the platform behind millions of online stores.
+              Your card details go straight to the payment provider over an encrypted connection and are never seen or stored by us.
+            </div>
           </div>
         )}
       </aside>
