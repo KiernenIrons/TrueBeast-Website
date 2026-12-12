@@ -215,6 +215,12 @@ function ProductsSection({ call, status, onChanged }: { call: Call; status: Stat
     finally { setLoading(false); }
   }, [call]);
   useEffect(() => { load(); }, [load]);
+  // Pick up edits made in Shopify when you come back to this tab.
+  useEffect(() => {
+    const onFocus = () => { if (document.visibilityState === 'visible') load(); };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [load]);
 
   const patch = async (p: Product, body: Record<string, unknown>) => {
     setBusy(p.id);
@@ -233,7 +239,7 @@ function ProductsSection({ call, status, onChanged }: { call: Call; status: Stat
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
         <p className="text-sm text-gray-400 flex-1 min-w-[16rem]">
-          Products come from Shopify (TapStitch adds them there). Switch <span className="text-white">On website</span> to put one up for sale on truebeast.io.
+          Products and prices are the same ones as in Shopify: a change here updates Shopify straight away, and changes made in Shopify show here when you come back to this tab. Switch <span className="text-white">On website</span> to put a product up for sale on truebeast.io.
         </p>
         <button type="button" onClick={load} disabled={loading} className="btn-secondary !py-2 !px-3.5 rounded-xl text-sm">
           <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
@@ -318,7 +324,7 @@ function ProductManage({ p, currency, patch, call, reload, adminUrl, busy }: {
 
   const savePrices = () => run(() => patch({
     variants: p.variants.map((v) => ({ id: v.id, price: prices[v.id].price, compareAtPrice: prices[v.id].compareAtPrice || null })),
-  }), 'Prices saved.');
+  }), 'Saved. Shopify has the new prices.');
 
   const startSale = () => {
     const n = Number(pct);
