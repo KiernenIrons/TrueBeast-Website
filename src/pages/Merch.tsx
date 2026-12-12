@@ -7,6 +7,7 @@ import { SITE_CONFIG } from '@/config';
 import { useCart } from '@/contexts/CartContext';
 import { DiscordIcon } from '@/components/shared/DiscordIcon';
 import { ProductCard, ProductCardSkeleton, useProducts } from '@/components/merch/ProductCard';
+import { DropCard, DropCountdown } from '@/components/merch/DropTeaser';
 
 const PERKS = [
   { icon: <Shirt className="w-5 h-5 text-green-400" />, title: 'Made to order', text: 'Every piece is printed fresh for you.' },
@@ -47,7 +48,7 @@ function ComingSoon() {
 }
 
 export default function Merch() {
-  const { configured, products, loading, error } = useProducts();
+  const { configured, products, drops, banner, loading, error, reload } = useProducts();
   const { count, openCart } = useCart();
   const [activeType, setActiveType] = useState('all');
 
@@ -57,6 +58,7 @@ export default function Merch() {
   );
   const shown = activeType === 'all' ? products : products.filter((p) => p.productType === activeType);
   const featured = products.find((p) => p.availableForSale && p.images.length > 0);
+  const nextDrop = [...drops].sort((a, b) => a.releaseAt.localeCompare(b.releaseAt))[0];
 
   const scrollToShop = () => document.getElementById('shop')?.scrollIntoView({ behavior: 'smooth' });
 
@@ -66,6 +68,12 @@ export default function Merch() {
       description="Official TrueBeast merch: hoodies, tees and more, made to order and shipped to your door."
       gradientVariant="green"
     >
+      {banner?.text && (
+        <div className="max-w-[80rem] mx-auto px-4 sm:px-6 pt-6">
+          <div className="rounded-2xl bg-orange-500 text-[#1a0c08] px-5 py-3 text-center font-semibold">{banner.text}</div>
+        </div>
+      )}
+
       {/* Hero */}
       <section className="max-w-[80rem] mx-auto px-4 sm:px-6 pt-10 sm:pt-16 pb-12 grid lg:grid-cols-2 gap-10 lg:gap-14 items-center">
         <div>
@@ -98,7 +106,11 @@ export default function Merch() {
         </div>
 
         <div className="glass p-3.5 border border-white/5">
-          {featured ? (
+          {nextDrop ? (
+            <Link to={`/merch/${nextDrop.handle}`} className="block">
+              <DropCountdown drop={nextDrop} size="big" onReleased={reload} />
+            </Link>
+          ) : featured ? (
             <Link to={`/merch/${featured.handle}`} className="group block relative overflow-hidden rounded-xl aspect-[5/4] bg-white/[0.03]">
               <img
                 src={featured.images[0].url}
@@ -120,7 +132,7 @@ export default function Merch() {
 
       {/* Shop */}
       <section id="shop" className="max-w-[80rem] mx-auto px-4 sm:px-6 pt-6 pb-20 scroll-mt-28">
-        {!configured ? (
+        {!configured && !loading ? (
           <ComingSoon />
         ) : (
           <>
@@ -150,15 +162,16 @@ export default function Merch() {
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
                 {Array.from({ length: 8 }, (_, i) => <ProductCardSkeleton key={i} />)}
               </div>
-            ) : error ? (
+            ) : error && drops.length === 0 ? (
               <div className="glass rounded-2xl p-12 text-center">
                 <p className="text-gray-300 font-semibold mb-2">The store couldn't be loaded right now.</p>
                 <p className="text-gray-500 text-sm">Please refresh the page or try again in a minute.</p>
               </div>
-            ) : products.length === 0 ? (
+            ) : products.length === 0 && drops.length === 0 ? (
               <ComingSoon />
             ) : (
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
+                {activeType === 'all' && drops.map((d) => <DropCard key={d.handle} drop={d} onReleased={reload} />)}
                 {shown.map((p) => <ProductCard key={p.id} product={p} />)}
               </div>
             )}

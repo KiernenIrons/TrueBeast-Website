@@ -53,7 +53,6 @@ export function CartProvider({ children }: { children: ReactNode }) {
   // Restore the visitor's cart. Shopify returns null once a cart has been
   // checked out or has expired, which clears it here too.
   useEffect(() => {
-    if (!isShopifyConfigured()) return;
     let id: string | null = null;
     try { id = localStorage.getItem(CART_KEY); } catch { /* */ }
     if (!id) return;

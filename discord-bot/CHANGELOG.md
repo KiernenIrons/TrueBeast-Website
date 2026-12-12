@@ -1,5 +1,9 @@
 # Beast Bot Changelog
 
+## [2026-12-12] - Store admin API (shop.js)
+
+- New `shop.js` on the recorder's HTTP server (`/api/shop/*`) for the admin panel's Store tab: connects to Shopify with a Dev Dashboard app (client credentials grant, 24h token cached), lists/updates products (status, prices, compare-at, publish to the Headless publication), schedules drops (unpublishes until `releaseAt`, a 15s ticker publishes + sets Active), creates/ends/deletes discounts, lists recent orders. Credentials live in `/data/shop.json`; public bits (store domain, Headless token, banner, drops) are mirrored to Firestore `siteSettings/shop.json`. Auth: super admin or `adminRoles` `permissions.merch`
+
 ## [2026-12-11] — Puzzle pocket survives reconnects
 
 - The client sends a per-tab session id (`sid`) with `join`. If a socket with the same `cid` + `sid` is still in the room (phones drop connections and the 25s ping sweep hasn't caught it), `handleJoin` moves its pocketed pieces to the new connection (`h` broadcast), releases anything else it held, removes it (`pl`) and terminates it. No second "joined" chat line for a resume. Before, the pieces stayed held by the dead player and were invisible until it timed out

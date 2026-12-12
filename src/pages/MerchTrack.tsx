@@ -4,7 +4,8 @@ import { ArrowLeft, Truck, Search, Mail, Receipt, ExternalLink, PackageCheck, Pr
 import PageLayout from '@/components/layout/PageLayout';
 import { SITE_CONFIG } from '@/config';
 import { DiscordIcon } from '@/components/shared/DiscordIcon';
-import { SHOPIFY_CONFIG, isShopifyConfigured } from '@/lib/shopify';
+import { SHOPIFY_CONFIG } from '@/lib/shopify';
+import { useShopPublic } from '@/lib/shopConfig';
 import { track } from '@/lib/analytics';
 
 const STEPS = [
@@ -16,7 +17,8 @@ const STEPS = [
 
 export default function MerchTrack() {
   const [trackingNumber, setTrackingNumber] = useState('');
-  const configured = isShopifyConfigured();
+  const shop = useShopPublic();
+  const configured = Boolean(shop.storeDomain && shop.storefrontToken);
 
   const trackParcel = (e: React.FormEvent) => {
     e.preventDefault();

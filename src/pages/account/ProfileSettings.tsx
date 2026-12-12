@@ -1,5 +1,6 @@
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Camera, Check, KeyRound, Loader2, Mail, Trash2, UserRound } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { FirebaseDB } from '@/lib/firebase';
 import PhotoCropper from '@/pages/account/PhotoCropper';
@@ -258,6 +259,84 @@ export function EmailCard() {
       )}
       <StatusLine status={status} />
     </Card>
+  );
+}
+
+export function DeleteAccountCard() {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [confirmText, setConfirmText] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<Status>(null);
+  if (!user) return null;
+  const usesPassword = FirebaseDB.hasPassword(user);
+  const ready = confirmText.trim().toUpperCase() === 'DELETE' && (!usesPassword || password.length > 0);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!ready) return;
+    setBusy(true);
+    setStatus(null);
+    try {
+      await FirebaseDB.deleteAccount(usesPassword ? password : undefined);
+      navigate('/', { replace: true });
+    } catch (err) {
+      const code = (err as { code?: string })?.code ?? '';
+      setStatus({
+        kind: 'error',
+        text: code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request'
+          ? 'The Google sign-in window was closed, so nothing was deleted.'
+          : code === 'auth/user-mismatch'
+            ? 'That was a different Google account. Pick the one you use here.'
+            : authError(err).replace('current password', 'password'),
+      });
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="glass rounded-2xl p-6 sm:p-7 !border-red-500/30">
+      <h3 className="flex items-center gap-2.5 text-white font-semibold mb-2">
+        <span className="text-red-400"><Trash2 className="w-4.5 h-4.5" /></span>
+        Delete account
+      </h3>
+      <p className="text-sm text-gray-400 leading-relaxed">
+        Removes your sign-in, username, profile photo and game saves for good. Support tickets you sent are kept so the
+        conversation isn&apos;t lost, but they won&apos;t be linked to you anymore. Merch orders stay with Shopify for receipts and refunds.
+      </p>
+      {!open ? (
+        <button type="button" onClick={() => setOpen(true)} className="mt-5 inline-flex items-center gap-2 rounded-xl border border-red-500/40 px-4 py-2.5 text-sm font-semibold text-red-400 hover:bg-red-500/10 transition-colors">
+          <Trash2 className="w-4 h-4" /> Delete my account
+        </button>
+      ) : (
+        <form onSubmit={submit} className="flex flex-col gap-3 mt-5">
+          <div>
+            <label htmlFor="del-confirm" className={label}>Type DELETE to confirm</label>
+            <input id="del-confirm" className={input} value={confirmText} onChange={(e) => setConfirmText(e.target.value)} autoComplete="off" />
+          </div>
+          {usesPassword ? (
+            <div>
+              <label htmlFor="del-pw" className={label}>Your password</label>
+              <input id="del-pw" type="password" className={input} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+            </div>
+          ) : (
+            <p className="text-sm text-gray-400">You&apos;ll be asked to sign in with Google once more to confirm it&apos;s you.</p>
+          )}
+          <div className="flex flex-wrap items-center gap-3 mt-1">
+            <button type="submit" disabled={!ready || busy}
+              className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-500 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
+              {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />} Delete forever
+            </button>
+            <button type="button" onClick={() => { setOpen(false); setConfirmText(''); setPassword(''); setStatus(null); }} className="text-sm text-gray-400 hover:text-white">
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+      <StatusLine status={status} />
+    </div>
   );
 }
 

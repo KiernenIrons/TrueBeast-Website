@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Shirt } from 'lucide-react';
-import { type ProductSummary, formatMoney, getProducts, isShopifyConfigured } from '@/lib/shopify';
+import { type ProductSummary, formatMoney, getProducts } from '@/lib/shopify';
+import { useShopPublic, type ShopDrop } from '@/lib/shopConfig';
 
 // ---------------------------------------------------------------------------
 // useProducts: loads the store's products once per page view
@@ -10,26 +11,36 @@ import { type ProductSummary, formatMoney, getProducts, isShopifyConfigured } fr
 let productsPromise: Promise<ProductSummary[]> | null = null;
 
 export function useProducts() {
-  const configured = isShopifyConfigured();
+  const shop = useShopPublic();
+  const configured = Boolean(shop.storeDomain && shop.storefrontToken);
   const [products, setProducts] = useState<ProductSummary[]>([]);
-  const [loading, setLoading] = useState(configured);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
-    if (!configured) return;
+    if (!shop.ready) return;
+    if (!configured) { setLoading(false); return; }
     let alive = true;
+    setLoading(true);
     productsPromise ??= getProducts();
     productsPromise
-      .then((p) => { if (alive) setProducts(p); })
+      .then((p) => { if (alive) { setProducts(p); setError(''); } })
       .catch((e) => {
         productsPromise = null; // allow a retry on the next visit
         if (alive) setError(e instanceof Error ? e.message : 'Could not load products');
       })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-  }, [configured]);
+  }, [configured, shop.ready, reloadKey]);
 
-  return { configured, products, loading, error };
+  // Upcoming drops (not yet in the product list: they're unpublished until release).
+  const live = new Set(products.map((p) => p.handle));
+  const drops: ShopDrop[] = shop.drops.filter((d) => !d.released && !live.has(d.handle));
+
+  const reload = () => { productsPromise = null; setReloadKey((k) => k + 1); };
+
+  return { configured, products, drops, banner: shop.banner, loading: loading || !shop.ready, error, reload };
 }
 
 // ---------------------------------------------------------------------------

@@ -4,7 +4,9 @@ import { ArrowLeft, Minus, Plus, ShoppingBag, Loader2, Shirt, Lock } from 'lucid
 import PageLayout from '@/components/layout/PageLayout';
 import { useCart } from '@/contexts/CartContext';
 import { track } from '@/lib/analytics';
-import { type Product, type ProductVariant, formatMoney, getProduct, isShopifyConfigured } from '@/lib/shopify';
+import { type Product, type ProductVariant, formatMoney, getProduct } from '@/lib/shopify';
+import { useShopPublic, dropFor } from '@/lib/shopConfig';
+import { DropHero } from '@/components/merch/DropTeaser';
 
 function findVariant(product: Product, selected: Record<string, string>): ProductVariant | undefined {
   return product.variants.find((v) => v.selectedOptions.every((o) => selected[o.name] === o.value));
@@ -20,9 +22,14 @@ export default function MerchProduct() {
   const [activeImage, setActiveImage] = useState(0);
   const [quantity, setQuantity] = useState(1);
   const [addError, setAddError] = useState('');
+  const shop = useShopPublic();
+  const configured = Boolean(shop.storeDomain && shop.storefrontToken);
+  const drop = dropFor(handle, shop);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
-    if (!isShopifyConfigured()) { setLoading(false); return; }
+    if (!shop.ready) return;
+    if (!configured) { setLoading(false); return; }
     let alive = true;
     setLoading(true);
     getProduct(handle)
@@ -38,7 +45,7 @@ export default function MerchProduct() {
       .catch(() => { if (alive) setProduct(null); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-  }, [handle]);
+  }, [handle, shop.ready, configured, reloadKey, drop?.released]);
 
   const variant = product ? findVariant(product, selected) : undefined;
 
@@ -79,6 +86,20 @@ export default function MerchProduct() {
         <div className="min-h-[60vh] flex items-center justify-center">
           <Loader2 className="w-8 h-8 text-gray-500 animate-spin" />
         </div>
+      </PageLayout>
+    );
+  }
+
+  if (!product && drop && !drop.released) {
+    return (
+      <PageLayout title={` | TrueBeast Merch`} gradientVariant="green">
+        <section className="max-w-[80rem] mx-auto px-4 sm:px-6 py-8 sm:py-14">
+          <Link to="/merch" className="inline-flex items-center gap-2 text-sm text-gray-400 hover:text-white transition-colors mb-8">
+            <ArrowLeft className="w-4 h-4" />
+            All merch
+          </Link>
+          <DropHero drop={drop} onReleased={() => setReloadKey((k) => k + 1)} />
+        </section>
       </PageLayout>
     );
   }

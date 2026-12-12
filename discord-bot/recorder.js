@@ -43,6 +43,7 @@ const { spawn } = require('child_process');
 const { Readable } = require('stream');
 const archiver = require('archiver');
 const { attachPuzzles, handlePuzzleHttp, isPuzzlePath } = require('./puzzles');
+const { isShopPath, handleShopHttp, startShop } = require('./shop');
 const {
     SlashCommandBuilder, ChannelType, PermissionFlagsBits, MessageFlags, ButtonBuilder, ButtonStyle,
     ActionRowBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, LabelBuilder, ContainerBuilder,
@@ -1721,6 +1722,8 @@ async function handleHttp(req, res) {
     if (url.pathname === '/' || url.pathname === '/health') return send(res, 200, 'ok');
     // Multiplayer puzzles (puzzles.js) share this server
     if (isPuzzlePath(url.pathname)) return handlePuzzleHttp(req, res, url);
+    // Store admin (shop.js): Shopify products, drops, discounts, orders
+    if (isShopPath(url.pathname)) return handleShopHttp(req, res, url);
 
     const ip = req.headers['fly-client-ip'] || req.socket.remoteAddress;
     if (url.pathname.startsWith('/api/admin/')) {
@@ -1804,6 +1807,7 @@ function startHttp() {
     });
     server.on('error', e => console.error('[Recorder] http server error:', e.message));
     attachPuzzles(server);
+    startShop().catch(e => console.error('[Shop] start failed:', e.message));
     server.listen(PORT, '0.0.0.0', () => console.log(`[Recorder] HTTP API on :${PORT} (${PUBLIC_API})`));
 }
 

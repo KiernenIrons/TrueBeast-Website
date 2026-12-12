@@ -5,7 +5,7 @@ import {
   Package, LifeBuoy, Shield, LogOut, ArrowRight, ExternalLink, Loader2, MessageSquare, Clock, Truck, Store,
   UserRound, KeyRound, SlidersHorizontal, HelpCircle, PanelLeftClose, PanelLeftOpen, Sun, Moon,
 } from 'lucide-react';
-import { ProfileCard, EmailCard, PasswordCard } from '@/pages/account/ProfileSettings';
+import { ProfileCard, EmailCard, PasswordCard, DeleteAccountCard } from '@/pages/account/ProfileSettings';
 import { DiscordIcon } from '@/components/shared/DiscordIcon';
 import { useTheme } from '@/hooks/useTheme';
 import { usePrefs, setPref } from '@/lib/prefs';
@@ -14,7 +14,8 @@ import { SITE_CONFIG } from '@/config';
 import PageLayout from '@/components/layout/PageLayout';
 import { useAuth } from '@/contexts/AuthContext';
 import { FirebaseDB, type Ticket } from '@/lib/firebase';
-import { SHOPIFY_CONFIG, isShopifyConfigured } from '@/lib/shopify';
+import { SHOPIFY_CONFIG } from '@/lib/shopify';
+import { useShopPublic } from '@/lib/shopConfig';
 
 const WRAP = 'max-w-5xl mx-auto px-5 sm:px-8';
 const LOCAL_TICKETS_KEY = 'tb_my_ticket_ids';
@@ -48,7 +49,8 @@ function localTicketIds(): string[] {
 // ---------------------------------------------------------------------------
 
 function OrdersPanel({ email }: { email: string | null }) {
-  const live = isShopifyConfigured();
+  const shop = useShopPublic();
+  const live = Boolean(shop.storeDomain && shop.storefrontToken);
   return (
     <div className="glass rounded-2xl p-6 sm:p-7">
       {live ? (
@@ -286,13 +288,13 @@ type SectionId = 'general' | 'security' | 'orders' | 'tickets' | 'preferences' |
 
 const SECTIONS: { id: SectionId; label: string; icon: ReactNode; blurb: string }[] = [
   { id: 'general', label: 'General', icon: <UserRound className="w-[18px] h-[18px]" />, blurb: 'Your profile photo and username.' },
-  { id: 'security', label: 'Security', icon: <KeyRound className="w-[18px] h-[18px]" />, blurb: 'Your sign-in email and password.' },
+  { id: 'security', label: 'Security', icon: <KeyRound className="w-[18px] h-[18px]" />, blurb: 'Your sign-in email, password, and deleting your account.' },
   { id: 'orders', label: 'Orders', icon: <Package className="w-[18px] h-[18px]" />, blurb: 'Merch orders, receipts and tracking.' },
   { id: 'tickets', label: 'Support tickets', icon: <MessageSquare className="w-[18px] h-[18px]" />, blurb: 'Tech support requests and replies.' },
   { id: 'preferences', label: 'Preferences', icon: <SlidersHorizontal className="w-[18px] h-[18px]" />, blurb: 'Theme and effects on this device.' },
   { id: 'help', label: 'Help', icon: <HelpCircle className="w-[18px] h-[18px]" />, blurb: 'Ways to get help from TrueBeast.' },
 ];
-const ALIASES: Record<string, SectionId> = { settings: 'general', profile: 'general', password: 'security', email: 'security' };
+const ALIASES: Record<string, SectionId> = { settings: 'general', profile: 'general', password: 'security', email: 'security', delete: 'security' };
 const COLLAPSE_KEY = 'tb-account-sidebar';
 
 function sectionFromHash(hash: string): SectionId {
@@ -467,9 +469,12 @@ export default function Account() {
             )}
 
             {section === 'security' && (
-              <div className="grid xl:grid-cols-2 gap-5 items-start">
-                <EmailCard />
-                <PasswordCard />
+              <div className="flex flex-col gap-5">
+                <div className="grid xl:grid-cols-2 gap-5 items-start">
+                  <EmailCard />
+                  <PasswordCard />
+                </div>
+                <DeleteAccountCard />
               </div>
             )}
 

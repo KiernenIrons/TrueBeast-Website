@@ -1,0 +1,129 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Bell, Lock } from 'lucide-react';
+import { type ShopDrop } from '@/lib/shopConfig';
+import { formatMoney } from '@/lib/shopify';
+import { SITE_CONFIG } from '@/config';
+import { DiscordIcon } from '@/components/shared/DiscordIcon';
+
+// ---------------------------------------------------------------------------
+// Scheduled drops (Admin → Store → Schedule release): the product's photo,
+// blurred, with a live countdown over it. When the clock hits zero the bot
+// publishes the product; `onReleased` lets the page reload the store.
+// ---------------------------------------------------------------------------
+
+export function useCountdown(target: string) {
+  const end = new Date(target).getTime();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const left = Math.max(0, end - now);
+  return {
+    done: left === 0,
+    days: Math.floor(left / 86400000),
+    hours: Math.floor((left / 3600000) % 24),
+    minutes: Math.floor((left / 60000) % 60),
+    seconds: Math.floor((left / 1000) % 60),
+  };
+}
+
+function releaseLabel(iso: string) {
+  return new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+}
+
+function Unit({ value, label, big }: { value: number; label: string; big?: boolean }) {
+  return (
+    <div className="flex flex-col items-center">
+      <span className={`font-display tabular-nums text-[#ffffff] leading-none ${big ? 'text-5xl sm:text-7xl' : 'text-3xl sm:text-4xl'}`}>
+        {String(value).padStart(2, '0')}
+      </span>
+      <span className={`uppercase tracking-widest text-[#ffffffb3] mt-1.5 ${big ? 'text-xs' : 'text-[10px]'}`}>{label}</span>
+    </div>
+  );
+}
+
+/** Blurred photo + countdown. `size` big = product page hero, card = grid tile. */
+export function DropCountdown({ drop, size = 'card', onReleased, shape }: { drop: ShopDrop; size?: 'card' | 'big'; onReleased?: () => void; shape?: string }) {
+  const c = useCountdown(drop.releaseAt);
+  const big = size === 'big';
+
+  useEffect(() => {
+    if (!c.done || !onReleased) return;
+    // Give the bot a few seconds to publish, then reload.
+    const t = setTimeout(onReleased, 6000);
+    return () => clearTimeout(t);
+  }, [c.done, onReleased]);
+
+  return (
+    <div className={`relative overflow-hidden bg-[#140b12] ${shape ?? (big ? 'rounded-3xl aspect-[4/5] sm:aspect-[16/10]' : 'rounded-xl aspect-square')}`}>
+      {drop.image && (
+        <img
+          src={drop.image}
+          alt=""
+          className="absolute inset-0 w-full h-full object-cover scale-110 blur-xl"
+          aria-hidden
+        />
+      )}
+      <div className="absolute inset-0 bg-gradient-to-b from-black/10 via-black/35 to-black/65" />
+      <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-4">
+        <span className={`inline-flex items-center gap-1.5 rounded-full bg-orange-500 text-[#1a0c08] font-bold uppercase tracking-wider ${big ? 'px-4 py-1.5 text-xs mb-6' : 'px-2.5 py-1 text-[10px] mb-3'}`}>
+          <Lock className={big ? 'w-3.5 h-3.5' : 'w-3 h-3'} /> {c.done ? 'Dropping now' : 'Drops in'}
+        </span>
+        {c.done ? (
+          <p className={`font-display text-[#ffffff] ${big ? 'text-5xl' : 'text-2xl'}`}>Unlocking…</p>
+        ) : (
+          <div className={`flex items-start ${big ? 'gap-5 sm:gap-8' : 'gap-3'}`} role="timer" aria-live="off"
+            aria-label={`${c.days} days ${c.hours} hours ${c.minutes} minutes ${c.seconds} seconds until release`}>
+            {c.days > 0 && <Unit value={c.days} label="days" big={big} />}
+            <Unit value={c.hours} label="hrs" big={big} />
+            <Unit value={c.minutes} label="min" big={big} />
+            <Unit value={c.seconds} label="sec" big={big} />
+          </div>
+        )}
+        <p className={`text-[#ffffffcc] ${big ? 'mt-6 text-sm' : 'mt-3 text-[11px]'}`}>{releaseLabel(drop.releaseAt)}</p>
+      </div>
+    </div>
+  );
+}
+
+/** Grid tile for an upcoming drop (same footprint as ProductCard). */
+export function DropCard({ drop, onReleased }: { drop: ShopDrop; onReleased?: () => void }) {
+  return (
+    <Link to={`/merch/${drop.handle}`} className="group block" data-track={`drop_${drop.handle}`}>
+      <div className="glass rounded-2xl overflow-hidden border border-white/5 transition-all duration-300 group-hover:-translate-y-1">
+        <DropCountdown drop={drop} onReleased={onReleased} />
+        <div className="p-4">
+          <p className="text-[11px] uppercase tracking-wider text-orange-300 mb-1">Coming soon</p>
+          <h3 className="text-white font-semibold text-sm leading-snug line-clamp-2">{drop.title}</h3>
+          {drop.price && <p className="text-gray-400 text-sm mt-2">{formatMoney({ amount: drop.price, currencyCode: drop.currency })}</p>}
+        </div>
+      </div>
+    </Link>
+  );
+}
+
+/** Full product-page teaser for /merch/:handle before release. */
+export function DropHero({ drop, onReleased }: { drop: ShopDrop; onReleased?: () => void }) {
+  return (
+    <div className="grid lg:grid-cols-[1.3fr_1fr] gap-8 lg:gap-12 items-center">
+      <DropCountdown drop={drop} size="big" onReleased={onReleased} />
+      <div>
+        <p className="text-sm font-semibold uppercase tracking-wider text-orange-300">New drop</p>
+        <h1 className="font-display text-5xl sm:text-6xl text-white mt-2 leading-none">{drop.title}</h1>
+        {drop.price && <p className="text-2xl text-white font-semibold mt-5">{formatMoney({ amount: drop.price, currencyCode: drop.currency })}</p>}
+        <p className="text-gray-400 mt-5 leading-relaxed max-w-md">
+          This one isn&apos;t out yet. It unlocks on {releaseLabel(drop.releaseAt)} (your time). Keep this page open and it&apos;ll
+          switch over the moment it drops.
+        </p>
+        <div className="flex flex-wrap gap-3 mt-7">
+          <a href={SITE_CONFIG.social.discord ?? 'https://discord.gg/Nk8vekY'} target="_blank" rel="noopener noreferrer" className="btn-primary rounded-xl">
+            <DiscordIcon size={18} /> Get pinged on Discord
+          </a>
+          <Link to="/merch" className="btn-secondary rounded-xl"><Bell className="w-4 h-4" /> See the rest</Link>
+        </div>
+      </div>
+    </div>
+  );
+}

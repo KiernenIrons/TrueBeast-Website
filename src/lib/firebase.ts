@@ -45,6 +45,8 @@ import {
   updatePassword,
   verifyBeforeUpdateEmail,
   reauthenticateWithCredential,
+  reauthenticateWithPopup,
+  deleteUser,
   EmailAuthProvider,
   onAuthStateChanged as firebaseOnAuthStateChanged,
   type Auth,
@@ -1121,6 +1123,32 @@ export const FirebaseDB = {
   async changeEmail(currentPassword: string, newEmail: string): Promise<void> {
     const u = await this._reauth(currentPassword);
     await verifyBeforeUpdateEmail(u, newEmail, { url: `${window.location.origin}/account` });
+  },
+
+  /** Deletes the signed-in account for good, after a fresh sign-in (password,
+   * or a Google popup for Google accounts). Removes the user's own docs first
+   * (profile photo, Clout Clicker saves) while the rules still let them.
+   * Support tickets are kept (admins need the history); they just aren't
+   * linked to an account anymore. */
+  async deleteAccount(currentPassword?: string): Promise<void> {
+    _ensureApp();
+    const u = _auth?.currentUser;
+    if (!u) throw new Error('Not signed in.');
+    if (this.hasPassword(u)) {
+      if (!currentPassword) throw new Error('Enter your password to confirm.');
+      await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email!, currentPassword));
+    } else {
+      await reauthenticateWithPopup(u, new GoogleAuthProvider());
+    }
+    if (_db) {
+      const db = _db;
+      const backups = await getDocs(collection(db, 'clout-clicker-saves', u.uid, 'backups')).catch(() => null);
+      await Promise.allSettled([
+        ...(backups?.docs.map((d) => deleteDoc(d.ref)) ?? []),
+        ...['userProfiles', 'clout-clicker-saves', 'clout-clicker-peak', 'clout-clicker-leaderboard'].map((c) => deleteDoc(doc(db, c, u.uid))),
+      ]);
+    }
+    await deleteUser(u);
   },
 
   async resendVerification(): Promise<void> {

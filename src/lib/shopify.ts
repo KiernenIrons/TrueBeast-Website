@@ -6,19 +6,22 @@
  * "Checkout" button sends the buyer to Shopify's hosted checkout for payment,
  * and TapStitch fulfils the order from Shopify.
  *
- * SETUP: fill in SHOPIFY_CONFIG below. Both values are public by design (the
- * Storefront token can only read products and build carts), so it is safe to
- * commit them.
- *   - storeDomain: the store's "xxxx.myshopify.com" domain
- *   - storefrontToken: Shopify admin → Sales channels → Headless → Storefront
- *     API → "Public access token"
+ * SETUP happens in Admin → Store (no code changes): the store domain and the
+ * Headless channel's public Storefront token are saved by the bot to Firestore
+ * siteSettings/shop (see src/lib/shopConfig.ts). The token can only read
+ * products and build carts, so it is public by design.
  * Until both are set, /merch shows a "coming soon" state.
  */
 
+import { getShopPublic, shopReady } from '@/lib/shopConfig';
+
+const API_VERSION = '2026-10';
+
+/** Current store settings (live; empty until Admin → Store is set up). */
 export const SHOPIFY_CONFIG = {
-  storeDomain: '',
-  storefrontToken: '',
-  apiVersion: '2026-10',
+  get storeDomain() { return getShopPublic().storeDomain; },
+  get storefrontToken() { return getShopPublic().storefrontToken; },
+  apiVersion: API_VERSION,
 };
 
 export const isShopifyConfigured = () =>
@@ -102,6 +105,7 @@ export function formatMoney(m: Money): string {
 }
 
 async function storefront<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
+  await shopReady();
   if (!isShopifyConfigured()) throw new Error('Shopify is not configured');
   const { storeDomain, storefrontToken, apiVersion } = SHOPIFY_CONFIG;
   const res = await fetch(`https://${storeDomain}/api/${apiVersion}/graphql.json`, {

@@ -4,6 +4,8 @@ import { Link } from 'react-router-dom';
 import { Play } from 'lucide-react';
 import PageLayout from '@/components/layout/PageLayout';
 import { useProducts } from '@/components/merch/ProductCard';
+import { DropCountdown } from '@/components/merch/DropTeaser';
+import type { ShopDrop } from '@/lib/shopConfig';
 import { SITE_CONFIG } from '@/config';
 import { formatMoney, type ProductSummary } from '@/lib/shopify';
 
@@ -209,6 +211,18 @@ function MerchTile({ product }: { product: ProductSummary }) {
   );
 }
 
+function DropTile({ drop, onReleased }: { drop: ShopDrop; onReleased: () => void }) {
+  return (
+    <Link to={`/merch/${drop.handle}`} className="group flex flex-col gap-2.5 tb-tile" data-track={`drop_${drop.handle}`}>
+      <DropCountdown drop={drop} onReleased={onReleased} shape="rounded-2xl aspect-[4/5]" />
+      <div className="flex justify-between gap-3 font-semibold">
+        <span className="text-white truncate">{drop.title}</span>
+        <span className="text-orange-400 shrink-0">Soon</span>
+      </div>
+    </Link>
+  );
+}
+
 function ComingSoonTile() {
   return (
     <Link to="/merch" className="group flex flex-col gap-2.5 tb-tile">
@@ -224,8 +238,9 @@ function ComingSoonTile() {
 }
 
 function MerchSection() {
-  const { products, loading } = useProducts();
-  const featured = products.filter((p) => p.availableForSale).slice(0, 4);
+  const { products, drops, loading, reload } = useProducts();
+  const upcoming = drops.slice(0, 4);
+  const featured = products.filter((p) => p.availableForSale).slice(0, 4 - upcoming.length);
 
   return (
     <section id="merch" className="section-band scroll-mt-20">
@@ -238,8 +253,8 @@ function MerchSection() {
           <Link to="/merch" className="text-sm font-semibold text-gray-200 hover:text-white">Shop all →</Link>
         </div>
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-[18px]">
-          {!loading && featured.length > 0
-            ? featured.map((p) => <MerchTile key={p.id} product={p} />)
+          {!loading && featured.length + upcoming.length > 0
+            ? [...upcoming.map((d) => <DropTile key={d.handle} drop={d} onReleased={reload} />), ...featured.map((p) => <MerchTile key={p.id} product={p} />)]
             : Array.from({ length: 4 }, (_, i) => <ComingSoonTile key={i} />)}
         </div>
       </div>
