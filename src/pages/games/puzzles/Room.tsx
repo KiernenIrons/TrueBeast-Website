@@ -17,6 +17,7 @@ import { usePuzzleAccount } from '@/puzzle/account';
 import SettingsModal from './SettingsModal';
 import OwnCursor from './OwnCursor';
 import { PickCursorBanner } from './AccountPrompt';
+import { softwareRendering } from '@/puzzle/gpu';
 import { panel, iconBtn, fieldCls, primaryBtn, ghostBtn, Modal, ProfileEditor, CursorSwatch, RANGE_CSS, Check2, Eyebrow } from './ui';
 
 type Pop = 'menu' | 'org' | 'bg' | 'players' | 'share' | 'me' | null;
@@ -203,6 +204,9 @@ export default function PuzzleRoom() {
   const [showHelp, setShowHelp] = useState(false);
   const [confirm, setConfirm] = useState<OrgAction | null>(null);
   const [toasts, setToasts] = useState<{ id: number; text: string }[]>([]);
+  // Hardware acceleration off = a laggy, flickering table. Tell the player once how to fix it.
+  const [gpuTip, setGpuTip] = useState(() => { try { return !localStorage.getItem('tb-puzzle-gpu-tip') && softwareRendering(); } catch { return false; } });
+  const closeGpuTip = () => { setGpuTip(false); try { localStorage.setItem('tb-puzzle-gpu-tip', '1'); } catch { /* ignore */ } };
   const [showDone, setShowDone] = useState(false);
   const [chatOpen, setChatOpen] = useState(true);
   const [unread, setUnread] = useState(0);
@@ -502,6 +506,14 @@ export default function PuzzleRoom() {
       <div className="absolute top-4 left-1/2 -translate-x-1/2 z-[90] flex flex-col items-center gap-2 pointer-events-none">
         {toasts.map(t => <div key={t.id} className={`${panel} tb-pop px-4 py-2 text-sm font-medium border-l-2 !border-l-[#fb7c37]`}>{t.text}</div>)}
       </div>
+      {gpuTip && engine && (
+        <div className={`${panel} tb-pop absolute top-24 sm:top-4 left-1/2 -translate-x-1/2 z-[89] w-[min(92vw,460px)] p-4 text-sm border-l-2 !border-l-[#fb7c37]`}>
+          <div className="font-semibold text-white">The puzzle might lag on this browser</div>
+          <p className="text-[#d8cde0] mt-1">Your browser isn't using your graphics card. Turn on <b className="text-white">hardware acceleration</b> and restart the browser for a smooth table.</p>
+          <p className="text-xs text-[#a99bb3] mt-1.5">Chrome / Edge / Opera: Settings → System → "Use graphics acceleration when available". Firefox: Settings → General → Performance.</p>
+          <button type="button" onClick={closeGpuTip} className={primaryBtn + ' !py-1.5 text-xs mt-3'}>Got it</button>
+        </div>
+      )}
 
       {confirm && engine && (
         <Modal title={ORG_LABEL[confirm]} onClose={() => setConfirm(null)} width="max-w-md"
@@ -544,7 +556,7 @@ function Hud({ engine }: { engine: PuzzleEngine }) {
         <div className="h-full rounded-full bg-gradient-to-r from-[#fb7c37] via-[#e0457f] to-[#8b4ae0] transition-all duration-500" style={{ width: `${p * 100}%` }} />
       </div>
       <div className="flex items-center gap-2 text-[11px] text-[#a6909f] mt-1">
-        <span className="truncate">{engine.pieceTotal} pieces{meta.hard ? <> · <span className="text-[#fb7c37] font-semibold">hard</span></> : ''}{meta.mystery ? ' · mystery' : ''}{meta.credit && !meta.mystery ? <> · <span className="hidden sm:inline">photo </span>{meta.credit.url ? <a href={meta.credit.url} target="_blank" rel="noreferrer" className="text-[#fb7c37] hover:underline">{meta.credit.name}</a> : meta.credit.name}</> : null}</span>
+        <span className="truncate">{engine.pieceTotal} pieces{meta.hard ? <> · <span className="text-[#fb7c37] font-semibold">hard</span></> : ''}{meta.mystery ? ' · mystery' : ''}{meta.credit && !meta.mystery ? <> · <span className="hidden sm:inline">picture by </span>{meta.credit.url ? <a href={meta.credit.url} target="_blank" rel="noreferrer" className="text-[#fb7c37] hover:underline">{meta.credit.name}</a> : meta.credit.name}</> : null}</span>
         <span className="ml-auto flex items-center gap-1 tabular-nums shrink-0"><Timer size={11} />{formatDuration(elapsed)}</span>
       </div>
     </div>
@@ -770,7 +782,7 @@ function PreviewWindow({ engine, onClose }: { engine: PuzzleEngine; onClose: () 
       <div className="tb-glowtop h-9 flex items-center justify-between pl-3 pr-1.5 cursor-move shrink-0"
         onPointerDown={e => { if ((e.target as HTMLElement).closest('button,a')) return; drag.current = { dx: e.clientX - pos.x, dy: e.clientY - pos.y, mode: 'move', sw: 0, sh: 0, sx: 0, sy: 0 }; }}>
         <div className="tb-display text-[15px] truncate">
-          {meta.credit ? <>Photo · <span className="text-[#fb7c37]">{meta.credit.name}</span></> : meta.name}
+          {meta.credit ? <>Picture · <span className="text-[#fb7c37]">{meta.credit.name}</span></> : meta.name}
         </div>
         <div className="flex gap-1">
           <a href={src} target="_blank" rel="noreferrer" className={iconBtn + ' !h-7 !w-7'} title="Open in new tab"><ExternalLink size={14} /></a>

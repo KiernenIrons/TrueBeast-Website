@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Upload, Link as LinkIcon, Images, Dices, Loader2, Eye, EyeOff, Puzzle, RotateCw, HelpCircle, Globe, Lock, UsersRound, RefreshCw } from 'lucide-react';
+import { ArrowLeft, LayoutGrid, Upload, Link as LinkIcon, Images, Dices, Loader2, Eye, EyeOff, Puzzle, RotateCw, HelpCircle, Globe, Lock, UsersRound, RefreshCw } from 'lucide-react';
 import PageLayout from '@/components/layout/PageLayout';
 import { useAuth } from '@/contexts/AuthContext';
 import { api, saveRoomKeys, clientId, addRecentRoom, type PuzzleGroup, type Credit } from '@/puzzle/api';
@@ -9,7 +9,8 @@ import { PuzzleEngine } from '@/puzzle/engine';
 import { getProfile, useProfile } from '@/puzzle/settings';
 import { usePuzzleAccount } from '@/puzzle/account';
 import { GuestOrAccount, PickCursorBanner, guestChosen } from './AccountPrompt';
-import { GALLERY_CATEGORIES, galleryPhoto, type GalleryPhoto } from '@/puzzle/gallery';
+import { THEME_MAP, ALL_IDS, pic, type Pic } from '@/puzzle/themes';
+import ThemePicker from './ThemePicker';
 
 /** Seeded shuffle, so the gallery order stays put until "Shuffle" is pressed. */
 function shuffle<T>(list: T[], seed: number): T[] {
@@ -135,7 +136,7 @@ export default function CreatePuzzle() {
   const { user, openAuth, loading: authLoading } = useAuth();
   const [guestOk, setGuestOk] = useState(guestChosen);
   const [source, setSource] = useState<Source>('gallery');
-  const [cat, setCat] = useState('all');
+  const [cat, setCat] = useState<string | null>(null); // null = choosing a theme
   const [shuffleSeed, setShuffleSeed] = useState(() => 1 + Math.floor(Math.random() * 1e9));
   const [shown, setShown] = useState(PAGE);
   const [img, setImg] = useState<HTMLImageElement | null>(null);
@@ -172,11 +173,10 @@ export default function CreatePuzzle() {
   const fromPos = (v: number) => minCount + (maxCount - minCount) * (v / 1000) ** 2;
 
 
-  const galleryIds = useMemo(() => {
-    const ids = cat === 'all' ? [...new Set(GALLERY_CATEGORIES.flatMap(g => g.ids))] : GALLERY_CATEGORIES.find(g => g.key === cat)!.ids;
-    return shuffle(ids, shuffleSeed);
-  }, [cat, shuffleSeed]);
-  const gallery = useMemo(() => galleryIds.slice(0, shown).map(galleryPhoto), [galleryIds, shown]);
+  const theme = cat && cat !== 'all' ? THEME_MAP.get(cat) || null : null;
+  const galleryIds = useMemo(() => shuffle(theme ? theme.ids : ALL_IDS, shuffleSeed), [theme, shuffleSeed]);
+  const gallery = useMemo(() => galleryIds.slice(0, shown).map(pic), [galleryIds, shown]);
+  const pickTheme = (k: string | null) => { setCat(k); setShown(PAGE); };
 
   useEffect(() => {
     if (!user) { setMyGroups([]); return; }
@@ -200,12 +200,11 @@ export default function CreatePuzzle() {
     im.src = src;
   };
 
-  const pickGallery = (i: GalleryPhoto) => {
-    const w = Math.min(MAX_OUT, i.width), h = Math.round(w * i.height / i.width);
-    loadPicture(`https://picsum.photos/id/${i.id}/${w}/${h}`, { name: i.author, url: i.url }, true);
+  const pickGallery = (i: Pic) => {
+    loadPicture(i.full(Math.min(MAX_OUT, i.width)), { name: i.author, url: i.url }, !i.art);
   };
   const surprise = () => {
-    pickGallery(galleryPhoto(galleryIds[Math.floor(Math.random() * galleryIds.length)]));
+    pickGallery(pic(galleryIds[Math.floor(Math.random() * galleryIds.length)]));
   };
 
   const setAspect = (i: number) => {
@@ -278,28 +277,30 @@ export default function CreatePuzzle() {
                 </div>
                 {source === 'gallery' && (
                   <>
-                    <div className="flex items-center justify-between mb-3 gap-2">
-                      <p className="text-sm text-gray-400">Free photos by Unsplash photographers. They're credited on the puzzle.</p>
-                      <div className="flex gap-2 shrink-0">
-                        <button type="button" onClick={surprise} className="btn-secondary !py-2 !px-3"><Dices size={16} /> Surprise me</button>
-                        <button type="button" onClick={() => { setShuffleSeed(1 + Math.floor(Math.random() * 1e9)); setShown(PAGE); }} className="btn-secondary !py-2 !px-3" title="Shuffle"><RefreshCw size={16} /></button>
+                    {!cat ? (
+                      <ThemePicker onPick={pickTheme} onSurprise={surprise} filter={boost ? VIVID_CSS : undefined} />
+                    ) : (<>
+                    <div className="relative rounded-2xl overflow-hidden mb-3 ring-1 ring-white/10" style={{ background: `linear-gradient(110deg, ${theme?.accent ?? '#fb7c37'}38, rgba(27,16,25,0.6) 60%)` }}>
+                      <div className="flex items-center gap-3 p-3 sm:p-4">
+                        <span className="h-11 w-11 shrink-0 rounded-xl bg-black/30 flex items-center justify-center text-2xl">{theme?.emoji ?? '✨'}</span>
+                        <div className="min-w-0 flex-1">
+                          <div className="font-display uppercase text-xl text-white leading-none">{theme?.label ?? 'Everything'}</div>
+                          <div className="text-xs text-gray-300 mt-1 truncate">{theme?.blurb || 'Every picture from every theme.'} {galleryIds.length} pictures.</div>
+                        </div>
+                        <div className="flex gap-2 shrink-0">
+                          <button type="button" onClick={() => pickTheme(null)} className="btn-secondary !py-2 !px-3"><LayoutGrid size={16} /> <span className="hidden sm:inline">All themes</span></button>
+                          <button type="button" onClick={surprise} className="btn-secondary !py-2 !px-3" title="Surprise me"><Dices size={16} /></button>
+                          <button type="button" onClick={() => { setShuffleSeed(1 + Math.floor(Math.random() * 1e9)); setShown(PAGE); }} className="btn-secondary !py-2 !px-3" title="Shuffle"><RefreshCw size={16} /></button>
+                        </div>
                       </div>
-                    </div>
-                    <div className="flex gap-1.5 overflow-x-auto sm:flex-wrap sm:overflow-visible pb-2 mb-2 -mx-1 px-1 [scrollbar-width:thin]" role="tablist" aria-label="Photo categories">
-                      {[{ key: 'all', label: 'All photos', n: new Set(GALLERY_CATEGORIES.flatMap(g => g.ids)).size }, ...GALLERY_CATEGORIES.map(g => ({ key: g.key, label: g.label, n: g.ids.length }))].map(c => (
-                        <button key={c.key} type="button" role="tab" aria-selected={cat === c.key} onClick={() => { setCat(c.key); setShown(PAGE); }}
-                          className={`shrink-0 rounded-full px-3.5 py-1.5 text-sm font-semibold transition-colors ${cat === c.key ? 'bg-orange-500 text-[#1a0c08]' : 'bg-white/[0.06] text-gray-300 hover:bg-white/10 hover:text-white'}`}>
-                          {c.label} <span className={cat === c.key ? 'opacity-70' : 'text-gray-500'}>{c.n}</span>
-                        </button>
-                      ))}
                     </div>
                     {gallery.length ? (<>
                       <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2">
                         {gallery.map(i => (
                           <button key={i.id} type="button" onClick={() => pickGallery(i)} className="group relative rounded-lg overflow-hidden aspect-[3/2] bg-white/5">
-                            <img src={`https://picsum.photos/id/${i.id}/360/240`} alt={`Photo by ${i.author}`} loading="lazy" className="w-full h-full object-cover group-hover:scale-105 transition-transform" style={boost ? { filter: VIVID_CSS } : undefined} />
+                            <img src={i.thumb} alt={i.title || `${i.art ? 'Art' : 'Photo'} by ${i.author}`} loading="lazy" className="w-full h-full object-cover group-hover:scale-105 transition-transform" style={boost ? { filter: VIVID_CSS } : undefined} />
                             <span className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent px-2.5 pt-6 pb-1.5 text-left">
-                              <span className="block text-[10px] uppercase tracking-wider text-white/60 leading-none">Photo by</span>
+                              <span className="block text-[10px] uppercase tracking-wider text-white/60 leading-none">{i.art ? 'By' : 'Photo by'}</span>
                               <span className="block text-[13px] font-semibold text-white truncate">{i.author}</span>
                             </span>
                           </button>
@@ -309,6 +310,7 @@ export default function CreatePuzzle() {
                         <button type="button" onClick={() => setShown(n => n + PAGE)} className="btn-secondary w-full mt-3 !py-2">Show more ({galleryIds.length - shown} left)</button>
                       )}
                     </>) : null}
+                    </>)}
                   </>
                 )}
                 {source === 'upload' && (
