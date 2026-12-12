@@ -1,5 +1,26 @@
 # To do
 
+## Shopify setup (Kiernen, in Shopify admin)
+
+- Pick a plan and turn off the store password (Online Store → Preferences). Until then checkout lands on the "Opening soon" page.
+- Rename the store from "My Store" (Settings → General); it shows on checkout.
+- Brand the checkout: logo + colours (Settings → Checkout → Customize).
+- Add countries/currencies (Settings → Markets). Today it only sells to Ireland in EUR; the site's currency menu switches to real local prices automatically once markets exist.
+- Optional: checkout on our own domain (e.g. shop.truebeast.io, CNAME to shops.myshopify.com in Cloudflare, DNS only).
+
+## Discord drops role (one click)
+
+Store → Drops & banner → Discord drops → "Make #drops" creates the channel, the Drops role and the pinned Notify me post. After that the role shows up in Announcements' Role buttons.
+
+## Link previews for user-made pages (needs `npx wrangler login` once)
+
+Puzzle rooms, puzzle groups, card profiles and brand-new products only get a preview after the next deploy (or not at all for user-made pages). A Cloudflare worker like `cloudflare-worker/meet-preview` would fix it; Cloudflare isn't logged in on Kiernen's PC yet.
+
+## Small, optional
+
+- Announcements: a "new random reactions every time" option on templates (offered, not asked for yet).
+- Paste the latest `firestore.rules` into the Firebase console. Only needed so admins other than Kiernen can edit giveaways.
+
 ## Giveaways: maybe later
 
 Admin -> Giveaways is built (2026-12-12). Possible extras: announce the winner on Discord from the tab (once an Announcements template exists for it), and collecting entries on the site or with a Discord button instead of Gleam.
