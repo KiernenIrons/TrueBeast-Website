@@ -1532,13 +1532,19 @@ function TicketsTab() {
     urgent: tickets.filter((t) => t.priority === 'high' && t.status !== 'resolved').length,
   };
 
+  // Typing in the search box searches EVERY ticket (any status); the status
+  // tabs only filter when the box is empty. Before, a search only looked in
+  // the selected tab (Open by default), so resolved tickets never matched.
+  const q = search.trim().toLowerCase();
   const filtered = tickets.filter((t) => {
+    if (q) {
+      const words = q.split(/\s+/);
+      const hay = [t.id, t.name, t.subject, t.email, t.category, t.description, t.discord,
+        ...(t.responses || []).map((r: any) => r?.message)].filter(Boolean).join(' ').toLowerCase();
+      return words.every((w) => hay.includes(w));
+    }
     if (filter === 'urgent') return t.priority === 'high' && t.status !== 'resolved';
     if (filter !== 'all' && t.status !== filter) return false;
-    if (search) {
-      const s = search.toLowerCase();
-      if (!t.id?.toLowerCase().includes(s) && !t.name?.toLowerCase().includes(s) && !t.subject?.toLowerCase().includes(s) && !t.email?.toLowerCase().includes(s)) return false;
-    }
     return true;
   });
 
@@ -1763,16 +1769,16 @@ function TicketsTab() {
 
       {/* Filters */}
       <GlassCard className="p-4 flex flex-wrap items-center gap-3">
-        <div className="flex gap-1.5">
+        <div className={`flex gap-1.5 ${q ? 'opacity-40' : ''}`} title={q ? 'Searching all tickets' : undefined}>
           {(['all', 'open', 'in-progress', 'resolved', 'urgent'] as const).map((f) => (
-            <button key={f} type="button" onClick={() => setFilter(f)}
+            <button key={f} type="button" onClick={() => { setFilter(f); setSearch(''); }}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${filter === f ? 'bg-green-600 text-white' : 'bg-white/5 text-gray-400 hover:bg-white/10'}`}>
               {f === 'all' ? 'All' : f === 'in-progress' ? 'In Progress' : f.charAt(0).toUpperCase() + f.slice(1)}
               {counts[f] > 0 && <span className="ml-1 opacity-60">({counts[f]})</span>}
             </button>
           ))}
         </div>
-        <input type="text" placeholder="Search by ID, name, subject, email..." value={search} onChange={(e) => setSearch(e.target.value)}
+        <input type="text" placeholder="Search all tickets: ID, name, email, subject, messages..." value={search} onChange={(e) => setSearch(e.target.value)}
           className="flex-1 min-w-[200px] bg-white/5 border border-white/10 rounded-lg px-3 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-green-500/50" />
         <button type="button" onClick={fetchTickets} className="text-gray-400 hover:text-gray-300 transition-colors cursor-pointer">
           <RefreshCw01 className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
@@ -1785,7 +1791,7 @@ function TicketsTab() {
       {loading && tickets.length === 0 ? (
         <GlassCard className="p-12 text-center"><p className="text-gray-500">Loading tickets...</p></GlassCard>
       ) : filtered.length === 0 ? (
-        <GlassCard className="p-12 text-center"><p className="text-gray-500">{search ? 'No tickets match your search' : 'No tickets found'}</p></GlassCard>
+        <GlassCard className="p-12 text-center"><p className="text-gray-500">{q ? 'No tickets match your search (searched every status)' : 'No tickets found'}</p></GlassCard>
       ) : (
         <div className="space-y-2">
           {filtered.map((t) => {

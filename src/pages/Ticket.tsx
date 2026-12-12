@@ -145,7 +145,11 @@ function TicketSearchForm() {
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    const trimmed = input.trim().toUpperCase();
+    // Accept a bare ID, an ID with spaces, or a pasted ticket link.
+    const raw = input.trim();
+    const fromUrl = raw.match(/[?&]id=([^&#\s]+)/i)?.[1];
+    const found = (fromUrl ? decodeURIComponent(fromUrl) : raw).match(/TB-?\s*[A-Z0-9-]+/i)?.[0];
+    const trimmed = (found ?? raw).replace(/\s+/g, '').toUpperCase().replace(/^TB(?!-)/, 'TB-');
     if (trimmed) {
       setSearchParams({ id: trimmed });
     }
