@@ -170,7 +170,7 @@ export async function getProduct(handle: string): Promise<Product | null> {
         ${SUMMARY_FIELDS}
         descriptionHtml
         options { name optionValues { name } }
-        images(first: 20) { nodes { url altText } }
+        gallery: images(first: 20) { nodes { url altText } }
         variants(first: 100) {
           nodes {
             id title availableForSale
@@ -188,6 +188,7 @@ export async function getProduct(handle: string): Promise<Product | null> {
   if (!p) return null;
   return {
     ...toSummary(p),
+    images: p.gallery?.nodes?.length ? p.gallery.nodes : p.images.nodes,
     descriptionHtml: p.descriptionHtml ?? '',
     options: p.options.map((o: any) => ({ name: o.name, values: o.optionValues.map((v: any) => v.name) })),
     variants: p.variants.nodes,

@@ -189,7 +189,7 @@ async function listPublications() {
     } catch {
         nodes = (await gql('{ publications(first: 30) { nodes { id catalog { title } } } }')).publications.nodes;
     }
-    return nodes.map(p => ({ id: p.id, title: p.catalog?.title || p.name || p.id }));
+    return nodes.map(p => ({ id: p.id, title: p.name || (p.catalog?.title || p.id).replace(/^Channel Catalog \d+ for /, '') }));
 }
 
 async function ensurePublication() {
@@ -273,10 +273,13 @@ function money(v) {
 // Drops (scheduled releases)
 // ---------------------------------------------------------------------------
 
+// releaseAtIso null/empty = "Coming soon" (no date yet): hidden from sale, shown
+// as a teaser, released by hand (or later given a date).
 async function scheduleDrop(productId, releaseAtIso) {
-    const at = new Date(releaseAtIso).getTime();
-    if (!Number.isFinite(at)) throw new Error('Pick a release date and time.');
-    if (at < Date.now() + MIN) throw new Error('Pick a time at least a minute from now.');
+    const soon = !releaseAtIso;
+    const at = soon ? null : new Date(releaseAtIso).getTime();
+    if (!soon && !Number.isFinite(at)) throw new Error('Pick a release date and time.');
+    if (!soon && at < Date.now() + MIN) throw new Error('Pick a time at least a minute from now.');
     const d = await gql(`query($id: ID!) { product(id: $id) {
         id title handle status featuredMedia { preview { image { url } } }
         variants(first: 1) { nodes { price } }
@@ -287,7 +290,7 @@ async function scheduleDrop(productId, releaseAtIso) {
     state.drops[productId] = {
         productId, handle: p.handle, title: p.title, image: p.featuredMedia?.preview?.image?.url || null,
         price: p.variants.nodes[0]?.price || null, currency: d.shop.currencyCode,
-        releaseAt: new Date(at).toISOString(), status: 'scheduled', createdAt: new Date().toISOString(),
+        releaseAt: soon ? null : new Date(at).toISOString(), status: 'scheduled', createdAt: new Date().toISOString(),
     };
     await saveState();
     syncPublic();
@@ -320,7 +323,7 @@ async function tick() {
     ticking = true;
     try {
         for (const drop of Object.values(state.drops)) {
-            if (drop.status !== 'scheduled' || new Date(drop.releaseAt).getTime() > Date.now()) continue;
+            if (drop.status !== 'scheduled' || !drop.releaseAt || new Date(drop.releaseAt).getTime() > Date.now()) continue;
             try { await releaseDrop(drop); lastError = ''; }
             catch (e) { lastError = `Couldn't release ${drop.title}: ${e.message}`; console.error('[Shop]', lastError); }
         }
@@ -384,7 +387,8 @@ async function createDiscount(b) {
     const code = String(b.code || '').trim().toUpperCase().replace(/\s+/g, '');
     const kind = b.kind === 'automatic' ? 'automatic' : 'code';
     const type = b.type === 'freeShipping' ? 'freeShipping' : 'basic';
-    if (kind === 'code' && !/^[A-Z0-9_-]{3,40}$/.test(code)) throw new Error('Codes need 3 to 40 letters, numbers, - or _.');
+    if (kind === 'code' && !/^[A-Z0-9_-]{4,40}$/.test(code)) throw new Error('Codes need 4 to 40 letters, numbers, - or _.');
+    if (kind === 'code' && b.singleUse && code.length < 10) throw new Error('Single-use codes should be hard to guess: use at least 10 characters (the Random button makes a strong one).');
     if (!title && kind === 'automatic') throw new Error('Give the discount a name (shown at checkout).');
     const startsAt = b.startsAt ? new Date(b.startsAt).toISOString() : new Date().toISOString();
     const endsAt = b.endsAt ? new Date(b.endsAt).toISOString() : null;
@@ -411,8 +415,8 @@ async function createDiscount(b) {
     const common = { title: title || code, startsAt, endsAt, ...(minimumRequirement ? { minimumRequirement } : {}) };
     const codeExtras = {
         code,
-        usageLimit: Number(b.usageLimit) > 0 ? Math.floor(Number(b.usageLimit)) : null,
-        appliesOncePerCustomer: !!b.oncePerCustomer,
+        usageLimit: b.singleUse ? 1 : Number(b.usageLimit) > 0 ? Math.floor(Number(b.usageLimit)) : null,
+        appliesOncePerCustomer: b.singleUse ? true : !!b.oncePerCustomer,
         combinesWith: { orderDiscounts: false, productDiscounts: false, shippingDiscounts: true },
     };
 
@@ -500,7 +504,7 @@ async function status() {
         fromEnv: !!process.env.SHOPIFY_CLIENT_ID, neededScopes: NEEDED_SCOPES,
         storefrontToken: !!state.storefrontToken, publicationId: state.publicationId || null,
         banner: state.banner, lastError,
-        drops: Object.values(state.drops).filter(d => d.status === 'scheduled').sort((a, b) => a.releaseAt.localeCompare(b.releaseAt)),
+        drops: Object.values(state.drops).filter(d => d.status === 'scheduled').sort((a, b) => (a.releaseAt || '9999').localeCompare(b.releaseAt || '9999')),
     };
     if (!base.connected) return base;
     try {
@@ -565,7 +569,21 @@ function readBody(req, limit = 20000) {
 
 const isShopPath = p => p.startsWith('/api/shop/');
 
+// Per-IP limit: the panel makes a handful of calls; this stops anyone hammering
+// the endpoint (each unknown token costs a Firebase lookup).
+const hits = new Map(); // ip -> timestamps in the last minute
+function tooMany(ip) {
+    const now = Date.now();
+    const list = (hits.get(ip) || []).filter(t => now - t < MIN);
+    list.push(now);
+    hits.set(ip, list);
+    if (hits.size > 5000) hits.clear();
+    return list.length > 90;
+}
+
 async function handleShopHttp(req, res, url) {
+    const ip = req.headers['fly-client-ip'] || req.socket.remoteAddress;
+    if (tooMany(ip)) return send(res, 429, { error: 'Too many requests. Wait a minute and try again.' });
     const who = await whoIs(req);
     if (!who?.allowed) return send(res, 401, { error: 'Sign in with an admin account that has Store access.' });
     const p = url.pathname.slice('/api/shop'.length);
@@ -632,7 +650,7 @@ async function handleShopHttp(req, res, url) {
             return send(res, 200, { ok: true });
         }
         m = /^\/products\/(\d+)\/drop$/.exec(p);
-        if (m && req.method === 'POST') return send(res, 200, { drop: await scheduleDrop(`gid://shopify/Product/${m[1]}`, body.releaseAt) });
+        if (m && req.method === 'POST') return send(res, 200, { drop: await scheduleDrop(`gid://shopify/Product/${m[1]}`, body.comingSoon ? null : body.releaseAt || 'missing') });
         if (m && req.method === 'DELETE') {
             await cancelDrop(`gid://shopify/Product/${m[1]}`, url.searchParams.get('release') === 'now');
             return send(res, 200, { ok: true });

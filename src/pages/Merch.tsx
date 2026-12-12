@@ -58,7 +58,7 @@ export default function Merch() {
   );
   const shown = activeType === 'all' ? products : products.filter((p) => p.productType === activeType);
   const featured = products.find((p) => p.availableForSale && p.images.length > 0);
-  const nextDrop = [...drops].sort((a, b) => a.releaseAt.localeCompare(b.releaseAt))[0];
+  const nextDrop = [...drops].sort((a, b) => (a.releaseAt ?? '9999').localeCompare(b.releaseAt ?? '9999'))[0];
 
   const scrollToShop = () => document.getElementById('shop')?.scrollIntoView({ behavior: 'smooth' });
 

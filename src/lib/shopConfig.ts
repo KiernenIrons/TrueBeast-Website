@@ -15,7 +15,8 @@ export interface ShopDrop {
   image: string | null;
   price: string | null;
   currency: string;
-  releaseAt: string;
+  /** null = "Coming soon": no date yet. */
+  releaseAt: string | null;
   released: boolean;
 }
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   RefreshCw, ExternalLink, Loader2, AlertTriangle, CheckCircle2, Package, Clock, Percent, Receipt, Settings2,
-  Plus, Trash2, Power, Rocket, X, Tag, Copy, Megaphone, ChevronDown, ChevronUp,
+  Plus, Trash2, Power, Rocket, X, Tag, Copy, Megaphone, ChevronDown, ChevronUp, Sparkles,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCountdown } from '@/components/merch/DropTeaser';
@@ -23,7 +23,7 @@ interface Status {
   drops: Drop[]; fromEnv?: boolean;
 }
 interface Variant { id: string; title: string; price: string; compareAtPrice: string | null; inventoryQuantity: number | null; sku: string | null }
-interface Drop { productId: string; handle: string; title: string; image: string | null; price: string | null; currency: string; releaseAt: string; status: string }
+interface Drop { productId: string; handle: string; title: string; image: string | null; price: string | null; currency: string; releaseAt: string | null; status: string }
 interface Product {
   id: string; title: string; handle: string; status: 'ACTIVE' | 'DRAFT' | 'ARCHIVED'; productType: string;
   totalInventory: number | null; tracksInventory: boolean; onSite: boolean | null; image: string | null;
@@ -280,7 +280,7 @@ function ProductRow({ p, currency, busy, open, onToggle, patch, call, reload, ad
         <div className="flex-1 min-w-[12rem]">
           <div className="flex flex-wrap items-center gap-2">
             <p className="text-white font-semibold">{p.title}</p>
-            {p.drop ? <Pill tone="warn"><Clock className="w-3 h-3" /> Drops {when(p.drop.releaseAt)}</Pill>
+            {p.drop ? <Pill tone="warn"><Clock className="w-3 h-3" /> {p.drop.releaseAt ? `Drops ${when(p.drop.releaseAt)}` : 'Coming soon'}</Pill>
               : live ? <Pill tone="good">For sale</Pill>
               : p.status !== 'ACTIVE' ? <Pill tone="muted">{p.status === 'DRAFT' ? 'Draft' : 'Archived'}</Pill>
               : <Pill tone="muted">Hidden</Pill>}
@@ -345,6 +345,10 @@ function ProductManage({ p, currency, patch, call, reload, adminUrl, busy }: {
     await call(`/products/${numericId(p.id)}/drop`, { method: 'POST', body: JSON.stringify({ releaseAt: iso }) });
     await reload();
   }, 'Release scheduled. The site now shows a countdown over a blurred photo, and nobody can buy it until then.');
+  const comingSoon = () => run(async () => {
+    await call(`/products/${numericId(p.id)}/drop`, { method: 'POST', body: JSON.stringify({ comingSoon: true }) });
+    await reload();
+  }, 'Marked as coming soon. The site shows a blurred photo with "Coming soon" and nobody can buy it. Set a date or press Release now when it\'s ready.');
   const cancelDrop = (now: boolean) => run(async () => {
     await call(`/products/${numericId(p.id)}/drop${now ? '?release=now' : ''}`, { method: 'DELETE' });
     await reload();
@@ -389,12 +393,17 @@ function ProductManage({ p, currency, patch, call, reload, adminUrl, busy }: {
       {/* Release */}
       <div>
         <p className="text-white font-semibold mb-1">Scheduled release</p>
-        <p className="text-xs text-gray-400 mb-3">Hides it now and shows a countdown over a blurred photo. It goes on sale by itself at this time (your time zone).</p>
+        <p className="text-xs text-gray-400 mb-3">Hides it now and shows a countdown over a blurred photo. It goes on sale by itself at this time (your time zone). No date yet? Use Coming soon and set the date later.</p>
         <input type="datetime-local" className={input} value={releaseAt} onChange={(e) => setReleaseAt(e.target.value)} aria-label="Release date and time" />
         <div className="flex flex-wrap gap-2 mt-3">
           <button type="button" onClick={schedule} disabled={working || busy || !releaseAt} className="btn-primary rounded-xl !py-2 text-sm">
-            <Clock className="w-4 h-4" /> {p.drop ? 'Change time' : 'Schedule'}
+            <Clock className="w-4 h-4" /> {p.drop?.releaseAt ? 'Change time' : p.drop ? 'Set this date' : 'Schedule'}
           </button>
+          {!(p.drop && !p.drop.releaseAt) && (
+            <button type="button" onClick={comingSoon} disabled={working || busy} className="btn-secondary rounded-xl !py-2 text-sm" title="No date yet: hide it and show a Coming soon teaser">
+              <Sparkles className="w-4 h-4" /> Coming soon (no date)
+            </button>
+          )}
           {p.drop && (
             <>
               <button type="button" onClick={() => cancelDrop(true)} disabled={working} className="btn-secondary rounded-xl !py-2 text-sm"><Rocket className="w-4 h-4" /> Release now</button>
@@ -439,7 +448,9 @@ function DropLine({ d, onAction, busy }: { d: Drop; onAction: (d: Drop, now: boo
       <div className="w-14 h-14 rounded-xl overflow-hidden bg-white/5 shrink-0">{d.image && <img src={d.image} alt="" className="w-full h-full object-cover blur-[2px]" />}</div>
       <div className="flex-1 min-w-[12rem]">
         <p className="text-white font-semibold">{d.title}</p>
-        <p className="text-sm text-gray-400">{when(d.releaseAt)} · in <span className="text-white tabular-nums">{c.days ? `${c.days}d ` : ''}{c.hours}h {c.minutes}m {c.seconds}s</span></p>
+        <p className="text-sm text-gray-400">{d.releaseAt
+          ? <>{when(d.releaseAt)} · in <span className="text-white tabular-nums">{c.days ? `${c.days}d ` : ''}{c.hours}h {c.minutes}m {c.seconds}s</span></>
+          : 'Coming soon · no date yet (set one under Products → Manage)'}</p>
       </div>
       <button type="button" disabled={busy} onClick={() => onAction(d, true)} className="btn-secondary rounded-xl !py-2 text-sm"><Rocket className="w-4 h-4" /> Release now</button>
       <button type="button" disabled={busy} onClick={() => onAction(d, false)} className="btn-secondary rounded-xl !py-2 text-sm"><X className="w-4 h-4" /> Cancel</button>
@@ -506,11 +517,19 @@ function DropsSection({ call, status, onChanged, goProducts }: { call: Call; sta
 type DiscountForm = {
   mode: 'codePercent' | 'codeAmount' | 'codeShipping' | 'autoPercent' | 'autoAmount' | 'autoShipping';
   code: string; title: string; value: string; productIds: string[]; minSubtotal: string; usageLimit: string;
-  oncePerCustomer: boolean; startsAt: string; endsAt: string;
+  oncePerCustomer: boolean; singleUse: boolean; startsAt: string; endsAt: string;
 };
+
+// Strong random code: crypto-random, no look-alike characters (0/O, 1/I/L).
+// 10 random chars from 31 = ~50 bits, far beyond guessing at checkout.
+function randomCode() {
+  const abc = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  const bytes = crypto.getRandomValues(new Uint8Array(10));
+  return 'BEAST-' + Array.from(bytes, (b) => abc[b % abc.length]).join('');
+}
 const blankForm = (): DiscountForm => ({
   mode: 'codePercent', code: '', title: '', value: '10', productIds: [], minSubtotal: '', usageLimit: '',
-  oncePerCustomer: false, startsAt: '', endsAt: '',
+  oncePerCustomer: false, singleUse: false, startsAt: '', endsAt: '',
 });
 const MODES: { id: DiscountForm['mode']; label: string; hint: string }[] = [
   { id: 'codePercent', label: 'Code · % off', hint: 'Customers type a code at checkout.' },
@@ -552,7 +571,7 @@ function DiscountsSection({ call, status }: { call: Call; status: Status }) {
           percentage: isPercent ? Number(form.value) : undefined,
           amount: !isPercent && !isShipping ? Number(form.value) : undefined,
           productIds: form.productIds, minSubtotal: form.minSubtotal || undefined,
-          usageLimit: form.usageLimit || undefined, oncePerCustomer: form.oncePerCustomer,
+          usageLimit: form.usageLimit || undefined, oncePerCustomer: form.oncePerCustomer, singleUse: form.singleUse,
           startsAt: fromLocalInput(form.startsAt), endsAt: fromLocalInput(form.endsAt),
         }),
       });
@@ -612,7 +631,7 @@ function DiscountsSection({ call, status }: { call: Call; status: Status }) {
                 <label className={label} htmlFor="d-code">Code</label>
                 <div className="flex gap-2">
                   <input id="d-code" className={`${input} uppercase`} value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase().replace(/\s/g, '') })} placeholder="BEAST20" />
-                  <button type="button" className="btn-secondary rounded-xl !px-3 text-xs" onClick={() => setForm({ ...form, code: `BEAST${Math.random().toString(36).slice(2, 6).toUpperCase()}` })}>Random</button>
+                  <button type="button" className="btn-secondary rounded-xl !px-3 text-xs" onClick={() => setForm({ ...form, code: randomCode() })} title="Make a long, unguessable code">Random</button>
                 </div>
               </div>
             ) : (
@@ -657,6 +676,11 @@ function DiscountsSection({ call, status }: { call: Call; status: Status }) {
                 <label className="flex items-center gap-2.5 text-sm text-gray-300 self-end pb-2.5">
                   <input type="checkbox" className="w-4 h-4 accent-orange-500" checked={form.oncePerCustomer} onChange={(e) => setForm({ ...form, oncePerCustomer: e.target.checked })} />
                   Once per customer
+                </label>
+                <label className="flex items-start gap-2.5 text-sm text-gray-300 sm:col-span-2 xl:col-span-3">
+                  <input type="checkbox" className="w-4 h-4 mt-0.5 accent-orange-500" checked={form.singleUse}
+                    onChange={(e) => setForm({ ...form, singleUse: e.target.checked, code: e.target.checked && form.code.length < 10 ? randomCode() : form.code })} />
+                  <span>Single use: works for one order only, then it's dead. Good for prizes and giveaways (gets a long random code).</span>
                 </label>
               </>
             )}

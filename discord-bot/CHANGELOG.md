@@ -1,5 +1,9 @@
 # Beast Bot Changelog
 
+## [2026-12-12] - Coming-soon drops, safer discount codes
+- Drops can be "Coming soon" with no date (`releaseAt: null`): hidden from sale, teased on the site, released by hand or given a date later.
+- Discount codes: min 4 chars, single-use option (1 use, once per customer, 10+ chars), per-IP rate limit (90/min) on `/api/shop/*`, cleaner sales channel names.
+
 ## [2026-12-12] - Store admin API (shop.js)
 
 - New `shop.js` on the recorder's HTTP server (`/api/shop/*`) for the admin panel's Store tab: connects to Shopify with a Dev Dashboard app (client credentials grant, 24h token cached), lists/updates products (status, prices, compare-at, publish to the Headless publication), schedules drops (unpublishes until `releaseAt`, a 15s ticker publishes + sets Active), creates/ends/deletes discounts, lists recent orders. Credentials live in `/data/shop.json`; public bits (store domain, Headless token, banner, drops) are mirrored to Firestore `siteSettings/shop.json`. Auth: super admin or `adminRoles` `permissions.merch`

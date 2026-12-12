@@ -12,16 +12,16 @@ import { DiscordIcon } from '@/components/shared/DiscordIcon';
 // publishes the product; `onReleased` lets the page reload the store.
 // ---------------------------------------------------------------------------
 
-export function useCountdown(target: string) {
-  const end = new Date(target).getTime();
+export function useCountdown(target: string | null) {
+  const end = target ? new Date(target).getTime() : Infinity;
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);
-  const left = Math.max(0, end - now);
+  const left = Number.isFinite(end) ? Math.max(0, end - now) : 0;
   return {
-    done: left === 0,
+    done: Number.isFinite(end) && left === 0,
     days: Math.floor(left / 86400000),
     hours: Math.floor((left / 3600000) % 24),
     minutes: Math.floor((left / 60000) % 60),
@@ -29,7 +29,8 @@ export function useCountdown(target: string) {
   };
 }
 
-function releaseLabel(iso: string) {
+function releaseLabel(iso: string | null) {
+  if (!iso) return 'Release date coming soon';
   return new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 }
 
@@ -48,6 +49,7 @@ function Unit({ value, label, big }: { value: number; label: string; big?: boole
 export function DropCountdown({ drop, size = 'card', onReleased, shape }: { drop: ShopDrop; size?: 'card' | 'big'; onReleased?: () => void; shape?: string }) {
   const c = useCountdown(drop.releaseAt);
   const big = size === 'big';
+  const soon = !drop.releaseAt;
 
   useEffect(() => {
     if (!c.done || !onReleased) return;
@@ -69,9 +71,11 @@ export function DropCountdown({ drop, size = 'card', onReleased, shape }: { drop
       <div className="absolute inset-0 bg-gradient-to-b from-black/10 via-black/35 to-black/65" />
       <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-4">
         <span className={`inline-flex items-center gap-1.5 rounded-full bg-orange-500 text-[#1a0c08] font-bold uppercase tracking-wider ${big ? 'px-4 py-1.5 text-xs mb-6' : 'px-2.5 py-1 text-[10px] mb-3'}`}>
-          <Lock className={big ? 'w-3.5 h-3.5' : 'w-3 h-3'} /> {c.done ? 'Dropping now' : 'Drops in'}
+          <Lock className={big ? 'w-3.5 h-3.5' : 'w-3 h-3'} /> {soon ? 'Coming soon' : c.done ? 'Dropping now' : 'Drops in'}
         </span>
-        {c.done ? (
+        {soon ? (
+          <p className={`font-display uppercase text-[#ffffff] leading-none ${big ? 'text-6xl sm:text-8xl' : 'text-3xl sm:text-4xl'}`}>Soon</p>
+        ) : c.done ? (
           <p className={`font-display text-[#ffffff] ${big ? 'text-5xl' : 'text-2xl'}`}>Unlocking…</p>
         ) : (
           <div className={`flex items-start ${big ? 'gap-5 sm:gap-8' : 'gap-3'}`} role="timer" aria-live="off"
@@ -114,8 +118,12 @@ export function DropHero({ drop, onReleased }: { drop: ShopDrop; onReleased?: ()
         <h1 className="font-display text-5xl sm:text-6xl text-white mt-2 leading-none">{drop.title}</h1>
         {drop.price && <p className="text-2xl text-white font-semibold mt-5">{formatMoney({ amount: drop.price, currencyCode: drop.currency })}</p>}
         <p className="text-gray-400 mt-5 leading-relaxed max-w-md">
-          This one isn&apos;t out yet. It unlocks on {releaseLabel(drop.releaseAt)} (your time). Keep this page open and it&apos;ll
-          switch over the moment it drops.
+          {drop.releaseAt ? (
+            <>This one isn&apos;t out yet. It unlocks on {releaseLabel(drop.releaseAt)} (your time). Keep this page open and it&apos;ll
+            switch over the moment it drops.</>
+          ) : (
+            <>This one isn&apos;t out yet and there&apos;s no release date so far. Join the Discord to hear the moment it drops.</>
+          )}
         </p>
         <div className="flex flex-wrap gap-3 mt-7">
           <a href={SITE_CONFIG.social.discord ?? 'https://discord.gg/Nk8vekY'} target="_blank" rel="noopener noreferrer" className="btn-primary rounded-xl">
