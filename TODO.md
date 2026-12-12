@@ -17,7 +17,7 @@ Kiernen's idea: a paid subscription on the site that unlocks extras in the jigsa
 Perks to consider:
 - Bigger pocket. Already wired: `POCKET_FREE = 5` / `POCKET_SUB = 20` and `isSubscriber(user)` in `discord-bot/puzzles.js` (only the super admin counts as a subscriber until this is built)
 - GIF / animated puzzles
-- All cursors (free accounts get 1 unlock today)
+- All cursors (today: 1 free pick per account, more earned with puzzle points; subscribers could earn points faster or get every cursor)
 - Hard mode (rotated pieces). Free today, so decide whether to move it behind the subscription
 - More pieces per puzzle (free cap vs. the 1,500 max)
 - More players per puzzle (free cap vs. the 30 max)

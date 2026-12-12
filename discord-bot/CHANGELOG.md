@@ -1,5 +1,11 @@
 # Beast Bot Changelog
 
+## [2026-12-12] — Puzzle points earn more cursor picks
+
+- `unlocks.json` is now uid -> `{ cursors: [ids], points }` (old single-id entries are migrated on load). Accounts start with 1 pick; `picksFor(points)` adds one at 300, 800, 1500, 2500, 4000, 6000, then every 2500
+- `addPoints`: +1 per connection on drop (pieces joined, or a piece into the frame); on completion every signed-in player in the room who connected pieces gets `min(100, max(10, pieces/4))`, once per account per puzzle (`room.rewarded`, saved with the room). Players get a live `pts` message for finishing bonuses and new picks
+- `/api/puzzle-unlock` GET returns cursors, points, picks, next/prev milestone; POST spends a pick (409 when none are left). Unlock file saves with the regular `saveAll`
+
 ## [2026-12-12] - Secret coming-soon drops
 - `publicView` (shop.js) leaves the name, price and real handle out of "Coming soon" drops (no date). They get a `soon-<hash>` handle, `hidden: true` and a 40px copy of the photo; the site shows blurred placeholders.
 - Drops re-read the product from Shopify every 2 minutes (name, photo, price, sale price), so price changes made in Shopify reach the site teasers.

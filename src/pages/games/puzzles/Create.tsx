@@ -44,6 +44,25 @@ function Toggle({ on, onChange, label, hint }: { on: boolean; onChange: (v: bool
 
 // ── Cropper ─────────────────────────────────────────────────────────────────
 interface Rect { x: number; y: number; w: number; h: number }
+// Vivid colours: many gallery photos are lovely but muted. Boost saturation most where colours are dull (vibrance),
+// barely touch colours that are already strong, and add a touch of contrast. VIVID_CSS approximates it for previews.
+const VIVID_KEY = 'tb-puzzle-vivid';
+const VIVID_CSS = 'saturate(1.45) contrast(1.1)';
+function vivid(ctx: CanvasRenderingContext2D, w: number, h: number) {
+  const im = ctx.getImageData(0, 0, w, h), d = im.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i], g = d[i + 1], b = d[i + 2];
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    const sat = (mx - mn) / 255;
+    const k = 1.15 + 0.85 * Math.pow(1 - sat, 1.2); // +15% for everything, up to +100% where colours are dull
+    const L = 0.299 * r + 0.587 * g + 0.114 * b;
+    d[i] = (L + (r - L) * k - 128) * 1.1 + 128;
+    d[i + 1] = (L + (g - L) * k - 128) * 1.1 + 128;
+    d[i + 2] = (L + (b - L) * k - 128) * 1.1 + 128;
+  }
+  ctx.putImageData(im, 0, 0);
+}
+
 function fitRect(iw: number, ih: number, aspect: number | null): Rect {
   if (!aspect) return { x: 0, y: 0, w: iw, h: ih };
   let w = iw, h = iw / aspect;
@@ -51,7 +70,7 @@ function fitRect(iw: number, ih: number, aspect: number | null): Rect {
   return { x: (iw - w) / 2, y: (ih - h) / 2, w, h };
 }
 
-function Cropper({ img, crop, setCrop, aspect, cols, rows }: { img: HTMLImageElement; crop: Rect; setCrop: (r: Rect) => void; aspect: number | null; cols: number; rows: number }) {
+function Cropper({ img, crop, setCrop, aspect, cols, rows, boost }: { img: HTMLImageElement; crop: Rect; setCrop: (r: Rect) => void; aspect: number | null; cols: number; rows: number; boost: boolean }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
   const drag = useRef<{ mode: 'move' | 'nw' | 'ne' | 'sw' | 'se'; sx: number; sy: number; start: Rect } | null>(null);
@@ -91,7 +110,7 @@ function Cropper({ img, crop, setCrop, aspect, cols, rows }: { img: HTMLImageEle
   const handle = 'absolute w-4 h-4 bg-white border-2 border-orange-500 rounded-sm';
   return (
     <div ref={boxRef} className="relative mx-auto select-none touch-none rounded-xl overflow-hidden bg-black/40" style={{ aspectRatio: `${iw} / ${ih}`, width: `min(100%, calc(62vh * ${iw / ih}))` }}>
-      <img src={img.src} alt="" className="absolute inset-0 w-full h-full" draggable={false} />
+      <img src={img.src} alt="" className="absolute inset-0 w-full h-full" style={boost ? { filter: VIVID_CSS } : undefined} draggable={false} />
       <div className="absolute cursor-move" style={{ ...r, boxShadow: '0 0 0 9999px rgba(0,0,0,0.55)' }} onPointerDown={start('move')}>
         <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox={`0 0 ${cols} ${rows}`} preserveAspectRatio="none">
           {Array.from({ length: cols - 1 }, (_, i) => <line key={'c' + i} x1={i + 1} y1={0} x2={i + 1} y2={rows} stroke="rgba(255,255,255,0.45)" strokeWidth={1} vectorEffect="non-scaling-stroke" />)}
@@ -131,6 +150,8 @@ export default function CreatePuzzle() {
   const [target, setTarget] = useState(200);
   const [hard, setHard] = useState(false);
   const [mystery, setMystery] = useState(false);
+  const [boost, setBoostState] = useState(() => localStorage.getItem(VIVID_KEY) !== '0');
+  const setBoost = (v: boolean) => { setBoostState(v); localStorage.setItem(VIVID_KEY, v ? '1' : '0'); };
   const [visibility, setVisibility] = useState<'public' | 'unlisted' | 'group'>('public');
   const [groupId, setGroupId] = useState(params.get('group') || '');
   const [myGroups, setMyGroups] = useState<PuzzleGroup[]>([]);
@@ -204,6 +225,7 @@ export default function CreatePuzzle() {
       const ctx = cv.getContext('2d')!;
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(img, crop.x, crop.y, crop.w, crop.h, 0, 0, ow, oh);
+      if (boost) vivid(ctx, ow, oh);
       let q = 0.9, image = cv.toDataURL('image/jpeg', q);
       while (image.length > 7_500_000 && q > 0.5) { q -= 0.1; image = cv.toDataURL('image/jpeg', q); }
       const tk = 480 / Math.max(ow, oh);
@@ -275,7 +297,7 @@ export default function CreatePuzzle() {
                       <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2">
                         {gallery.map(i => (
                           <button key={i.id} type="button" onClick={() => pickGallery(i)} className="group relative rounded-lg overflow-hidden aspect-[3/2] bg-white/5">
-                            <img src={`https://picsum.photos/id/${i.id}/360/240`} alt={`Photo by ${i.author}`} loading="lazy" className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                            <img src={`https://picsum.photos/id/${i.id}/360/240`} alt={`Photo by ${i.author}`} loading="lazy" className="w-full h-full object-cover group-hover:scale-105 transition-transform" style={boost ? { filter: VIVID_CSS } : undefined} />
                             <span className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent px-2.5 pt-6 pb-1.5 text-left">
                               <span className="block text-[10px] uppercase tracking-wider text-white/60 leading-none">Photo by</span>
                               <span className="block text-[13px] font-semibold text-white truncate">{i.author}</span>
@@ -323,7 +345,7 @@ export default function CreatePuzzle() {
                   </div>
                   <button type="button" onClick={() => { setImg(null); setCredit(null); }} className="btn-secondary !py-1.5 !px-3 text-xs">Change picture</button>
                 </div>
-                <Cropper img={img} crop={crop} setCrop={setCrop} aspect={aspect} cols={chosen.cols} rows={chosen.rows} />
+                <Cropper img={img} crop={crop} setCrop={setCrop} aspect={aspect} cols={chosen.cols} rows={chosen.rows} boost={boost} />
                 <div className="flex items-center justify-between text-xs text-gray-400 mt-2">
                   <span>Drag the box to move it, drag a corner to resize. Lines show where pieces will be cut.</span>
                   {credit && <span>Photo by {credit.url ? <a href={credit.url} target="_blank" rel="noreferrer" className="text-orange-400 hover:underline">{credit.name}</a> : credit.name}</span>}
@@ -359,6 +381,7 @@ export default function CreatePuzzle() {
                 <RotateCw size={18} className="mb-1 text-orange-400" /><div className="text-sm font-semibold text-white">Hard</div><div className="text-xs text-gray-400">Pieces are rotated too</div>
               </button>
             </div>
+            <Toggle on={boost} onChange={setBoost} label="Vivid colours" hint="Makes dull colours pop. Turn off to keep the photo exactly as it is." />
             <Toggle on={mystery} onChange={setMystery} label="Mystery puzzle" hint="Turns off the picture preview for everyone. Good luck!" />
 
             <div className="border-t border-white/10 my-4" />

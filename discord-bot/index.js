@@ -400,6 +400,8 @@ async function partyReact(msg) {
 
 // ── Latest update notes (shown via /bot-updates) ─────────────────────────────
 const UPDATE_NOTES = [
+    { name: '🏆 Puzzle points & more cursors', value: 'Signed-in players now earn puzzle points: 1 for every piece you connect, plus a bonus for helping finish a puzzle. Points unlock extra cursor picks (first at 300). Check your progress in the puzzle\'s Your cursor menu.' },
+    { name: '🌈 Vivid puzzle pictures', value: 'New puzzles get a Vivid colours boost by default so dull photos pop. Turn it off on the create page to keep a photo as it is.' },
     { name: '\uD83D\uDD14 Drops role', value: 'Grab the Drops role in the drops channel and you will be pinged the moment new TrueBeast merch goes on sale.' },
     { name: '🛍️ Merch drop countdowns', value: 'New merch can now be announced ahead of time on truebeast.io/merch with a live countdown, and it unlocks for everyone at the exact same moment.' },
     { name: '📱 Puzzle pocket on phones', value: 'Pocketed pieces no longer go missing when your phone reconnects, and there are Put one down / All buttons that drop pieces on clear table where you can see them.' },

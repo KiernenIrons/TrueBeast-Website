@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import type { User } from 'firebase/auth';
 import { useAuth } from '@/contexts/AuthContext';
 import { PUZZLE_API } from './api';
-import { setAccountName, setAccountUnlock, setProfile } from './settings';
+import { setAccountName, setAccountUnlock, setProfile, toAccountUnlock, type UnlockReply } from './settings';
 
 let fetchedFor: string | null = null;
 
@@ -10,12 +10,11 @@ async function fetchUnlock(user: User) {
   const token = await user.getIdToken();
   const r = await fetch(`${PUZZLE_API}/api/puzzle-unlock`, { headers: { Authorization: `Bearer ${token}` } });
   if (!r.ok) throw new Error(String(r.status));
-  const d = await r.json() as { cursor: string | null; all?: boolean };
-  return { cursor: d.cursor, all: !!d.all };
+  return toAccountUnlock(await r.json());
 }
 
 /** Keeps the puzzle profile in step with the site account: signed-in players use their TrueBeast username
- *  and get the one special cursor they unlocked. */
+ *  and get the special cursors they unlocked. */
 export function usePuzzleAccount() {
   const { user, displayName, loading } = useAuth();
   useEffect(() => {
@@ -31,16 +30,16 @@ export function usePuzzleAccount() {
   }, [user, loading]);
 }
 
-/** Claim this account's one free cursor unlock. Resolves with the unlocked id, or throws a readable error. */
+/** Spend one of this account's cursor picks. Resolves with the unlocked id, or throws a readable error. */
 export async function claimCursorUnlock(user: User, cursor: string) {
   const token = await user.getIdToken();
   const r = await fetch(`${PUZZLE_API}/api/puzzle-unlock`, {
     method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ cursor }),
   });
-  const d = await r.json().catch(() => ({})) as { cursor?: string; error?: string };
-  if (r.status === 409 && d.cursor) { setAccountUnlock({ cursor: d.cursor, all: false }); throw new Error(d.error || 'You\'ve already unlocked a cursor.'); }
-  if (!r.ok || !d.cursor) throw new Error(d.error || 'Couldn\'t unlock that cursor. Try again.');
-  setAccountUnlock({ cursor: d.cursor, all: false });
-  setProfile({ cursor: d.cursor });
-  return d.cursor;
+  const d = await r.json().catch(() => ({})) as UnlockReply;
+  if (r.status === 409) { if (d.cursors) setAccountUnlock(toAccountUnlock(d)); throw new Error(d.error || 'No cursor picks left.'); }
+  if (!r.ok) throw new Error(d.error || 'Couldn\'t unlock that cursor. Try again.');
+  setAccountUnlock(toAccountUnlock(d));
+  setProfile({ cursor });
+  return cursor;
 }

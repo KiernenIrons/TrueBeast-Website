@@ -1,7 +1,7 @@
 // Account nudges for the puzzles: the "guest or account?" choice before creating a puzzle, and the
-// "pick your free cursor" prompt for signed-in players who haven't used their one cursor unlock yet.
+// "pick a cursor" prompt for signed-in players with a cursor pick to spend.
 import { useState } from 'react';
-import { Gift, UserRound, Sparkles, BadgeCheck, MonitorSmartphone, KeyRound, ArrowRight } from 'lucide-react';
+import { Gift, UserRound, Sparkles, BadgeCheck, MonitorSmartphone, KeyRound, ArrowRight, Trophy } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/puzzle/settings';
 import { CURSORS } from '@/puzzle/cursors';
@@ -16,6 +16,7 @@ export function GuestOrAccount({ onGuest }: { onGuest: () => void }) {
   const showcase = CURSORS.filter(c => c.tier === 'member' && ['ghost', 'fire', 'tb-glow', 'unicorn', 'rocket', 'crown'].includes(c.id));
   const perks: [React.ReactNode, string][] = [
     [<Gift size={16} key="g" />, 'Unlock 1 special cursor of your choice, animated ones included'],
+    [<Trophy size={16} key="t" />, 'Earn puzzle points for every piece you connect and unlock more cursors'],
     [<BadgeCheck size={16} key="b" />, 'Play with your own username and a verified badge'],
     [<MonitorSmartphone size={16} key="m" />, 'Manage your puzzles from any device'],
     [<KeyRound size={16} key="k" />, 'Join account-only puzzles and groups'],
@@ -53,11 +54,12 @@ export function GuestOrAccount({ onGuest }: { onGuest: () => void }) {
   );
 }
 
-/** Banner + modal for signed-in players who haven't picked their free cursor. Renders nothing otherwise. */
+/** Banner + modal for signed-in players with a cursor pick to spend (the free first one, or one earned with points). */
 export function PickCursorBanner({ onChange, compact }: { onChange?: () => void; compact?: boolean }) {
   const profile = useProfile();
   const [open, setOpen] = useState(false);
-  const canPick = profile.registered && profile.unlockKnown && !profile.unlocked && !profile.allCursors;
+  const canPick = profile.registered && profile.unlockKnown && !profile.allCursors && profile.picksLeft > 0;
+  const first = !profile.unlocked.length;
   if (!canPick && !open) return null;
   return (
     <>
@@ -67,14 +69,14 @@ export function PickCursorBanner({ onChange, compact }: { onChange?: () => void;
           style={{ background: 'linear-gradient(135deg, rgba(251,124,55,0.2), rgba(168,36,104,0.16) 60%, rgba(100,50,196,0.16))' }}>
           <span className={`${compact ? 'h-8 w-8' : 'h-10 w-10'} shrink-0 rounded-xl bg-orange-500 text-[#1a0c08] flex items-center justify-center`}><Gift size={compact ? 16 : 19} /></span>
           <span className="flex-1 min-w-0">
-            <span className={`block font-bold text-white ${compact ? 'text-sm' : ''}`}>Pick your free cursor</span>
-            <span className="block text-xs text-gray-300">Your account comes with 1 special cursor of your choice.</span>
+            <span className={`block font-bold text-white ${compact ? 'text-sm' : ''}`}>{first ? 'Pick your free cursor' : 'You earned a new cursor pick'}</span>
+            <span className="block text-xs text-gray-300">{first ? 'Your account comes with 1 special cursor of your choice.' : `Your puzzle points unlocked ${profile.picksLeft > 1 ? `${profile.picksLeft} picks` : 'another special cursor'}.`}</span>
           </span>
           <ArrowRight size={16} className="text-orange-300 shrink-0" />
         </button>
       )}
       {open && (
-        <Modal title="Pick your free cursor" onClose={() => setOpen(false)} width="max-w-xl">
+        <Modal title={first ? 'Pick your free cursor' : 'Pick a cursor'} onClose={() => setOpen(false)} width="max-w-xl">
           <style>{RANGE_CSS}</style>
           <ProfileEditor compact onChange={onChange} />
         </Modal>

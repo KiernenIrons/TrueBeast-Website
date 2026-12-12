@@ -2,7 +2,7 @@
 // canvas, handles mouse / touch / keyboard, and talks to discord-bot/puzzles.js over a WebSocket.
 import { PUZZLE_WS, apiUrl, clientId } from './api';
 import { buildPiecePaths, padFor, rotV, isEdgePiece } from './geometry';
-import { getSettings, getProfile, type MouseButton, type Modifier, type KeyAction, type PuzzleSettings } from './settings';
+import { getSettings, getProfile, setAccountUnlock, toAccountUnlock, type MouseButton, type Modifier, type KeyAction, type PuzzleSettings } from './settings';
 import { cursorDef, drawCursor, type TrailPoint } from './cursors';
 import { playSound } from './sound';
 
@@ -281,6 +281,12 @@ export class PuzzleEngine {
         this.setGroups(m.groups); this.emit();
         return;
       case 'meta': this.meta = m.meta; this.dirty = true; this.emit(); return;
+      case 'pts': { // puzzle points (signed-in players): a finishing bonus or a new cursor pick
+        setAccountUnlock(toAccountUnlock(m));
+        if (m.newPick) this.onEvent?.({ type: 'toast', text: `🎁 New cursor pick! ${m.points} puzzle points. Open Your cursor to choose one.` });
+        else if (m.why === 'finish') this.onEvent?.({ type: 'toast', text: `+${m.gained} puzzle points for finishing. ${m.next - m.points} to your next cursor pick.` });
+        return;
+      }
       case 'pj': this.addPlayer(m.p); playSound('join'); this.emit(); return;
       case 'pl': this.players.delete(m.p); this.dirty = true; this.emit(); return;
       case 'pu': { const p = this.players.get(m.p.pid); if (p) Object.assign(p, { name: m.p.name, color: m.p.color, cursor: m.p.cursor }); this.dirty = true; this.emit(); return; }

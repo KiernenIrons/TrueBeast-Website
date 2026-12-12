@@ -64,11 +64,49 @@ const FREE_CURSORS = new Set(['arrow', 'arrow-outline', 'watermelon', 'frog', 'f
 // Every other cursor (keep in sync with src/puzzle/cursors.ts). An account unlocks ONE of these, once; the super admin has all.
 const UNLOCKABLE_CURSORS = new Set(['tb','taco','gem','controller','alien','unicorn','octopus','cactus','mushroom','bolt','moon','crown','skull','snowman','tree','penguin','duck','sparkle','comet','tb-glow','star-spin','heart-beat','frog-hop','fire','ghost','ufo','party','planet','snowflake','rocket','wave','bee']);
 const UNLOCKS_FILE = path.join(ROOT, 'unlocks.json');
-const unlocks = new Map(); // uid -> cursor id
+const unlocks = new Map(); // uid -> { cursors: [ids], points }
+let unlocksDirty = false;
+// Puzzle points: 1 per connection you make (piece to piece, or into the frame), plus a bonus for helping finish a
+// puzzle. Every account starts with 1 cursor pick; points earn more at these totals, then one every 2500.
+const PICK_AT = [300, 800, 1500, 2500, 4000, 6000];
+function picksFor(points) {
+    let n = 1;
+    for (const at of PICK_AT) if (points >= at) n++;
+    const last = PICK_AT[PICK_AT.length - 1];
+    if (points >= last) n += Math.floor((points - last) / 2500);
+    return n;
+}
+function nextPickAt(points) {
+    for (const at of PICK_AT) if (points < at) return at;
+    const last = PICK_AT[PICK_AT.length - 1];
+    return last + (Math.floor((points - last) / 2500) + 1) * 2500;
+}
+function prevPickAt(points) {
+    let prev = 0;
+    for (const at of PICK_AT) if (points >= at) prev = at;
+    const last = PICK_AT[PICK_AT.length - 1];
+    if (points >= last) prev = last + Math.floor((points - last) / 2500) * 2500;
+    return prev;
+}
+function unlockOf(uid) { return unlocks.get(uid) || { cursors: [], points: 0 }; }
+function unlockView(user) {
+    const u = unlockOf(user.uid);
+    return { cursors: u.cursors, cursor: u.cursors[0] || null, points: u.points, picks: picksFor(u.points), next: nextPickAt(u.points), prev: prevPickAt(u.points), all: user.admin || undefined };
+}
+/** Give a signed-in player points; tells them live when it earns a new cursor pick. */
+function addPoints(c, n, why) {
+    if (!c.user || n <= 0) return;
+    const u = unlocks.get(c.user.uid) || { cursors: [], points: 0 };
+    const before = picksFor(u.points);
+    u.points += n;
+    unlocks.set(c.user.uid, u); unlocksDirty = true;
+    const newPick = picksFor(u.points) > before;
+    if (newPick || why) send(c.ws, { t: 'pts', ...unlockView(c.user), gained: n, why: why || undefined, newPick: newPick || undefined });
+}
 function allowedCursor(c, id) {
     const v = clean(id, 24) || 'arrow';
     if (FREE_CURSORS.has(v)) return v;
-    if (c.user && (c.user.admin || unlocks.get(c.user.uid) === v)) return v;
+    if (c.user && (c.user.admin || unlockOf(c.user.uid).cursors.includes(v))) return v;
     return 'arrow';
 }
 // Stream links: one OBS overlay link per account that follows whichever puzzle the account last joined as a player
@@ -82,6 +120,7 @@ async function saveStreams() {
     await fsp.rename(STREAMS_FILE + '.tmp', STREAMS_FILE);
 }
 async function saveUnlocks() {
+    unlocksDirty = false;
     await fsp.writeFile(UNLOCKS_FILE + '.tmp', JSON.stringify(Object.fromEntries(unlocks)));
     await fsp.rename(UNLOCKS_FILE + '.tmp', UNLOCKS_FILE);
 }
@@ -332,7 +371,7 @@ function roomToDisk(room) {
         hard: room.hard, mystery: room.mystery, maxPlayers: room.maxPlayers, password: room.password,
         registeredOnly: room.registeredOnly, visibility: room.visibility, groupId: room.groupId,
         locked: room.locked, chatDisabled: room.chatDisabled, startedAt: room.startedAt, completedAt: room.completedAt,
-        zones: room.zones, chat: room.chat, stats: room.stats, members: [...room.members], banned: [...room.banned],
+        zones: room.zones, chat: room.chat, stats: room.stats, rewarded: room.rewarded || [], members: [...room.members], banned: [...room.banned],
         groups: [...room.groups.values()].map(g => [g.id, g.x, g.y, g.r, g.placed ? 1 : 0, g.pieces]),
     };
 }
@@ -341,7 +380,7 @@ function hydrate(d) {
     const room = {
         ...d, pw: d.img.w / d.cols, ph: d.img.h / d.rows,
         members: new Set(d.members || []), banned: new Set(d.banned || []),
-        chat: d.chat || [], stats: d.stats || {}, clients: new Map(),
+        chat: d.chat || [], stats: d.stats || {}, rewarded: d.rewarded || [], clients: new Map(),
         dirtyMoves: new Set(), dirtyCursors: new Set(), dirty: false, lastOrganize: 0,
     };
     room.groups = new Map();
@@ -590,20 +629,23 @@ async function handleStream(req, res, url) {
     return sendJson(res, 200, { key: s.key });
 }
 
-// GET /api/puzzle-unlock -> { cursor: id | null, all?: true }; POST { cursor } claims the account's one unlock
+// GET /api/puzzle-unlock -> unlockView (cursors, points, picks, next, prev, all?); POST { cursor } spends a cursor pick
 async function handleUnlock(req, res) {
     const user = await verifyToken(bearer(req));
     if (!user) return sendJson(res, 401, { error: 'Sign in to unlock a cursor.' });
-    if (req.method === 'GET') return sendJson(res, 200, { cursor: unlocks.get(user.uid) || null, all: user.admin || undefined });
+    if (req.method === 'GET') return sendJson(res, 200, unlockView(user));
     if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed' });
     let body; try { body = await readBody(req, 2000); } catch { return sendJson(res, 400, { error: 'Bad request' }); }
     const id = clean(body.cursor, 24);
     if (!UNLOCKABLE_CURSORS.has(id)) return sendJson(res, 400, { error: 'That cursor can\'t be unlocked.' });
-    if (unlocks.has(user.uid)) return sendJson(res, 409, { error: 'You\'ve already unlocked a cursor.', cursor: unlocks.get(user.uid) });
-    unlocks.set(user.uid, id);
+    const u = unlocks.get(user.uid) || { cursors: [], points: 0 };
+    if (u.cursors.includes(id)) return sendJson(res, 200, unlockView(user));
+    if (u.cursors.length >= picksFor(u.points)) return sendJson(res, 409, { error: `No cursor picks left. Your next one comes at ${nextPickAt(u.points)} puzzle points.`, ...unlockView(user) });
+    u.cursors.push(id);
+    unlocks.set(user.uid, u);
     await saveUnlocks().catch(e => console.error('[Puzzles] unlocks save failed:', e.message));
     console.log(`[Puzzles] ${user.name} unlocked cursor ${id}`);
-    return sendJson(res, 200, { cursor: id });
+    return sendJson(res, 200, unlockView(user));
 }
 
 async function handleGroups(req, res, url) {
@@ -825,13 +867,24 @@ function handleMessage(c, msg) {
             g.held = 0; g.pocket = false;
             room.dirtyMoves.delete(g.id);
             touch(room);
+            const wasPlaced = g.placed;
             const { final, absorbed } = tryMerge(room, g);
             if (absorbed.length) statFor(room, c).c += absorbed.length;
+            addPoints(c, absorbed.length + (final.placed && !wasPlaced && !absorbed.length ? 1 : 0));
             broadcast(room, { t: 'd', p: c.pid, g: final.id, x: final.x, y: final.y, r: final.r, pl: final.placed ? 1 : 0, ab: absorbed, src: g.id, st: absorbed.length ? statsList(room) : undefined });
             if (room.groups.size === 1 && !room.completedAt) {
                 room.completedAt = Date.now();
                 broadcast(room, { t: 'done', at: room.completedAt, startedAt: room.startedAt, stats: statsList(room) });
                 sysChat(room, `🎉 Puzzle complete! ${pieceCount(room)} pieces.`);
+                // finishing bonus for every signed-in player here who connected pieces (once per account per puzzle)
+                room.rewarded = room.rewarded || [];
+                const bonus = Math.min(100, Math.max(10, Math.round(pieceCount(room) / 4)));
+                for (const o of room.clients.values()) {
+                    if (o.spectator || !o.user || room.rewarded.includes(o.user.uid)) continue;
+                    if (!(room.stats['u:' + o.user.uid]?.c > 0)) continue;
+                    room.rewarded.push(o.user.uid);
+                    addPoints(o, bonus, 'finish');
+                }
                 console.log(`[Puzzles] ${room.id} completed`);
             }
             return;
@@ -1061,6 +1114,7 @@ async function saveAll() {
     for (const room of rooms.values()) if (room.dirty) await saveRoom(room).catch(e => console.error(`[Puzzles] save ${room.id} failed:`, e.message));
     if (groupsDirty) await saveGroups().catch(e => console.error('[Puzzles] groups save failed:', e.message));
     if (streamsDirty) await saveStreams().catch(e => console.error('[Puzzles] streams save failed:', e.message));
+    if (unlocksDirty) await saveUnlocks().catch(e => console.error('[Puzzles] unlocks save failed:', e.message));
 }
 
 async function expire() {
@@ -1090,7 +1144,8 @@ async function load() {
     }
     try { for (const g of JSON.parse(await fsp.readFile(GROUPS_FILE, 'utf8'))) groups.set(g.id, g); }
     catch (e) { if (e.code !== 'ENOENT') console.error('[Puzzles] groups load failed:', e.message); }
-    try { for (const [uid, id] of Object.entries(JSON.parse(await fsp.readFile(UNLOCKS_FILE, 'utf8')))) unlocks.set(uid, id); }
+    // older files stored one cursor id per account
+    try { for (const [uid, v] of Object.entries(JSON.parse(await fsp.readFile(UNLOCKS_FILE, 'utf8')))) unlocks.set(uid, typeof v === 'string' ? { cursors: [v], points: 0 } : { cursors: Array.isArray(v.cursors) ? v.cursors : [], points: Number(v.points) || 0 }); }
     catch (e) { if (e.code !== 'ENOENT') console.error('[Puzzles] unlocks load failed:', e.message); }
     try { for (const [uid, s] of Object.entries(JSON.parse(await fsp.readFile(STREAMS_FILE, 'utf8')))) { streams.set(uid, s); streamKeys.set(s.key, uid); } }
     catch (e) { if (e.code !== 'ENOENT') console.error('[Puzzles] streams load failed:', e.message); }

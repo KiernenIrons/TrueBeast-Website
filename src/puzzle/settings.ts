@@ -136,21 +136,27 @@ export function useSettings() { return useSyncExternalStore(subscribeSettings, g
 
 // ── Profile ─────────────────────────────────────────────────────────────────
 /** name = the site username when signed in (registered), otherwise the guest name.
- *  unlocked = the one special cursor this account picked (null = not picked yet); allCursors = super admin. */
-export interface PuzzleProfile { name: string; color: string; cursor: string; set: boolean; registered: boolean; unlocked: string | null; allCursors: boolean; unlockKnown: boolean }
+ *  unlocked = special cursors this account has picked; picksLeft = picks it can still spend (1 to start, more from
+ *  puzzle points); points / prevPickAt / nextPickAt drive the progress bar; allCursors = super admin. */
+export interface PuzzleProfile {
+  name: string; color: string; cursor: string; set: boolean; registered: boolean;
+  unlocked: string[]; picksLeft: number; points: number; prevPickAt: number; nextPickAt: number; allCursors: boolean; unlockKnown: boolean;
+}
+/** What /api/puzzle-unlock says about the signed-in account. */
+export interface AccountUnlock { cursors: string[]; all: boolean; points: number; picks: number; next: number; prev: number }
 interface StoredProfile { name: string; color: string; cursor: string; set: boolean }
 const PKEY = 'tb-puzzle-profile';
 export const PLAYER_COLORS = ['#fb7c37', '#f43f5e', '#ec4899', '#a855f7', '#6366f1', '#3b82f6', '#06b6d4', '#14b8a6', '#22c55e', '#84cc16', '#eab308', '#f97316', '#ffffff', '#94a3b8'];
 
 let stored: StoredProfile = loadProfile();
 let accountName: string | null = null;
-let accountUnlock: { cursor: string | null; all: boolean } | null = null; // null = not fetched yet
+let accountUnlock: AccountUnlock | null = null; // null = not fetched yet
 let profile: PuzzleProfile = compute();
-/** Free cursors for everyone; an account adds the one it unlocked (the super admin gets all). */
+/** Free cursors for everyone; an account adds the ones it unlocked (the super admin gets all). */
 export function cursorAllowed(id: string) {
   if (cursorDef(id).tier === 'free') return true;
   if (accountName === null || !accountUnlock) return false;
-  return accountUnlock.all || accountUnlock.cursor === id;
+  return accountUnlock.all || accountUnlock.cursors.includes(id);
 }
 const plisteners = new Set<() => void>();
 function compute(): PuzzleProfile {
@@ -158,7 +164,10 @@ function compute(): PuzzleProfile {
   const cursor = cursorAllowed(stored.cursor) ? stored.cursor : 'arrow';
   return {
     ...stored, name: accountName ?? stored.name, cursor, registered, set: stored.set || registered,
-    unlocked: registered ? accountUnlock?.cursor ?? null : null, allCursors: registered && !!accountUnlock?.all, unlockKnown: registered && !!accountUnlock,
+    unlocked: registered ? accountUnlock?.cursors ?? [] : [],
+    picksLeft: registered && accountUnlock ? Math.max(0, accountUnlock.picks - accountUnlock.cursors.length) : 0,
+    points: accountUnlock?.points ?? 0, prevPickAt: accountUnlock?.prev ?? 0, nextPickAt: accountUnlock?.next ?? 300,
+    allCursors: registered && !!accountUnlock?.all, unlockKnown: registered && !!accountUnlock,
   };
 }
 /** Called by usePuzzleAccount: the signed-in user's site username, or null for guests. */
@@ -169,8 +178,15 @@ export function setAccountName(name: string | null) {
   profile = compute();
   plisteners.forEach(l => l());
 }
-/** Called by usePuzzleAccount once the server says which cursor this account unlocked. */
-export function setAccountUnlock(u: { cursor: string | null; all: boolean } | null) {
+export type UnlockReply = { cursors?: string[]; cursor?: string | null; all?: boolean; points?: number; picks?: number; next?: number; prev?: number; error?: string };
+/** Server reply -> AccountUnlock (older servers only sent { cursor }). */
+export function toAccountUnlock(d: UnlockReply): AccountUnlock {
+  const cursors = d.cursors ?? (d.cursor ? [d.cursor] : []);
+  return { cursors, all: !!d.all, points: d.points ?? 0, picks: d.picks ?? 1, next: d.next ?? 300, prev: d.prev ?? 0 };
+}
+
+/** Called once the server says which cursors this account unlocked and how many points it has. */
+export function setAccountUnlock(u: AccountUnlock | null) {
   accountUnlock = u;
   profile = compute();
   plisteners.forEach(l => l());
