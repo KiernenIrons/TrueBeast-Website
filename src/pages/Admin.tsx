@@ -1540,7 +1540,7 @@ function TicketsTab() {
     if (q) {
       const words = q.split(/\s+/);
       const hay = [t.id, t.name, t.subject, t.email, t.category, t.description, t.discord,
-        ...(t.responses || []).map((r: any) => r?.message)].filter(Boolean).join(' ').toLowerCase();
+        ...(t.responses || []).map((r: any) => r?.text || r?.message)].filter(Boolean).join(' ').toLowerCase();
       return words.every((w) => hay.includes(w));
     }
     if (filter === 'urgent') return t.priority === 'high' && t.status !== 'resolved';

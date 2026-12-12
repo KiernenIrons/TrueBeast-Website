@@ -7,12 +7,14 @@ import { track } from '@/lib/analytics';
 import { type Product, type ProductVariant, formatMoney, getProduct, percentOff } from '@/lib/shopify';
 import { useShopPublic, dropFor } from '@/lib/shopConfig';
 import { DropHero } from '@/components/merch/DropTeaser';
+import { useLocale } from '@/lib/locale';
 
 function findVariant(product: Product, selected: Record<string, string>): ProductVariant | undefined {
   return product.variants.find((v) => v.selectedOptions.every((o) => selected[o.name] === o.value));
 }
 
 export default function MerchProduct() {
+  const { market } = useLocale(); // currency/market changes re-render (and refetch)
   const { handle = '' } = useParams();
   const { addToCart, busy } = useCart();
 
@@ -45,7 +47,7 @@ export default function MerchProduct() {
       .catch(() => { if (alive) setProduct(null); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-  }, [handle, shop.ready, configured, reloadKey, drop?.released]);
+  }, [handle, shop.ready, configured, reloadKey, drop?.released, market]);
 
   const variant = product ? findVariant(product, selected) : undefined;
 

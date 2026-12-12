@@ -8,6 +8,7 @@ import { DropCountdown, Secret } from '@/components/merch/DropTeaser';
 import type { ShopDrop } from '@/lib/shopConfig';
 import { SITE_CONFIG } from '@/config';
 import { formatMoney, type ProductSummary } from '@/lib/shopify';
+import { useLocale } from '@/lib/locale';
 
 // ---------------------------------------------------------------------------
 // Home page, built from the "Stream Glow" mockup:
@@ -190,6 +191,7 @@ function VideosSection({ slots }: { slots: VideoSlots }) {
 // ---------------------------------------------------------------------------
 
 function MerchTile({ product }: { product: ProductSummary }) {
+  useLocale(); // re-render when the visitor changes currency
   const img = product.images[0];
   return (
     <Link to={`/merch/${product.handle}`} className="group flex flex-col gap-2.5 tb-tile" data-track={`merch_${product.handle}`}>

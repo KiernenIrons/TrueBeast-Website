@@ -9,9 +9,13 @@ import {
   addCartLine,
   updateCartLine,
   formatMoney,
+  formatMoneyExact,
+  isEstimate,
+  updateCartCountry,
 } from '@/lib/shopify';
 import { useAuth } from '@/contexts/AuthContext';
 import { track } from '@/lib/analytics';
+import { useLocale } from '@/lib/locale';
 
 const CART_KEY = 'tb_shop_cart_id';
 
@@ -58,6 +62,15 @@ export function CartProvider({ children }: { children: ReactNode }) {
     if (!id) return;
     fetchCart(id).then(save).catch(() => {});
   }, []);
+
+  // Visitor picked a currency the store sells in (Shopify Markets): move the
+  // cart to that market so its prices and checkout use it.
+  const { market } = useLocale();
+  const cartId = cart?.id;
+  useEffect(() => {
+    if (!cartId) return;
+    updateCartCountry(cartId).then((c) => { if (c) save(c); }).catch(() => {});
+  }, [market, cartId]);
 
   // Lock page scroll while the drawer is open, close it on Escape.
   useEffect(() => {
@@ -135,6 +148,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
 // ---------------------------------------------------------------------------
 
 function CartDrawer() {
+  useLocale(); // re-render when the visitor changes currency
   const { cart, isOpen, busy, error, closeCart, setLineQuantity } = useCart();
   const lines = cart?.lines ?? [];
 
@@ -232,6 +246,11 @@ function CartDrawer() {
               <span className="text-gray-400">Subtotal</span>
               <span className="text-white font-bold text-lg">{formatMoney(cart.subtotal)}</span>
             </div>
+            {isEstimate(cart.subtotal) && (
+              <p className="text-gray-400 text-xs notranslate" translate="no">
+                Prices marked ≈ are converted for you. You&apos;ll pay <strong className="text-gray-200">{formatMoneyExact(cart.subtotal)}</strong> ({cart.subtotal.currencyCode}) at checkout; your bank converts it.
+              </p>
+            )}
             <p className="text-gray-500 text-xs">Shipping and taxes are calculated at checkout.</p>
             <a
               href={cart.checkoutUrl}

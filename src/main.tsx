@@ -8,8 +8,11 @@ import { CartProvider } from './contexts/CartContext'
 import './styles/globals.css'
 import { initAnalytics } from './lib/analytics'
 import { reloadForNewVersion } from './lib/lazyPage'
+import { startTranslation } from './lib/locale'
 
 initAnalytics()
+// Language picked in the flag menu: turn on the translator before React mounts (not on OBS overlays).
+if (!/^\/(overlay|rec)(\/|$)/.test(location.pathname)) startTranslation()
 
 // Vite fires this when a page's code or styles fail to preload, usually because a deploy replaced the files
 window.addEventListener('vite:preloadError', (e) => { if (reloadForNewVersion()) e.preventDefault() })

@@ -5,6 +5,7 @@ import { type ShopDrop, useShopPublic } from '@/lib/shopConfig';
 import { formatMoney, percentOff } from '@/lib/shopify';
 import { SITE_CONFIG } from '@/config';
 import { DiscordIcon } from '@/components/shared/DiscordIcon';
+import { useLocale } from '@/lib/locale';
 
 // ---------------------------------------------------------------------------
 // Scheduled drops (Admin → Store → Schedule release): the product's photo,
@@ -132,6 +133,7 @@ export function DropCard({ drop, onReleased }: { drop: ShopDrop; onReleased?: ()
 
 /** Price line: sale price, the crossed-out "was" price and the % off. */
 function DropPrice({ drop, big }: { drop: ShopDrop; big?: boolean }) {
+  useLocale(); // re-render when the visitor changes currency
   const off = percentOff(drop.price, drop.compareAt);
   return (
     <p className={`flex flex-wrap items-baseline ${big ? 'gap-3 mt-5' : 'gap-2 mt-2'}`}>

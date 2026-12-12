@@ -14,6 +14,7 @@
  */
 
 import { getShopPublic, shopReady } from '@/lib/shopConfig';
+import { convert, getLocale, marketCountry, setMarkets } from '@/lib/locale';
 
 const API_VERSION = '2026-10';
 
@@ -97,7 +98,8 @@ export function percentOff(price: string | number | null | undefined, was: strin
   return p > 0 && w > p ? Math.round((1 - p / w) * 100) : 0;
 }
 
-export function formatMoney(m: Money): string {
+/** The price exactly as Shopify gives it (what checkout charges). */
+export function formatMoneyExact(m: Money): string {
   const n = Number(m.amount);
   try {
     return new Intl.NumberFormat(undefined, {
@@ -110,9 +112,62 @@ export function formatMoney(m: Money): string {
   }
 }
 
+/** True when a price will be shown converted (an estimate) rather than exact. */
+export function isEstimate(m: Money): boolean {
+  return m.currencyCode !== getLocale().currency && convert(Number(m.amount), m.currencyCode) !== null;
+}
+
+/**
+ * The price in the visitor's chosen currency (flag menu). Exact when Shopify
+ * already returned that currency (Markets); otherwise converted with the
+ * day's exchange rate and marked "≈". Components that show prices call
+ * useLocale() so they re-render when the currency changes.
+ */
+export function formatMoney(m: Money): string {
+  const to = getLocale().currency;
+  if (m.currencyCode === to) return formatMoneyExact(m);
+  const v = convert(Number(m.amount), m.currencyCode, to);
+  if (v === null) return formatMoneyExact(m);
+  const big = v >= 1000 || ['JPY', 'KRW', 'HUF', 'INR', 'PHP'].includes(to);
+  const amount = big ? String(Math.round(v)) : v.toFixed(2);
+  return `≈ ${formatMoneyExact({ amount, currencyCode: to })}`;
+}
+
+// Which countries the store sells to (Shopify → Settings → Markets). Asked
+// once per page load; locale.ts uses it to pick a real local-currency market.
+let marketsAsked = false;
+async function loadMarkets() {
+  if (marketsAsked) return;
+  marketsAsked = true;
+  try {
+    const { storeDomain, storefrontToken, apiVersion } = SHOPIFY_CONFIG;
+    const res = await fetch(`https://${storeDomain}/api/${apiVersion}/graphql.json`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Shopify-Storefront-Access-Token': storefrontToken },
+      body: JSON.stringify({ query: '{ localization { availableCountries { isoCode currency { isoCode } } } }' }),
+    });
+    const json = await res.json();
+    const m: Record<string, string> = {};
+    for (const c of json.data?.localization?.availableCountries ?? []) m[c.isoCode] = c.currency.isoCode;
+    setMarkets(m);
+  } catch { /* stay on the store currency */ }
+}
+
+/** Adds @inContext(country) to a named query/mutation so prices come back in that market. */
+function withCountry(query: string): string {
+  return query.replace(/^\s*(query|mutation)\s+(\w+)\s*(?:\(([^)]*)\))?/, (_m, kind, name, vars) =>
+    `${kind} ${name}(${vars ? vars + ', ' : ''}$country: CountryCode) @inContext(country: $country)`);
+}
+
 async function storefront<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
   await shopReady();
   if (!isShopifyConfigured()) throw new Error('Shopify is not configured');
+  await loadMarkets();
+  const country = marketCountry();
+  if (country && /^\s*(query|mutation)\s+\w+/.test(query)) {
+    query = withCountry(query);
+    variables = { ...variables, country };
+  }
   const { storeDomain, storefrontToken, apiVersion } = SHOPIFY_CONFIG;
   const res = await fetch(`https://${storeDomain}/api/${apiVersion}/graphql.json`, {
     method: 'POST',
@@ -256,7 +311,7 @@ export async function createCart(variantId: string, quantity: number, buyerEmail
     {
       input: {
         lines: [{ merchandiseId: variantId, quantity }],
-        ...(buyerEmail ? { buyerIdentity: { email: buyerEmail } } : {}),
+        buyerIdentity: { ...(buyerEmail ? { email: buyerEmail } : {}), ...(marketCountry() ? { countryCode: marketCountry() } : {}) },
       },
     },
   );
@@ -294,6 +349,17 @@ export async function updateCartLine(cartId: string, lineId: string, quantity: n
   );
   firstUserError(data.cartLinesUpdate.userErrors);
   return toCart(data.cartLinesUpdate.cart);
+}
+/** Moves the cart to the visitor's market (currency) so checkout charges in it. */
+export async function updateCartCountry(cartId: string): Promise<Cart | null> {
+  const countryCode = marketCountry() ?? 'IE';
+  const data = await storefront<any>(
+    `mutation Buyer($cartId: ID!, $buyerIdentity: CartBuyerIdentityInput!) {
+      cartBuyerIdentityUpdate(cartId: $cartId, buyerIdentity: $buyerIdentity) { cart { ${CART_FIELDS} } userErrors { message } }
+    }`,
+    { cartId, buyerIdentity: { countryCode } },
+  );
+  return data.cartBuyerIdentityUpdate?.cart ? toCart(data.cartBuyerIdentityUpdate.cart) : null;
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 

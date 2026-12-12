@@ -533,3 +533,11 @@ html.perf-mode * {
   @media (min-width: 2800px) { html.site-scale { font-size: 18px; } }
   @media (min-width: 3400px) { html.site-scale { font-size: 20px; } }
 }
+
+/* Google website translator (flag menu → Language): hide its own bar,
+   tooltips and highlight so the site looks the same, just translated. */
+iframe.skiptranslate, .goog-te-banner-frame, #goog-gt-tt, .goog-te-balloon-frame,
+.goog-te-spinner-pos, .VIpgJd-ZVi9od-ORHb-OEVmcd, .VIpgJd-ZVi9od-aZ2wEe-wOHMyf { display: none !important; }
+html.tb-translated body { top: 0 !important; position: static !important; }
+.goog-text-highlight { background: none !important; box-shadow: none !important; }
+font[style] { background: transparent !important; box-shadow: none !important; }

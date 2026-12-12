@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Shirt } from 'lucide-react';
 import { type ProductSummary, formatMoney, getProducts, percentOff } from '@/lib/shopify';
 import { useShopPublic, type ShopDrop } from '@/lib/shopConfig';
+import { useLocale } from '@/lib/locale';
 
 // ---------------------------------------------------------------------------
 // useProducts: loads the store's products once per page view
@@ -11,6 +12,7 @@ import { useShopPublic, type ShopDrop } from '@/lib/shopConfig';
 let productsPromise: Promise<ProductSummary[]> | null = null;
 
 export function useProducts() {
+  const { market } = useLocale(); // currency/market changes re-render (and refetch)
   const shop = useShopPublic();
   const configured = Boolean(shop.storeDomain && shop.storefrontToken);
   const [products, setProducts] = useState<ProductSummary[]>([]);
@@ -32,7 +34,7 @@ export function useProducts() {
       })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-  }, [configured, shop.ready, reloadKey]);
+  }, [configured, shop.ready, reloadKey, market]);
 
   // Upcoming drops (not yet in the product list: they're unpublished until release).
   const live = new Set(products.map((p) => p.handle));
@@ -48,6 +50,7 @@ export function useProducts() {
 // ---------------------------------------------------------------------------
 
 export function ProductCard({ product }: { product: ProductSummary }) {
+  useLocale(); // re-render when the visitor changes currency
   const [main, alt] = product.images;
 
   return (

@@ -7,6 +7,7 @@ import { DiscordIcon } from '@/components/shared/DiscordIcon';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCart } from '@/contexts/CartContext';
 import AuthModal from '@/components/auth/AuthModal';
+import LocaleMenu from '@/components/layout/LocaleMenu';
 
 // ---------------------------------------------------------------------------
 // Flat, full-width header (Stream Glow mockup): wordmark, text links with the
@@ -269,6 +270,9 @@ export default function Navigation() {
                 Subscribe
               </a>
             </div>
+
+            {/* Language + currency (all screen sizes) */}
+            <LocaleMenu />
 
             {/* Mobile hamburger */}
             <button
