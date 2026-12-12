@@ -1161,9 +1161,40 @@ function SingleButtonEditor({ btn, onChange, onRemove, formCapable }: { btn: But
 // Reactions Editor
 // ═══════════════════════════════════════════════════════════════════════════
 
+// Random reactions: "🎲 Random" fills the list from a pool. Settings (how many,
+// which pool) are remembered per browser.
+const HYPE_EMOJIS = ['🔥', '😍', '🙌', '👀', '💯', '🎉', '❤️', '😎', '🤩', '👏', '⚡', '🚀', '💜', '🧡', '😮', '🥳', '✨', '💪', '🫡', '🤯'];
+type RandomPool = 'server' | 'hype' | 'mix';
+const RANDOM_KEY = 'tb-ann-random-reactions';
+function readRandomPrefs(): { count: number; pool: RandomPool } {
+  try {
+    const p = JSON.parse(localStorage.getItem(RANDOM_KEY) || '{}');
+    return { count: Math.min(10, Math.max(1, Number(p.count) || 4)), pool: (['server', 'hype', 'mix'].includes(p.pool) ? p.pool : 'mix') as RandomPool };
+  } catch { return { count: 4, pool: 'mix' }; }
+}
+function pickRandom<T>(list: T[], n: number): T[] {
+  const a = [...list];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1);
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a.slice(0, n);
+}
+
 function ReactionsEditor({ reactions, onChange }: { reactions: string[]; onChange: (u: string[]) => void }) {
   const bot = useContext(BotCtx);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [rnd, setRnd] = useState(readRandomPrefs);
+  const setPrefs = (p: Partial<typeof rnd>) => {
+    const next = { ...rnd, ...p };
+    setRnd(next);
+    try { localStorage.setItem(RANDOM_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+  };
+  const roll = () => {
+    const server = bot.emojis.map((e) => `${e.name}:${e.id}`);
+    const pool = rnd.pool === 'server' ? server : rnd.pool === 'hype' ? HYPE_EMOJIS : [...server, ...HYPE_EMOJIS];
+    onChange(pickRandom(pool.length ? pool : HYPE_EMOJIS, Math.min(rnd.count, MAX_REACTIONS)));
+  };
   const add = (emoji: string) => { if (reactions.length < MAX_REACTIONS && !reactions.includes(emoji)) onChange([...reactions, emoji]); };
   const remove = (i: number) => onChange(reactions.filter((_, idx) => idx !== i));
 
@@ -1181,6 +1212,25 @@ function ReactionsEditor({ reactions, onChange }: { reactions: string[]; onChang
     <div>
       <div className="flex items-center justify-between mb-2">
         <label className={subLbl + ' mb-0'}>Auto Reactions ({reactions.length}/{MAX_REACTIONS})</label>
+        <div className="flex items-center gap-1.5 text-xs">
+          <select value={rnd.count} onChange={(e) => setPrefs({ count: Number(e.target.value) })} title="How many random reactions"
+            className="bg-white/5 border border-white/10 rounded-lg px-1.5 py-1 text-gray-300 cursor-pointer">
+            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => <option key={n} value={n} className="bg-gray-900">{n}</option>)}
+          </select>
+          <select value={rnd.pool} onChange={(e) => setPrefs({ pool: e.target.value as RandomPool })} title="Pick from"
+            className="bg-white/5 border border-white/10 rounded-lg px-1.5 py-1 text-gray-300 cursor-pointer">
+            <option value="mix" className="bg-gray-900">Server + hype</option>
+            <option value="server" className="bg-gray-900">Server emojis</option>
+            <option value="hype" className="bg-gray-900">Hype emojis</option>
+          </select>
+          <button type="button" onClick={roll} title="Replace the reactions with random ones (click again to re-roll)"
+            className="inline-flex items-center gap-1 bg-white/5 border border-white/10 rounded-lg px-2.5 py-1 text-gray-300 hover:text-green-400 hover:border-green-500/30 transition-colors cursor-pointer">
+            🎲 Random
+          </button>
+          {reactions.length > 0 && (
+            <button type="button" onClick={() => onChange([])} className="text-gray-500 hover:text-red-400 px-1 cursor-pointer">Clear</button>
+          )}
+        </div>
       </div>
       <div className="flex flex-wrap gap-1.5 items-center">
         {reactions.map((r, i) => (
