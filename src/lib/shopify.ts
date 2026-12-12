@@ -190,7 +190,7 @@ export async function getProduct(handle: string): Promise<Product | null> {
     ...toSummary(p),
     images: p.gallery?.nodes?.length ? p.gallery.nodes : p.images.nodes,
     descriptionHtml: p.descriptionHtml ?? '',
-    options: p.options.map((o: any) => ({ name: o.name, values: o.optionValues.map((v: any) => v.name) })),
+    options: p.options.map((o: any) => ({ name: o.name, values: sortSizes(o.optionValues.map((v: any) => v.name)) })),
     variants: p.variants.nodes,
   };
 }
@@ -290,3 +290,12 @@ export async function updateCartLine(cartId: string, lineId: string, quantity: n
   return toCart(data.cartLinesUpdate.cart);
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
+
+// Shopify keeps option values in the order they were added (S added last ends up
+// after 2XL). Put clothing sizes in size order; anything else keeps its order.
+const SIZE_ORDER = ['XXS', 'XS', 'S', 'M', 'L', 'XL', '2XL', 'XXL', '3XL', 'XXXL', '4XL', '5XL'];
+function sortSizes(values: string[]): string[] {
+  const rank = (v: string) => SIZE_ORDER.indexOf(v.trim().toUpperCase());
+  if (!values.length || !values.every((v) => rank(v) >= 0)) return values;
+  return [...values].sort((a, b) => rank(a) - rank(b));
+}
