@@ -1,13 +1,8 @@
 # To do
 
-## Giveaways managed from the admin panel (added 2026-12-12)
+## Giveaways: maybe later
 
-Kiernen wants to run giveaways from the admin panel instead of editing `SITE_CONFIG.giveaways` in `src/config.ts` and redeploying.
-
-- New Admin tab (Site group), its own perm key: add, edit, end and delete giveaways (item, description, image upload, date, status open / upcoming / ended, entry link, winner)
-- Move the list from `config.ts` to Firestore (e.g. `siteSettings/giveaways` or a `giveaways` collection, public read, admin write; add the rule to `firestore.rules`); `/giveaways` and the home page read it, with the current config entries as the starting data
-- Pick a winner in the panel and announce it (could use an Announcements template)
-- Optional: entries collected on the site or through a Discord button instead of Gleam
+Admin -> Giveaways is built (2026-12-12). Possible extras: announce the winner on Discord from the tab (once an Announcements template exists for it), and collecting entries on the site or with a Discord button instead of Gleam.
 
 ## Merch drop announcement template (waiting on Kiernen)
 

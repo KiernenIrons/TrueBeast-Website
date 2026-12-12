@@ -245,8 +245,9 @@ export const SITE_CONFIG: SiteConfig = {
     ],
 
     // -----------------------------------------------------------------------
-    // GIVEAWAYS -- Giveaways page (truebeast.io/giveaways/)
-    // Add an entry for each giveaway. Images go in assets/images/winners/.
+    // GIVEAWAYS -- now managed in Admin -> Giveaways (Firestore siteSettings/giveaways,
+    // src/lib/giveaways.ts). This list is only the starting data / fallback until the first save there.
+    // Images go in assets/images/winners/.
     // status options: 'open' | 'upcoming' | 'ended'
     // Leave winner as '' if status is 'open' or 'upcoming' -- shows "Winner TBD"
     // -----------------------------------------------------------------------

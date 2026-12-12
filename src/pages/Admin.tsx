@@ -34,8 +34,9 @@ import RecordingsTab from './admin/RecordingsTab';
 import SiteSettingsTab from './admin/SiteSettingsTab';
 import AnalyticsTab from './admin/AnalyticsTab';
 import StoreTab from './admin/StoreTab';
+import GiveawaysTab from './admin/GiveawaysTab';
 import { ANALYTICS_OPTOUT_KEY, setAnalyticsOptOut } from '@/lib/analytics';
-import { Settings as SettingsIcon, PanelLeftClose, PanelLeftOpen, ShoppingBag as ShopIcon } from 'lucide-react';
+import { Settings as SettingsIcon, PanelLeftClose, PanelLeftOpen, ShoppingBag as ShopIcon, Gift as GiftIcon } from 'lucide-react';
 import { Tabs, TabList, TabPanel, Tab } from '@/components/application/tabs/tabs';
 import { Button } from '@/components/base/buttons/button';
 import { GlassCard } from '@/components/shared/GlassCard';
@@ -1908,9 +1909,9 @@ function ReviewsTab() {
 // Admin Management Tab
 // ═══════════════════════════════════════════════════════════════════════════
 
-const PERM_KEYS = ['announcementsV2', 'rolePickers', 'discordCards', 'cardMaker', 'tickets', 'reviews', 'analytics', 'merch', 'adminManagement'] as const;
-const PERM_LABELS: Record<string, string> = { announcementsV2: 'Announcements', rolePickers: 'Role Pickers', discordCards: 'Discord Cards', cardMaker: 'Card Maker', tickets: 'Tickets', reviews: 'Reviews', analytics: 'Analytics', merch: 'Store', adminManagement: 'Admin Mgmt' };
-const PERM_COLORS: Record<string, string> = { merch: 'text-orange-400 bg-orange-500/10 border-orange-500/20', announcements: 'text-indigo-400 bg-indigo-500/10 border-indigo-500/20', announcementsV2: 'text-purple-400 bg-purple-500/10 border-purple-500/20', rolePickers: 'text-cyan-400 bg-cyan-500/10 border-cyan-500/20', discordCards: 'text-sky-400 bg-sky-500/10 border-sky-500/20', cardMaker: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20', tickets: 'text-blue-400 bg-blue-500/10 border-blue-500/20', reviews: 'text-green-400 bg-green-500/10 border-green-500/20', analytics: 'text-yellow-400 bg-yellow-500/10 border-yellow-500/20', adminManagement: 'text-violet-400 bg-violet-500/10 border-violet-500/20' };
+const PERM_KEYS = ['announcementsV2', 'rolePickers', 'discordCards', 'cardMaker', 'tickets', 'reviews', 'analytics', 'merch', 'giveaways', 'adminManagement'] as const;
+const PERM_LABELS: Record<string, string> = { announcementsV2: 'Announcements', rolePickers: 'Role Pickers', discordCards: 'Discord Cards', cardMaker: 'Card Maker', tickets: 'Tickets', reviews: 'Reviews', analytics: 'Analytics', merch: 'Store', giveaways: 'Giveaways', adminManagement: 'Admin Mgmt' };
+const PERM_COLORS: Record<string, string> = { merch: 'text-orange-400 bg-orange-500/10 border-orange-500/20', giveaways: 'text-pink-400 bg-pink-500/10 border-pink-500/20', announcements: 'text-indigo-400 bg-indigo-500/10 border-indigo-500/20', announcementsV2: 'text-purple-400 bg-purple-500/10 border-purple-500/20', rolePickers: 'text-cyan-400 bg-cyan-500/10 border-cyan-500/20', discordCards: 'text-sky-400 bg-sky-500/10 border-sky-500/20', cardMaker: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20', tickets: 'text-blue-400 bg-blue-500/10 border-blue-500/20', reviews: 'text-green-400 bg-green-500/10 border-green-500/20', analytics: 'text-yellow-400 bg-yellow-500/10 border-yellow-500/20', adminManagement: 'text-violet-400 bg-violet-500/10 border-violet-500/20' };
 
 function AdminManagementTab() {
   const { user } = useAuth();
@@ -5955,6 +5956,7 @@ const TAB_ITEMS = [
   { id: 'analytics',        label: 'Analytics',        permKey: 'analytics',       group: 'Insights', blurb: 'Visits and activity across the site.' },
   { id: 'recordings',       label: 'Recordings',       permKey: 'recordings',      group: 'Insights', blurb: 'Voice chat recordings made by the bot.', superOnly: true }, // the bot's admin API only trusts the super admin
   { id: 'store',            label: 'Store',            permKey: 'merch',           group: 'Site', blurb: 'Products, release countdowns, discounts and orders.' },
+  { id: 'giveaways',        label: 'Giveaways',        permKey: 'giveaways',       group: 'Site', blurb: 'Add, open and end giveaways, and pick winners.' },
   { id: 'admin',            label: 'Admin',            permKey: 'adminManagement', group: 'Site', blurb: 'Who can use the admin panel, and what they can see.' },
   { id: 'site-settings',    label: 'Site Settings',    permKey: 'siteSettings',    group: 'Site', blurb: 'Seasonal effects and site-wide switches.', superOnly: true }, // Kiernen only (firestore.rules: isSuperAdmin)
 ];
@@ -5974,6 +5976,7 @@ const TAB_PANELS: Record<string, () => React.ReactNode> = {
   'admin':            () => <AdminManagementTab />,
   'site-settings':    () => <SiteSettingsTab />,
   'store':            () => <StoreTab />,
+  'giveaways':        () => <GiveawaysTab />,
 };
 
 function AdminDashboard() {
@@ -6071,6 +6074,7 @@ function AdminDashboard() {
     'admin':            <Users01 className={ic} />,
     'site-settings':    <SettingsIcon className={ic} />,
     'store':            <ShopIcon className={ic} />,
+    'giveaways':        <GiftIcon className={ic} />,
   };
 
   const current = visibleTabs.find((t) => t.id === activeTab) ?? visibleTabs[0];

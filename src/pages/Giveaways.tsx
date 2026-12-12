@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Trophy, Gift, ExternalLink, Users, Sparkles, Clock, ArrowRight } from 'lucide-react';
 import PageLayout from '@/components/layout/PageLayout';
 import { SITE_CONFIG, type Giveaway } from '@/config';
+import { useGiveaways, giveawayImageSrc } from '@/lib/giveaways';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -66,7 +67,7 @@ function sortGiveaways(list: Giveaway[]): Giveaway[] {
 // ---------------------------------------------------------------------------
 
 function FeaturedGiveaway({ g }: { g: Giveaway }) {
-  const imgSrc = g.image ? `/${g.image}` : null;
+  const imgSrc = giveawayImageSrc(g.image);
   const dateStr = formatDate(g.date);
 
   return (
@@ -157,7 +158,7 @@ function FeaturedGiveaway({ g }: { g: Giveaway }) {
 
 function GiveawayCard({ g }: { g: Giveaway }) {
   const meta = STATUS_META[g.status] ?? STATUS_META.ended;
-  const imgSrc = g.image ? `/${g.image}` : null;
+  const imgSrc = giveawayImageSrc(g.image);
   const dateStr = formatDate(g.date);
 
   return (
@@ -247,7 +248,8 @@ function GiveawayCard({ g }: { g: Giveaway }) {
 export default function Giveaways() {
   const [activeFilter, setActiveFilter] = useState('all');
 
-  const allGiveaways = sortGiveaways(SITE_CONFIG.giveaways ?? []);
+  const { list } = useGiveaways();
+  const allGiveaways = sortGiveaways(list);
   const openGiveaways = allGiveaways.filter((g) => g.status === 'open');
   const nonOpenGiveaways = allGiveaways.filter((g) => g.status !== 'open');
 

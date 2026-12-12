@@ -182,7 +182,10 @@ service cloud.firestore {
     // Site-wide feature toggles (Admin → Site Settings). Everyone reads, only Kiernen writes.
     match /siteSettings/{doc} {
       allow read:  if true;
-      allow write: if isSuperAdmin();
+      allow write: if isSuperAdmin()
+        // Admin -> Giveaways: admins with the Giveaways permission may edit the giveaway list
+        || (doc == 'giveaways' && isAdmin()
+            && get(roleDoc()).data.get('permissions', {}).get('giveaways', false) == true);
     }
     match /botConfig/{doc} {
       // The home page reads the latest-videos list without signing in.
