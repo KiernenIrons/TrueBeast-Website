@@ -209,6 +209,7 @@ service cloud.firestore {
     match /discordCards/{id} {
       allow read, write: if isAdmin();
     }
+    // Saved announcement drafts (Admin → Announcements → Drafts, kind 'v2draft')
     match /announceDrafts/{id} {
       allow read, write: if isAdmin();
     }

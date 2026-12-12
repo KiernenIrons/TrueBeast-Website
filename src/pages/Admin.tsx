@@ -41,7 +41,7 @@ import { Button } from '@/components/base/buttons/button';
 import { GlassCard } from '@/components/shared/GlassCard';
 import PageLayout from '@/components/layout/PageLayout';
 import { useAuth } from '@/contexts/AuthContext';
-import { FirebaseDB, type CardSaveRecord, type AnnouncementHistoryRecord, type AnnouncementTemplateRecord } from '@/lib/firebase';
+import { FirebaseDB, type CardSaveRecord, type AnnouncementHistoryRecord, type AnnouncementTemplateRecord, type AnnouncementDraftRecord } from '@/lib/firebase';
 import { SITE_CONFIG } from '@/config';
 import { UNICODE_EMOJI, emojiMatchesSearch } from '@/data/emojis';
 import CardFace from '@/cards/CardFace';
@@ -1382,222 +1382,6 @@ function SelectMenuResponsesButton({ entry }: { entry: HistEntryV2 }) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Announcements Tab
-// ═══════════════════════════════════════════════════════════════════════════
-
-function AnnouncementsTab() {
-  const bot = useContext(BotCtx);
-  const [channelId, setChannelId] = useState(() => localStorage.getItem(CHANNEL_KEY) ?? '');
-  const [state, setState] = useState<ComposerState>(emptyState);
-  const [sending, setSending] = useState(false);
-  const [feedback, setFeedback] = useState<Feedback>(null);
-  const [showHistory, setShowHistory] = useState(false);
-  const [histEntries, setHistEntries] = useState<HistEntryV1[]>([]);
-
-  useEffect(() => { if (channelId) localStorage.setItem(CHANNEL_KEY, channelId); }, [channelId]);
-  useEffect(() => { if (!feedback) return; const t = setTimeout(() => setFeedback(null), 5000); return () => clearTimeout(t); }, [feedback]);
-  useEffect(() => { FirebaseDB.getAnnouncementHistory('v1').then((entries) => setHistEntries(entries as unknown as HistEntryV1[])).catch(() => {}); }, []);
-
-  const setContent = (content: string) => setState((s) => ({ ...s, content }));
-  const updateEmbed = (i: number, e: EmbedData) => setState((s) => ({ ...s, embeds: s.embeds.map((x, idx) => idx === i ? e : x) }));
-  const removeEmbed = (i: number) => setState((s) => ({ ...s, embeds: s.embeds.filter((_, idx) => idx !== i) }));
-  const toggleEmbed = (i: number) => setState((s) => ({ ...s, embeds: s.embeds.map((e, idx) => idx === i ? { ...e, _open: !e._open } : e) }));
-  const addEmbed = () => { if (state.embeds.length < MAX_EMBEDS) setState((s) => ({ ...s, embeds: [...s.embeds, newEmbed()] })); };
-  const updateRow = (ri: number, r: ButtonData[]) => setState((s) => ({ ...s, components: s.components.map((x, i) => i === ri ? r : x) }));
-  const removeRow = (ri: number) => setState((s) => ({ ...s, components: s.components.filter((_, i) => i !== ri) }));
-  const addRow = () => { if (state.components.length < MAX_ROWS) setState((s) => ({ ...s, components: [...s.components, [newButton()]] })); };
-  const setReactions = (reactions: string[]) => setState((s) => ({ ...s, reactions }));
-
-  const handleClear = () => { if (!hasAnyContent(state) || window.confirm('Clear all fields?')) { setState(emptyState()); setFeedback(null); } };
-
-  const handleLoadPreset = (preset: ComposerState) => {
-    const embeds = (preset.embeds || [newEmbed()]).map((e) => ({
-      ...newEmbed(), ...e, _id: e._id || uid(), _open: true,
-      author: { ...newEmbed().author, ...(e.author || {}) },
-      footer: { ...newEmbed().footer, ...(e.footer || {}) },
-      fields: (e.fields || []).map((f) => ({ name: f.name || '', value: f.value || '', inline: !!f.inline })),
-    }));
-    setState({ content: preset.content || '', embeds, components: preset.components || [], reactions: preset.reactions || [] });
-  };
-
-  const base = SITE_CONFIG.email.workerUrl.replace(/\/+$/, '');
-
-  const handleSend = async () => {
-    if (!channelId) { setFeedback({ type: 'error', message: 'Select a channel first.' }); return; }
-    if (!hasAnyContent(state)) { setFeedback({ type: 'error', message: 'Add some content before sending.' }); return; }
-    setSending(true); setFeedback(null);
-    try {
-      const payload = buildPayload(state);
-      const reactions = state.reactions.map(formatReaction);
-      const res = await fetch(base + '/discord/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ channelId, payload, reactions }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        // Build a helpful error message from Discord's response
-        let errMsg = data?.message || data?.error || `Discord error (${res.status})`;
-        if (data?.errors) errMsg += ' — ' + JSON.stringify(data.errors);
-        throw new Error(errMsg);
-      }
-
-      // Save to Firestore for homepage
-      try {
-        const firstEmbed = state.embeds[0];
-        await FirebaseDB.saveAnnouncement({
-          title: firstEmbed?.title || 'Announcement',
-          body: firstEmbed?.description || state.content,
-          content: state.content,
-          embeds: (payload.embeds as Record<string, unknown>[]) || [],
-        });
-      } catch { console.warn('Firestore save failed'); }
-
-      const reactionErrors = data._reactionErrors;
-      const ch = bot.channels.find((c) => c.id === channelId);
-      const entry: HistEntryV1 = { id: uid(), ts: Date.now(), channelId, channelName: ch?.name || channelId, state: JSON.parse(JSON.stringify(state)) };
-      FirebaseDB.saveAnnouncementHistoryEntry('v1', entry as unknown as AnnouncementHistoryRecord).catch((err) => console.error('Failed to sync history to Firestore:', err));
-      setHistEntries((prev) => [entry, ...prev].slice(0, MAX_HIST));
-      setFeedback({
-        type: 'success',
-        message: reactionErrors?.length
-          ? `Sent! (${reactionErrors.length} reaction(s) failed)`
-          : 'Announcement sent successfully!',
-      });
-    } catch (err: any) {
-      setFeedback({ type: 'error', message: err?.message ?? 'Failed to send.' });
-    } finally { setSending(false); }
-  };
-
-  return (
-    <div className="grid grid-cols-1 lg:grid-cols-[1fr_0.82fr] gap-6 items-start">
-      {showHistory && (
-        <HistoryPanel<HistEntryV1>
-          kind="v1" entries={histEntries}
-          onRestore={(e) => { setState(e.state); setChannelId(e.channelId); }}
-          onClose={() => setShowHistory(false)}
-          renderPreview={(e) => e.state.embeds[0]?.title || e.state.content.slice(0, 80) || '(no content)'}
-        />
-      )}
-      <div className="space-y-4">
-        <GlassCard className="p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-lg font-semibold font-display text-white flex items-center gap-2">
-              <Bell01 className="w-5 h-5 text-green-400" /> Compose Announcement
-            </h3>
-            <button type="button" onClick={() => setShowHistory(true)}
-              className="flex items-center gap-1.5 text-xs text-gray-400 hover:text-gray-200 bg-white/5 hover:bg-white/10 border border-white/10 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer">
-              <RefreshCw01 className="w-3 h-3" /> History {histEntries.length > 0 && <span className="bg-white/10 text-gray-300 text-[10px] px-1.5 py-0.5 rounded-full">{histEntries.length}</span>}
-            </button>
-          </div>
-
-          {/* Bot status + Channel picker */}
-          <div className="flex items-center gap-3 flex-wrap">
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-gray-400">Bot:</span>
-              {bot.loading ? (
-                <span className="text-xs text-yellow-400">Connecting...</span>
-              ) : bot.ready ? (
-                <span className="text-xs text-green-400 flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 bg-green-500 rounded-full" /> Ready
-                </span>
-              ) : (
-                <span className="text-xs text-gray-500">Not connected</span>
-              )}
-              <button type="button" onClick={bot.fetch} disabled={bot.loading}
-                className="text-xs text-gray-400 hover:text-gray-300 transition-colors cursor-pointer">
-                <RefreshCw01 className={`w-3 h-3 ${bot.loading ? 'animate-spin' : ''}`} />
-              </button>
-            </div>
-            <div className="flex-1 min-w-[200px]">
-              <select value={channelId} onChange={(e) => setChannelId(e.target.value)}
-                className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none focus:ring-2 focus:ring-green-500/50 cursor-pointer appearance-none">
-                <option value="" className="bg-[#1e1f22]">— Select channel —</option>
-                {bot.channels.map((c) => (
-                  <option key={c.id} value={c.id} className="bg-[#1e1f22]">
-                    {c.type === 5 ? '📢' : '#'} {c.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <hr className="border-white/5" />
-
-          {/* Message Content with rich picker */}
-          <RichTextarea value={state.content} onChange={setContent} label="Message Content" placeholder="Text above the embed (supports Discord markdown)..." rows={3} />
-
-          {/* Embeds */}
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <label className={lbl + ' mb-0'}>Embeds ({state.embeds.length}/{MAX_EMBEDS})</label>
-              {state.embeds.length < MAX_EMBEDS && (
-                <button type="button" onClick={addEmbed} className="text-xs text-green-400 hover:text-green-300 flex items-center gap-1 transition-colors cursor-pointer"><Plus className="w-3 h-3" /> Add Embed</button>
-              )}
-            </div>
-            <div className="space-y-3">
-              {state.embeds.map((embed, i) => (
-                <EmbedEditor key={embed._id} embed={embed} index={i} total={state.embeds.length} onChange={(u) => updateEmbed(i, u)} onRemove={() => removeEmbed(i)} onToggle={() => toggleEmbed(i)} />
-              ))}
-            </div>
-          </div>
-        </GlassCard>
-
-        {/* Link Buttons */}
-        <GlassCard className="p-5 space-y-3">
-          <div className="flex items-center justify-between">
-            <h4 className="text-sm font-semibold text-gray-300 flex items-center gap-1.5"><Link01 className="w-4 h-4 text-gray-400" /> Link Buttons ({state.components.length}/{MAX_ROWS})</h4>
-            {state.components.length < MAX_ROWS && <button type="button" onClick={addRow} className="text-xs text-green-400 hover:text-green-300 flex items-center gap-1 transition-colors cursor-pointer"><Plus className="w-3 h-3" /> Add Row</button>}
-          </div>
-          {state.components.length === 0 && <p className="text-gray-600 text-xs italic">No button rows</p>}
-          {state.components.map((row, ri) => <ButtonRowEditor key={ri} row={row} rowIndex={ri} onChange={(u) => updateRow(ri, u)} onRemoveRow={() => removeRow(ri)} />)}
-        </GlassCard>
-
-        <GlassCard className="p-5"><ReactionsEditor reactions={state.reactions} onChange={setReactions} /></GlassCard>
-        <GlassCard className="p-5"><PresetManager state={state} onLoad={handleLoadPreset} /></GlassCard>
-      </div>
-
-      {/* Preview + Send/Clear */}
-      <div className="lg:sticky lg:top-28 space-y-4">
-        <GlassCard className="p-5">
-          <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">Live Preview</h3>
-          <div className="bg-[#36393f] rounded-lg p-4 min-h-[200px]">
-            <div className="flex items-center gap-2 mb-3">
-              <div className="w-8 h-8 rounded-full bg-green-500 flex items-center justify-center text-white text-xs font-bold flex-shrink-0">TB</div>
-              <div>
-                <span className="text-white text-sm font-semibold">TrueBeast</span>
-                <span className="ml-1.5 bg-[#5865f2] text-[10px] font-semibold text-white px-1 py-px rounded">BOT</span>
-              </div>
-            </div>
-            <DiscordPreview state={state} />
-          </div>
-        </GlassCard>
-
-        {/* Send / Clear */}
-        <div className="space-y-3">
-          {feedback && <div className={`rounded-xl px-4 py-3 text-sm ${feedback.type === 'success' ? 'bg-green-500/10 border border-green-500/20 text-green-400' : 'bg-red-500/10 border border-red-500/20 text-red-400'}`}>{feedback.message}</div>}
-          <div className="flex items-center gap-3">
-            <button type="button" disabled={sending} onClick={handleClear}
-              className="flex-1 flex items-center justify-center gap-2 py-3 px-5 rounded-xl text-sm font-semibold border border-red-500/20 bg-red-500/5 text-red-400 hover:bg-red-500/10 hover:border-red-500/30 disabled:opacity-50 transition-all cursor-pointer">
-              <Trash01 className="w-4 h-4" /> Clear All
-            </button>
-            <button type="button" disabled={sending || !hasAnyContent(state) || !channelId} onClick={handleSend}
-              className="flex-[2] flex items-center justify-center gap-2 py-3 px-6 rounded-xl text-sm font-bold bg-green-600 hover:bg-green-500 text-white shadow-lg shadow-green-600/20 hover:shadow-green-500/30 disabled:opacity-40 disabled:shadow-none transition-all cursor-pointer">
-              {sending ? (
-                <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-              ) : (
-                <Send01 className="w-4 h-4" />
-              )}
-              {sending ? 'Sending...' : 'Send Announcement'}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
 // Tickets Tab
 // ═══════════════════════════════════════════════════════════════════════════
 
@@ -2124,8 +1908,8 @@ function ReviewsTab() {
 // Admin Management Tab
 // ═══════════════════════════════════════════════════════════════════════════
 
-const PERM_KEYS = ['announcements', 'announcementsV2', 'rolePickers', 'discordCards', 'cardMaker', 'tickets', 'reviews', 'analytics', 'merch', 'adminManagement'] as const;
-const PERM_LABELS: Record<string, string> = { announcements: 'Announcements', announcementsV2: 'Announcements v2', rolePickers: 'Role Pickers', discordCards: 'Discord Cards', cardMaker: 'Card Maker', tickets: 'Tickets', reviews: 'Reviews', analytics: 'Analytics', merch: 'Store', adminManagement: 'Admin Mgmt' };
+const PERM_KEYS = ['announcementsV2', 'rolePickers', 'discordCards', 'cardMaker', 'tickets', 'reviews', 'analytics', 'merch', 'adminManagement'] as const;
+const PERM_LABELS: Record<string, string> = { announcementsV2: 'Announcements', rolePickers: 'Role Pickers', discordCards: 'Discord Cards', cardMaker: 'Card Maker', tickets: 'Tickets', reviews: 'Reviews', analytics: 'Analytics', merch: 'Store', adminManagement: 'Admin Mgmt' };
 const PERM_COLORS: Record<string, string> = { merch: 'text-orange-400 bg-orange-500/10 border-orange-500/20', announcements: 'text-indigo-400 bg-indigo-500/10 border-indigo-500/20', announcementsV2: 'text-purple-400 bg-purple-500/10 border-purple-500/20', rolePickers: 'text-cyan-400 bg-cyan-500/10 border-cyan-500/20', discordCards: 'text-sky-400 bg-sky-500/10 border-sky-500/20', cardMaker: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20', tickets: 'text-blue-400 bg-blue-500/10 border-blue-500/20', reviews: 'text-green-400 bg-green-500/10 border-green-500/20', analytics: 'text-yellow-400 bg-yellow-500/10 border-yellow-500/20', adminManagement: 'text-violet-400 bg-violet-500/10 border-violet-500/20' };
 
 function AdminManagementTab() {
@@ -4883,333 +4667,25 @@ function V2Preview({ state }: { state: V2State }) {
   );
 }
 
-const V2_TEMPLATES: { id: string; label: string; desc: string; emoji: string; accentColor: string; make: () => V2Block[] }[] = [
-  {
-    id: 'quest', label: 'Quest / Event', desc: 'Hero image, info fields, tasks, rewards with icon', emoji: '⚔️',
-    accentColor: '#5865f2',
-    make: () => [
-      { id: uid(), kind: 'text',    content: '## New Quest — **Title Here**' },
-      { id: uid(), kind: 'media_gallery', items: [{ url: '', description: '' }] },
-      { id: uid(), kind: 'separator', divider: true, spacing: 1 },
-      { id: uid(), kind: 'text',    content: '## Quest Info' },
-      { id: uid(), kind: 'fields',  items: [{ key: 'Duration', value: 'MM/DD/YYYY – MM/DD/YYYY' }, { key: 'Platform', value: 'Cross Platform' }, { key: 'Game', value: '' }, { key: 'Features', value: '' }] },
-      { id: uid(), kind: 'separator', divider: true, spacing: 1 },
-      { id: uid(), kind: 'text',    content: '## Tasks\nUser must complete any of the following tasks\n- Play on desktop (15 minutes)\n- Play on console (15 minutes)' },
-      { id: uid(), kind: 'separator', divider: true, spacing: 1 },
-      { id: uid(), kind: 'section', texts: ['## Rewards\n**Reward Type**: Virtual Currency\n**Name**: 700 Orbs\n**Amount**: 700'], accessoryType: 'none', thumbnailUrl: '', thumbnailAlt: 'Reward icon', accessoryButton: newButton() },
-    ],
-  },
-  {
-    id: 'quest-card', label: 'Quest Card', desc: 'Compact card — title + description, image on the right, button below', emoji: '🎯',
-    accentColor: '#5865f2',
-    make: () => [
-      { id: uid(), kind: 'section', texts: ['## Quest Title Here', 'Short description of the quest goes here — what to do and what you get for it.'], accessoryType: 'button', thumbnailUrl: '', thumbnailAlt: 'Quest icon', accessoryButton: { ...newButton(), label: 'View Quest', url: '' } },
-    ],
-  },
-  {
-    id: 'giveaway', label: 'Giveaway', desc: 'Prize info, rules, and entry button', emoji: '🎁',
-    accentColor: '#57f287',
-    make: () => [
-      { id: uid(), kind: 'text',    content: '## 🎁 Giveaway — **Prize Name**' },
-      { id: uid(), kind: 'separator', divider: true, spacing: 1 },
-      { id: uid(), kind: 'fields',  items: [{ key: 'Prize', value: '' }, { key: 'Winners', value: '1' }, { key: 'Ends', value: 'MM/DD/YYYY' }, { key: 'Hosted by', value: '@TrueBeast' }] },
-      { id: uid(), kind: 'separator', divider: true, spacing: 1 },
-      { id: uid(), kind: 'text',    content: '## How to Enter\n- Follow the instructions below\n- Complete any required tasks\n- Good luck!' },
-      { id: uid(), kind: 'buttons', row: [{ ...newButton(), label: 'Enter Giveaway', url: '' }] },
-    ],
-  },
-  {
-    id: 'update', label: 'Server Update', desc: 'Simple update with text sections', emoji: '📢',
-    accentColor: '#ed4245',
-    make: () => [
-      { id: uid(), kind: 'text',    content: '## Server Update' },
-      { id: uid(), kind: 'separator', divider: true, spacing: 1 },
-      { id: uid(), kind: 'text',    content: '### What\'s New\nWrite your update content here. Supports **bold**, *italic*, and other Discord markdown.' },
-      { id: uid(), kind: 'separator', divider: false, spacing: 2 },
-      { id: uid(), kind: 'text',    content: '### Changes\n- Change one\n- Change two\n- Change three' },
-      { id: uid(), kind: 'separator', divider: true, spacing: 1 },
-      { id: uid(), kind: 'buttons', row: [{ ...newButton(), label: 'Learn More', url: '' }] },
-    ],
-  },
-  {
-    id: 'news', label: 'News / Patch Notes', desc: 'Hero image + multi-section article layout', emoji: '📰',
-    accentColor: '#fee75c',
-    make: () => [
-      { id: uid(), kind: 'text',    content: '## News Title' },
-      { id: uid(), kind: 'media_gallery', items: [{ url: '', description: '' }] },
-      { id: uid(), kind: 'separator', divider: true, spacing: 1 },
-      { id: uid(), kind: 'text',    content: '### Overview\nIntroductory paragraph goes here.' },
-      { id: uid(), kind: 'separator', divider: false, spacing: 2 },
-      { id: uid(), kind: 'text',    content: '### Details\n- Point one\n- Point two\n- Point three' },
-      { id: uid(), kind: 'separator', divider: true, spacing: 1 },
-      { id: uid(), kind: 'buttons', row: [{ ...newButton(), label: 'Read More', url: '' }] },
-    ],
-  },
-];
+// Discord channel the "Send test" button posts to (#testing).
+const ANNOUNCE_TEST_CHANNEL_ID = '1486021237548257330';
 
-// ── New Post auto-fill ─────────────────────────────────────────────────────
-// YouTube is fetched via the Data API; Instagram + TikTok links are pasted because neither
-// exposes a public feed without login (and pasting means trial reels never sneak in).
-// The thumbnail always comes from YouTube — i.ytimg.com URLs never expire, unlike IG/TikTok CDN links.
-interface YtUpload { id: string; title: string; publishedAt: string; isShort: boolean }
-type NewPostLinks = { instagram: string; tiktok: string; youtube: string };
-
-function parseIsoDuration(iso?: string) {
-  const m = iso?.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
-  return m ? (+(m[1] || 0)) * 3600 + (+(m[2] || 0)) * 60 + (+(m[3] || 0)) : 0;
-}
-
-async function fetchRecentYtUploads(): Promise<YtUpload[]> {
-  const cfg = SITE_CONFIG.youtube;
-  const uploadsId = cfg.channelId.replace(/^UC/, 'UU');
-  const pl = await fetch(`https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,contentDetails&playlistId=${uploadsId}&maxResults=10&key=${cfg.apiKey}`).then((r) => r.json());
-  if (pl.error) throw new Error(pl.error.message || 'YouTube API error');
-  const items: any[] = pl.items || [];
-  if (!items.length) return [];
-  const vd = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=contentDetails,liveStreamingDetails&id=${items.map((it) => it.contentDetails.videoId).join(',')}&key=${cfg.apiKey}`).then((r) => r.json());
-  if (vd.error) throw new Error(vd.error.message || 'YouTube API error');
-  const details = new Map<string, any>((vd.items || []).map((v: any) => [v.id, v]));
-  return items
-    .filter((it) => details.has(it.contentDetails.videoId) && !details.get(it.contentDetails.videoId).liveStreamingDetails)
-    .map((it) => {
-      const id = it.contentDetails.videoId;
-      const dur = parseIsoDuration(details.get(id).contentDetails?.duration);
-      return { id, title: it.snippet.title, publishedAt: it.contentDetails.videoPublishedAt || it.snippet.publishedAt, isShort: dur > 0 && dur <= 180 };
-    })
-    .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
-}
-
-function parseYouTubeId(raw: string) {
-  const m = raw.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/i);
-  return m ? { id: m[1], isShort: /\/shorts\//i.test(raw) } : null;
-}
-
-function normalizeInstagramUrl(raw: string) {
-  const m = raw.match(/instagram\.com\/(?:[A-Za-z0-9_.]+\/)?(p|reels?|tv)\/([A-Za-z0-9_-]+)/i);
-  if (!m) return null;
-  return `https://www.instagram.com/${m[1].toLowerCase() === 'reels' ? 'reel' : m[1].toLowerCase()}/${m[2]}/`;
-}
-
-function normalizeTikTokUrl(raw: string) {
-  const full = raw.match(/tiktok\.com\/(@[A-Za-z0-9_.]+)\/(video|photo)\/(\d+)/i);
-  if (full) return `https://www.tiktok.com/${full[1]}/${full[2]}/${full[3]}`;
-  const short = raw.match(/https?:\/\/(?:vm|vt|www)\.tiktok\.com\/(?:t\/)?[A-Za-z0-9]+\/?/i);
-  return short ? short[0] : null;
-}
-
-function fillNewPostTemplate(tpl: CustomTemplate, links: NewPostLinks, thumbnailUrl: string): V2State {
-  let imageSet = false;
-  const fillBlock = (b: V2Block): V2Block => {
-    if (b.kind === 'media_gallery' && !imageSet) {
-      imageSet = true;
-      return { ...b, items: [{ description: b.items[0]?.description ?? '', spoiler: b.items[0]?.spoiler, url: thumbnailUrl, mediaType: 'image' }] };
-    }
-    if (b.kind === 'buttons') {
-      // Match each button to a platform by its label/emoji; a platform left blank drops its button
-      const row = b.row.flatMap((btn) => {
-        const key = `${btn.label} ${btn.emoji}`.toLowerCase();
-        const platform = (['instagram', 'tiktok', 'youtube'] as const).find((p) => key.includes(p));
-        if (!platform) return [btn];
-        return links[platform] ? [{ ...btn, url: links[platform] }] : [];
-      });
-      return { ...b, row };
-    }
-    return b;
-  };
-  const state = customTemplateToState(tpl);
-  return { ...state, containers: state.containers.map((c) => ({ ...c, blocks: c.blocks.map(fillBlock) })) };
-}
-
-function NewPostPanel({ customTpls, histEntries, onFill, setFeedback }: {
-  customTpls: CustomTemplate[];
-  histEntries: HistEntryV2[];
-  onFill: (state: V2State) => boolean;
-  setFeedback: (f: Feedback) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [uploads, setUploads] = useState<YtUpload[] | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [videoId, setVideoId] = useState('');
-  const [vertical, setVertical] = useState(true);
-  const [ytRaw, setYtRaw] = useState('');
-  const [ytTitle, setYtTitle] = useState('');
-  const [igRaw, setIgRaw] = useState('');
-  const [ttRaw, setTtRaw] = useState('');
-  const [ttInfo, setTtInfo] = useState<{ ok: boolean; title?: string } | null>(null);
-  const [tplId, setTplId] = useState('');
-
-  const defaultTpl = customTpls.find((t) => /new post/i.test(t.label));
-  const tpl = customTpls.find((t) => t.id === tplId) ?? defaultTpl;
-  // A pasted YouTube link works even when the Data API quota is used up
-  const pasted = ytRaw.trim() ? parseYouTubeId(ytRaw.trim()) : null;
-  const video: YtUpload | undefined = pasted
-    ? { id: pasted.id, title: ytTitle || 'Pasted video', publishedAt: '', isShort: pasted.isShort }
-    : uploads?.find((u) => u.id === videoId);
-  const igUrl = igRaw.trim() ? normalizeInstagramUrl(igRaw.trim()) : '';
-  const ttUrl = ttRaw.trim() ? normalizeTikTokUrl(ttRaw.trim()) : '';
-  const announcedIds = useMemo(() => {
-    const blob = histEntries.map((e) => JSON.stringify(e.state)).join('\n');
-    return new Set((uploads ?? []).filter((u) => blob.includes(u.id)).map((u) => u.id));
-  }, [histEntries, uploads]);
-
-  const loadUploads = async () => {
-    setLoading(true); setError('');
-    try {
-      const list = await fetchRecentYtUploads();
-      setUploads(list);
-      if (list[0]) { setVideoId(list[0].id); setVertical(list[0].isShort); }
-    } catch (err: unknown) {
-      setError((err as Error)?.message ?? 'Failed to load YouTube uploads.');
-    } finally { setLoading(false); }
-  };
-
-  useEffect(() => { if (open && !uploads && !loading) loadUploads(); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    setYtTitle('');
-    if (!pasted) return;
-    setVertical(pasted.isShort);
-    let cancelled = false;
-    fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${pasted.id}`)}`)
-      .then((r) => r.ok ? r.json() : Promise.reject())
-      .then((d) => { if (!cancelled) setYtTitle(d.title || ''); })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [pasted?.id, pasted?.isShort]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // TikTok's oEmbed is CORS-open — use it to confirm the pasted link is the right video
-  useEffect(() => {
-    if (!ttUrl) { setTtInfo(null); return; }
-    let cancelled = false;
-    const t = setTimeout(() => {
-      fetch(`https://www.tiktok.com/oembed?url=${encodeURIComponent(ttUrl)}`)
-        .then((r) => r.ok ? r.json() : Promise.reject())
-        .then((d) => { if (!cancelled) setTtInfo({ ok: true, title: d.title }); })
-        .catch(() => { if (!cancelled) setTtInfo({ ok: false }); });
-    }, 400);
-    return () => { cancelled = true; clearTimeout(t); };
-  }, [ttUrl]);
-
-  const handleFill = () => {
-    if (ytRaw.trim() && !pasted) { setFeedback({ type: 'error', message: "That YouTube link doesn't look like a video URL." }); return; }
-    if (!video) { setFeedback({ type: 'error', message: 'Pick a YouTube video (or paste its link) first.' }); return; }
-    if (!tpl) { setFeedback({ type: 'error', message: 'No "New Post" template found — save one via Load Template → Save current as template.' }); return; }
-    if (igRaw.trim() && !igUrl) { setFeedback({ type: 'error', message: "That Instagram link doesn't look like a post/reel URL." }); return; }
-    if (ttRaw.trim() && !ttUrl) { setFeedback({ type: 'error', message: "That TikTok link doesn't look like a video URL." }); return; }
-    const links: NewPostLinks = {
-      instagram: igUrl || '',
-      tiktok: ttUrl || '',
-      youtube: video.isShort ? `https://youtube.com/shorts/${video.id}` : `https://www.youtube.com/watch?v=${video.id}`,
-    };
-    const thumb = `https://i.ytimg.com/vi/${video.id}/${vertical ? 'oardefault' : 'maxresdefault'}.jpg`;
-    if (!onFill(fillNewPostTemplate(tpl, links, thumb))) return;
-    const missing = [!links.instagram && 'Instagram', !links.tiktok && 'TikTok'].filter(Boolean);
-    setFeedback({ type: 'success', message: `Filled "${tpl.label}"${missing.length ? ` (no ${missing.join(' / ')} button)` : ''} — check the preview, pick the channel and hit Send.` });
-    setIgRaw(''); setTtRaw(''); setYtRaw(''); setOpen(false);
-  };
-
-  const input = 'w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white text-xs focus:outline-none focus:ring-2 focus:ring-pink-500/50';
-
-  return (
-    <div className="rounded-xl border border-pink-500/20 bg-pink-500/5 p-3">
-      <button type="button" onClick={() => setOpen((o) => !o)} className="w-full flex items-center justify-between text-left cursor-pointer">
-        <span className="text-xs font-semibold text-pink-300 flex items-center gap-1.5">📯 New Post — auto-fill from your latest video</span>
-        <span className="text-[10px] text-gray-500">{open ? 'Hide' : 'YouTube thumbnail + IG / TikTok / YouTube buttons'}</span>
-      </button>
-      {open && (
-        <div className="mt-3 space-y-3">
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[10px] text-gray-500 uppercase tracking-wider">YouTube video</span>
-              <button type="button" onClick={loadUploads} disabled={loading} className="text-gray-500 hover:text-gray-300 transition-colors cursor-pointer" title="Refresh">
-                <RefreshCw01 className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
-              </button>
-            </div>
-            {error && <p className="text-[11px] text-red-400">{/quota/i.test(error) ? 'YouTube API daily quota used up (resets at midnight Pacific) — paste the video link below instead.' : error}</p>}
-            {loading && !uploads && <p className="text-[11px] text-gray-500">Loading latest uploads…</p>}
-            {uploads && uploads.length === 0 && <p className="text-[11px] text-gray-500">No public uploads found.</p>}
-            {uploads && uploads.length > 0 && (
-              <div className="space-y-1 max-h-56 overflow-y-auto pr-1">
-                {uploads.map((u) => (
-                  <button key={u.id} type="button" onClick={() => { setVideoId(u.id); setVertical(u.isShort); setYtRaw(''); }}
-                    className={`w-full flex items-center gap-2.5 p-1.5 rounded-lg text-left transition-colors cursor-pointer border ${!pasted && videoId === u.id ? 'bg-pink-500/15 border-pink-500/40' : 'border-transparent hover:bg-white/5'}`}>
-                    <img src={`https://i.ytimg.com/vi/${u.id}/mqdefault.jpg`} alt="" className="w-16 h-9 rounded object-cover flex-shrink-0" />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs text-gray-200 truncate">{u.title}</p>
-                      <p className="text-[10px] text-gray-500">
-                        {u.isShort ? 'Short' : 'Video'} · {new Date(u.publishedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
-                        {announcedIds.has(u.id) && <span className="ml-1.5 text-amber-400">· already announced</span>}
-                      </p>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            )}
-            <input value={ytRaw} onChange={(e) => setYtRaw(e.target.value)} className={`${input} mt-2`}
-              placeholder={uploads?.length ? 'Or paste a YouTube link (watch / shorts / youtu.be)' : 'Paste the YouTube link (watch / shorts / youtu.be)'} />
-            {ytRaw.trim() && (pasted
-              ? <p className="text-[10px] text-green-400 mt-1 truncate">✓ {ytTitle || pasted.id}</p>
-              : <p className="text-[10px] text-red-400 mt-1">Not a YouTube video link.</p>)}
-          </div>
-
-          {video && (
-            <div className="flex items-center gap-3">
-              <img src={`https://i.ytimg.com/vi/${video.id}/${vertical ? 'oardefault' : 'maxresdefault'}.jpg`} alt=""
-                className={`rounded-lg object-cover flex-shrink-0 border border-white/10 ${vertical ? 'w-14 h-24' : 'w-28 h-16'}`} />
-              <div className="space-y-1">
-                <span className="text-[10px] text-gray-500 uppercase tracking-wider block">Image</span>
-                <div className="flex gap-1">
-                  {([['Vertical', true], ['Wide', false]] as const).map(([label, v]) => (
-                    <button key={label} type="button" onClick={() => setVertical(v)}
-                      className={`px-2.5 py-1 rounded-md text-[11px] border transition-colors cursor-pointer ${vertical === v ? 'bg-pink-500/20 border-pink-500/40 text-pink-200' : 'border-white/10 text-gray-400 hover:text-white'}`}>
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-
-          <div className="space-y-1">
-            <span className="text-[10px] text-gray-500 uppercase tracking-wider block">Instagram post / reel link</span>
-            <input value={igRaw} onChange={(e) => setIgRaw(e.target.value)} placeholder="https://www.instagram.com/reel/…  (leave blank to drop the button)" className={input} />
-            {igRaw.trim() && <p className={`text-[10px] ${igUrl ? 'text-gray-500' : 'text-red-400'}`}>{igUrl ? `→ ${igUrl}` : 'Not a post/reel link'}</p>}
-          </div>
-          <div className="space-y-1">
-            <span className="text-[10px] text-gray-500 uppercase tracking-wider block">TikTok video link</span>
-            <input value={ttRaw} onChange={(e) => setTtRaw(e.target.value)} placeholder="https://www.tiktok.com/@realtruebeast/video/…  (leave blank to drop the button)" className={input} />
-            {ttRaw.trim() && (
-              <p className={`text-[10px] truncate ${!ttUrl ? 'text-red-400' : ttInfo?.ok ? 'text-green-400' : 'text-gray-500'}`}>
-                {!ttUrl ? 'Not a TikTok video link' : ttInfo?.ok ? `✓ ${ttInfo.title || 'Found video'}` : ttInfo ? "Couldn't verify — the link will still be used" : 'Checking…'}
-              </p>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2">
-            <select value={tpl?.id ?? ''} onChange={(e) => setTplId(e.target.value)}
-              className="flex-1 bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white text-xs focus:outline-none focus:ring-2 focus:ring-pink-500/50 cursor-pointer appearance-none">
-              {!tpl && <option value="" className="bg-[#1e1f22]">— No "New Post" template found —</option>}
-              {customTpls.map((t) => <option key={t.id} value={t.id} className="bg-[#1e1f22]">{t.emoji} {t.label}</option>)}
-            </select>
-            <button type="button" onClick={handleFill} disabled={!video || !tpl}
-              className="px-3 py-2 rounded-lg text-xs font-medium bg-pink-500 text-white hover:bg-pink-400 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap">
-              Fill Template
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
-  );
+function timeAgo(iso: string) {
+  const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h}h ago`;
+  return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 }
 
 function AnnouncementsV2Tab() {
   const bot = useContext(BotCtx);
   const { user } = useAuth();
-  const [draftPrompt, setDraftPrompt] = useState('');
-  const [draftChannelId, setDraftChannelId] = useState('');
-  const [draftQueuing, setDraftQueuing] = useState(false);
-  const [draftPanelOpen, setDraftPanelOpen] = useState(false);
+  const [drafts, setDrafts] = useState<AnnouncementDraftRecord[]>([]);
+  const [draft, setDraft] = useState<{ id: string; name: string; testedAt?: string } | null>(null);
+  const [draftsOpen, setDraftsOpen] = useState(false);
+  const [testing, setTesting] = useState(false);
   const [channelId, setChannelId] = useState(() => localStorage.getItem(CHANNEL_KEY) ?? '');
   const [state, setState] = useState<V2State>(emptyV2State);
   const [sending, setSending] = useState(false);
@@ -5229,6 +4705,7 @@ function AnnouncementsV2Tab() {
   useEffect(() => { if (!feedback) return; const t = setTimeout(() => setFeedback(null), 5000); return () => clearTimeout(t); }, [feedback]);
   useEffect(() => { FirebaseDB.getAnnouncementHistory('v2').then((entries) => setHistEntries2(entries as unknown as HistEntryV2[])).catch(() => {}); }, []);
   useEffect(() => { FirebaseDB.getAnnouncementTemplates().then((tpls) => setCustomTpls(tpls as unknown as CustomTemplate[])).catch(() => {}); }, []);
+  useEffect(() => { FirebaseDB.getAnnouncementDrafts().then(setDrafts).catch(() => {}); }, []);
 
   const totalBlocks = state.containers.reduce((n, c) => n + c.blocks.length, 0);
 
@@ -5241,12 +4718,6 @@ function AnnouncementsV2Tab() {
     const id = raw.match(/(\d{17,20})\/?$/)?.[1];
     if (!id) { setFeedback({ type: 'error', message: "That doesn't look like a Discord channel/thread ID." }); return; }
     set(id);
-  };
-
-  const loadTemplate = (tpl: typeof V2_TEMPLATES[0]) => {
-    if (totalBlocks > 0 && !window.confirm(`Load "${tpl.label}" template? This will replace your current blocks.`)) return;
-    setState((s) => ({ content: s.content, reactions: [], containers: [{ id: uid(), accentColor: tpl.accentColor, showAccent: true, spoilerContainer: false, blocks: tpl.make() }] }));
-    setTemplateMenuOpen(false);
   };
 
   const loadCustomTemplate = (tpl: CustomTemplate) => {
@@ -5324,8 +4795,84 @@ function AnnouncementsV2Tab() {
     }
   };
 
+  // ── Drafts: save unsent work, post a test to #testing, then send for real ──
+  const firstLine = () => {
+    const t = state.containers.flatMap((c) => c.blocks).find((b) => b.kind === 'text');
+    return t && t.kind === 'text' ? t.content.replace(/[#*_>`~|]/g, '').trim().split('\n')[0].slice(0, 60) : '';
+  };
+  const saveDraft = async (opts: { quiet?: boolean; asNew?: boolean; testedAt?: string } = {}) => {
+    let name = draft && !opts.asNew ? draft.name : '';
+    if (!name) {
+      const typed = window.prompt('Name this draft:', firstLine() || 'Untitled announcement');
+      if (typed === null) return null;
+      name = typed.trim() || 'Untitled announcement';
+    }
+    const rec: AnnouncementDraftRecord = {
+      id: draft && !opts.asNew ? draft.id : `v2d-${uid()}`, kind: 'v2draft', name, channelId,
+      stateJson: JSON.stringify(state), updatedAt: new Date().toISOString(), updatedBy: user?.email || '',
+      ...(opts.testedAt || draft?.testedAt ? { testedAt: opts.testedAt || draft?.testedAt } : {}),
+    };
+    try {
+      await FirebaseDB.saveAnnouncementDraft(rec);
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: `Couldn't save the draft: ${err?.message || err}` });
+      return null;
+    }
+    setDraft({ id: rec.id, name: rec.name, testedAt: rec.testedAt });
+    setDrafts((list) => [rec, ...list.filter((d) => d.id !== rec.id)]);
+    if (!opts.quiet) setFeedback({ type: 'success', message: `Draft "${rec.name}" saved.` });
+    return rec;
+  };
+  const loadDraft = (rec: AnnouncementDraftRecord) => {
+    if (totalBlocks > 0 && draft?.id !== rec.id && !window.confirm(`Open draft "${rec.name}"? This replaces what's in the editor.`)) return;
+    try { setState(migrateV2State(JSON.parse(rec.stateJson))); } catch { setFeedback({ type: 'error', message: 'That draft is damaged and could not be opened.' }); return; }
+    if (rec.channelId) setChannelId(rec.channelId);
+    setDraft({ id: rec.id, name: rec.name, testedAt: rec.testedAt });
+    setEditingEntry(null);
+    setDraftsOpen(false);
+  };
+  const deleteDraft = (rec: AnnouncementDraftRecord) => {
+    if (!window.confirm(`Delete draft "${rec.name}"?`)) return;
+    setDrafts((list) => list.filter((d) => d.id !== rec.id));
+    if (draft?.id === rec.id) setDraft(null);
+    FirebaseDB.deleteAnnouncementDraft(rec.id).catch(() => {});
+  };
+  // Posts the announcement to #testing with a "test" line on top and pings turned off,
+  // so it can be checked in Discord before it goes to the real channel.
+  const sendTest = async () => {
+    const payload = buildPayloadV2(state);
+    if (!payload) { setFeedback({ type: 'error', message: 'Add some content before testing.' }); return; }
+    const saved = await saveDraft({ quiet: true, testedAt: new Date().toISOString() });
+    if (!saved) return;
+    setTesting(true); setFeedback(null);
+    try {
+      const target = channelId ? `<#${channelId}>` : 'no channel picked yet';
+      const testPayload = {
+        ...payload,
+        components: [{ type: 10, content: `🧪 **Test** of draft "${saved.name}" · will go to ${target}` }, ...(payload.components as unknown[])],
+        allowed_mentions: { parse: [] },
+      };
+      syncSelectMenuConfigs();
+      const res = await fetch(base + '/discord/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ channelId: ANNOUNCE_TEST_CHANNEL_ID, payload: testPayload, reactions: state.reactions.map(formatReaction) }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        let errMsg = data?.message || data?.error || `Discord error (${res.status})`;
+        if (data?.errors) errMsg += ' — ' + JSON.stringify(data.errors);
+        throw new Error(errMsg);
+      }
+      setFeedback({ type: 'success', message: 'Test posted in #testing (no pings). Check it in Discord, then send it for real.' });
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err?.message ?? 'Failed to post the test.' });
+    } finally { setTesting(false); }
+  };
+
   const handleSend = async () => {
     if (!channelId) { setFeedback({ type: 'error', message: 'Select a channel first.' }); return; }
+    if (draft && !draft.testedAt && !window.confirm('This draft hasn\'t been tested in #testing yet. Send it anyway?')) return;
     // Assign fresh formIds on every send so prior submissions never block a new announcement
     const freshState: V2State = {
       ...state,
@@ -5378,6 +4925,11 @@ function AnnouncementsV2Tab() {
       const entry2: HistEntryV2 = { id: uid(), ts: Date.now(), channelId, channelName: ch2?.name || channelId, messageId: data.id, state: JSON.parse(JSON.stringify(state)) };
       FirebaseDB.saveAnnouncementHistoryEntry('v2', entry2 as unknown as AnnouncementHistoryRecord).catch((err) => console.error('Failed to sync history to Firestore:', err));
       setHistEntries2((prev) => [entry2, ...prev].slice(0, MAX_HIST));
+      if (draft) {
+        FirebaseDB.deleteAnnouncementDraft(draft.id).catch(() => {});
+        setDrafts((list) => list.filter((d) => d.id !== draft.id));
+        setDraft(null);
+      }
       setFeedback({
         type: 'success',
         message: reactionErrors?.length ? `Sent! (${reactionErrors.length} reaction(s) failed)` : 'Components v2 announcement sent!',
@@ -5482,12 +5034,39 @@ function AnnouncementsV2Tab() {
               <div>
                 <h3 className="text-lg font-semibold font-display text-white flex items-center gap-2.5">
                   <LayersThree01 className="w-5 h-5 text-indigo-400" />
-                  Announcements v2
-                  <span className="text-[10px] bg-indigo-500/15 text-indigo-400 border border-indigo-500/25 px-2 py-0.5 rounded-full font-medium tracking-wide uppercase">Components v2</span>
+                  Announcements
                 </h3>
-                <p className="text-xs text-gray-500 mt-1.5">Rich Discord announcements — headers, fields, images, sections, buttons. Uses the new Components v2 API.</p>
+                <p className="text-xs text-gray-500 mt-1.5">Build it, save it as a draft, send a test to #testing, then send it to the real channel.</p>
               </div>
               <div className="flex items-center gap-2 flex-shrink-0">
+                <div className="relative">
+                  <button type="button" onClick={() => setDraftsOpen((o) => !o)}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white/5 text-gray-400 border border-white/10 hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap">
+                    <Edit03 className="w-3 h-3" /> Drafts{drafts.length > 0 && <span className="ml-1 bg-white/10 text-gray-300 text-[10px] px-1.5 py-0.5 rounded-full">{drafts.length}</span>}
+                  </button>
+                  {draftsOpen && (
+                    <div className="absolute right-0 top-full mt-1 z-50 bg-[#1a1b1e] border border-white/10 rounded-xl shadow-2xl p-2 w-80 max-h-[70vh] overflow-y-auto"
+                      onMouseLeave={() => setDraftsOpen(false)}>
+                      {drafts.length === 0 ? (
+                        <p className="text-xs text-gray-500 px-3 py-3">No drafts yet. Use "Save draft" under the preview.</p>
+                      ) : drafts.map((d) => (
+                        <div key={d.id} className="flex items-start gap-1 group/row">
+                          <button type="button" onClick={() => loadDraft(d)}
+                            className={`flex-1 text-left px-3 py-2.5 rounded-lg hover:bg-white/10 transition-colors cursor-pointer min-w-0 ${draft?.id === d.id ? 'bg-white/5' : ''}`}>
+                            <span className="text-xs font-semibold text-gray-200 block truncate">{d.name}</span>
+                            <span className="text-[10px] text-gray-500 block">
+                              Saved {timeAgo(d.updatedAt)}{d.testedAt ? ' · tested' : ' · not tested'}{d.channelId ? ` · #${findAnyChannel(bot, d.channelId)?.name || 'channel'}` : ''}
+                            </span>
+                          </button>
+                          <button type="button" onClick={() => deleteDraft(d)}
+                            className="mt-2.5 mr-1 p-1 text-gray-600 hover:text-red-400 opacity-0 group-hover/row:opacity-100 transition-all cursor-pointer flex-shrink-0" title="Delete draft">
+                            <XClose className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
                 <button type="button" onClick={() => setShowHistory2(true)}
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white/5 text-gray-400 border border-white/10 hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap">
                   <RefreshCw01 className="w-3 h-3" /> History{histEntries2.length > 0 && <span className="ml-1 bg-white/10 text-gray-300 text-[10px] px-1.5 py-0.5 rounded-full">{histEntries2.length}</span>}
@@ -5500,23 +5079,9 @@ function AnnouncementsV2Tab() {
                   {templateMenuOpen && (
                     <div className="absolute right-0 top-full mt-1 z-50 bg-[#1a1b1e] border border-white/10 rounded-xl shadow-2xl p-2 w-72 max-h-[70vh] overflow-y-auto"
                       onMouseLeave={() => setTemplateMenuOpen(false)}>
-                      <p className="text-[10px] text-gray-500 px-2 py-1 uppercase tracking-wider font-semibold">Built-in</p>
-                      {V2_TEMPLATES.map((tpl) => (
-                        <button key={tpl.id} type="button" onClick={() => loadTemplate(tpl)}
-                          className="w-full text-left px-3 py-2.5 rounded-lg hover:bg-white/10 flex items-start gap-3 transition-colors cursor-pointer group">
-                          <span className="text-xl flex-shrink-0 leading-none mt-0.5">{tpl.emoji}</span>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <span className="text-xs font-semibold text-gray-200 group-hover:text-white">{tpl.label}</span>
-                              <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: tpl.accentColor }} />
-                            </div>
-                            <span className="text-[10px] text-gray-500 leading-tight block">{tpl.desc}</span>
-                          </div>
-                        </button>
-                      ))}
+                      {customTpls.length === 0 && <p className="text-xs text-gray-500 px-3 py-2">No templates yet. Build one, then save it below.</p>}
                       {customTpls.length > 0 && (
                         <>
-                          <hr className="border-white/10 my-1.5" />
                           <p className="text-[10px] text-gray-500 px-2 py-1 uppercase tracking-wider font-semibold">Your templates</p>
                           {customTpls.map((tpl) => (
                             <div key={tpl.id} className="flex items-start gap-1 group/row">
@@ -5570,50 +5135,6 @@ function AnnouncementsV2Tab() {
               </select>
             </div>
           </div>
-
-          <div className="rounded-xl border border-indigo-500/20 bg-indigo-500/5 p-3">
-            <button type="button" onClick={() => setDraftPanelOpen((o) => !o)}
-              className="w-full flex items-center justify-between text-left cursor-pointer">
-              <span className="text-xs font-semibold text-indigo-300 flex items-center gap-1.5">🪄 Draft with AI &amp; send for approval</span>
-              <span className="text-[10px] text-gray-500">{draftPanelOpen ? 'Hide' : 'Instead of building it yourself, describe it and approve in Discord'}</span>
-            </button>
-            {draftPanelOpen && (
-              <div className="mt-3 space-y-2.5">
-                <p className="text-[11px] text-gray-500">Claude writes the copy, generates a matching banner image, and picks fitting buttons (Twitch/YouTube/game night/movie night) automatically — then posts it to #testing with Approve / Request Changes / Discard buttons, and only sends it to the real channel once someone approves it there. On approval the bot also reacts with 13 random server emoji.</p>
-                <textarea value={draftPrompt} onChange={(e) => setDraftPrompt(e.target.value)} rows={2} placeholder="What should the announcement say? e.g. &quot;New card set MYTHIC drops Friday, 20% off with code BEAST20&quot;"
-                  className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/50 resize-none" />
-                <div className="flex items-center gap-2">
-                  <select value={draftChannelId} onChange={(e) => pickChannel(e.target.value, setDraftChannelId)}
-                    className="flex-1 bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/50 cursor-pointer appearance-none">
-                    <option value="" className="bg-[#1e1f22]">— Post to channel or thread —</option>
-                    <AnyChannelOptions bot={bot} selectedId={draftChannelId} />
-                  </select>
-                  <button type="button" disabled={draftQueuing || !draftPrompt.trim() || !draftChannelId}
-                    onClick={async () => {
-                      setDraftQueuing(true);
-                      try {
-                        await FirebaseDB.queueAnnouncementDraft({ promptText: draftPrompt.trim(), targetChannelId: draftChannelId, requestedBy: user?.email || 'website' });
-                        setFeedback({ type: 'success', message: 'Queued! Check #testing in Discord in a few seconds for the draft to approve.' });
-                        setDraftPrompt(''); setDraftPanelOpen(false);
-                      } catch (err: unknown) {
-                        setFeedback({ type: 'error', message: (err as Error)?.message ?? 'Failed to queue draft.' });
-                      } finally { setDraftQueuing(false); }
-                    }}
-                    className="px-3 py-2 rounded-lg text-xs font-medium bg-indigo-500 text-white hover:bg-indigo-400 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap">
-                    {draftQueuing ? 'Queuing…' : 'Queue Draft'}
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-
-          <NewPostPanel customTpls={customTpls} histEntries={histEntries2} setFeedback={setFeedback}
-            onFill={(filled) => {
-              if (totalBlocks > 0 && !window.confirm('Replace your current blocks with the New Post announcement?')) return false;
-              setState((s) => ({ ...filled, content: filled.content || s.content }));
-              setEditingEntry(null);
-              return true;
-            }} />
 
           <hr className="border-white/5" />
 
@@ -5781,9 +5302,31 @@ function AnnouncementsV2Tab() {
               {feedback.message}
             </div>
           )}
+          {!editingEntry && (
+            <>
+              {draft && (
+                <div className="rounded-xl px-4 py-2.5 text-xs bg-white/5 border border-white/10 text-gray-400 flex items-center justify-between gap-3">
+                  <span className="truncate">Draft: <span className="text-white font-semibold">{draft.name}</span>{draft.testedAt ? ` · tested ${timeAgo(draft.testedAt)}` : ' · not tested yet'}</span>
+                  <button type="button" onClick={() => setDraft(null)} className="text-gray-500 hover:text-gray-300 transition-colors cursor-pointer flex-shrink-0" title="Stop editing this draft (keeps it saved)">Close</button>
+                </div>
+              )}
+              <div className="flex items-center gap-3">
+                <button type="button" disabled={sending || testing || totalBlocks === 0} onClick={() => saveDraft()}
+                  className="flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-sm font-semibold border border-white/10 bg-white/5 text-gray-200 hover:bg-white/10 disabled:opacity-40 transition-all cursor-pointer">
+                  <Save01 className="w-4 h-4" /> {draft ? 'Save draft' : 'Save as draft'}
+                </button>
+                <button type="button" disabled={sending || testing || totalBlocks === 0} onClick={sendTest}
+                  className="flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-sm font-semibold border border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 disabled:opacity-40 transition-all cursor-pointer"
+                  title="Saves the draft and posts it to #testing with pings turned off">
+                  {testing ? <div className="w-4 h-4 border-2 border-amber-300/30 border-t-amber-300 rounded-full animate-spin" /> : <Send01 className="w-4 h-4" />}
+                  {testing ? 'Posting…' : 'Send test to #testing'}
+                </button>
+              </div>
+            </>
+          )}
           <div className="flex items-center gap-3">
             <button type="button" disabled={sending}
-              onClick={() => { if (totalBlocks === 0 || window.confirm('Clear all blocks?')) { setState(emptyV2State()); setEditingEntry(null); } }}
+              onClick={() => { if (totalBlocks === 0 || window.confirm('Clear all blocks?')) { setState(emptyV2State()); setEditingEntry(null); setDraft(null); } }}
               className="flex-1 flex items-center justify-center gap-2 py-3 px-5 rounded-xl text-sm font-semibold border border-red-500/20 bg-red-500/5 text-red-400 hover:bg-red-500/10 hover:border-red-500/30 disabled:opacity-50 transition-all cursor-pointer">
               <Trash01 className="w-4 h-4" /> Clear
             </button>
@@ -5797,7 +5340,7 @@ function AnnouncementsV2Tab() {
               <button type="button" disabled={sending || !channelId} onClick={handleSend}
                 className="flex-[2] flex items-center justify-center gap-2 py-3 px-6 rounded-xl text-sm font-bold bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/20 hover:shadow-indigo-500/30 disabled:opacity-40 disabled:shadow-none transition-all cursor-pointer">
                 {sending ? <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <Send01 className="w-4 h-4" />}
-                {sending ? 'Sending…' : 'Send v2 Announcement'}
+                {sending ? 'Sending…' : 'Send to channel'}
               </button>
             )}
           </div>
@@ -6403,8 +5946,7 @@ function RolePickersTab() {
 }
 
 const TAB_ITEMS = [
-  { id: 'announcements',    label: 'Announcements',    permKey: 'announcements',   group: 'Discord', blurb: 'Write and send announcements to Discord channels.' },
-  { id: 'announcements-v2', label: 'Announcements v2', permKey: 'announcementsV2', group: 'Discord', blurb: 'Build Components v2 announcements with the layout editor.' },
+  { id: 'announcements',    label: 'Announcements',    permKey: 'announcementsV2', group: 'Discord', blurb: 'Build announcements, save drafts, test in #testing, then send.' },
   { id: 'role-pickers',     label: 'Role Pickers',     permKey: 'rolePickers',     group: 'Discord', blurb: 'Self-serve role buttons for the server.' },
   { id: 'cards',            label: 'Discord Cards',    permKey: 'discordCards',    group: 'Discord', blurb: 'The card catalogue, collections and pack history.' },
   { id: 'card-maker',       label: 'Card Maker',       permKey: 'cardMaker',       group: 'Discord', blurb: 'Design new cards and export them.' },
@@ -6421,8 +5963,7 @@ const ADMIN_TAB_KEY = 'tb_admin_tab';
 const ADMIN_COLLAPSE_KEY = 'tb-admin-sidebar';
 
 const TAB_PANELS: Record<string, () => React.ReactNode> = {
-  'announcements':    () => <AnnouncementsTab />,
-  'announcements-v2': () => <AnnouncementsV2Tab />,
+  'announcements':    () => <AnnouncementsV2Tab />,
   'role-pickers':     () => <RolePickersTab />,
   'cards':            () => <DiscordCardsTab />,
   'card-maker':       () => <CardMakerTab />,
@@ -6439,9 +5980,11 @@ function AdminDashboard() {
   const { user, logout, photo, displayName } = useAuth();
   // #tab in the URL wins (so links like /admin#tickets work), then the last tab used.
   const [activeTab, setActiveTab] = useState(() => {
-    const h = window.location.hash.replace('#', '');
-    if (TAB_ITEMS.some((t) => t.id === h)) return h;
-    return localStorage.getItem(ADMIN_TAB_KEY) || 'announcements';
+    const legacy = (id: string | null) => (id === 'announcements-v2' ? 'announcements' : id); // the old v2 tab is now "Announcements"
+    const h = legacy(window.location.hash.replace('#', ''));
+    if (h && TAB_ITEMS.some((t) => t.id === h)) return h;
+    const saved = legacy(localStorage.getItem(ADMIN_TAB_KEY));
+    return saved && TAB_ITEMS.some((t) => t.id === saved) ? saved : 'announcements';
   });
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(ADMIN_COLLAPSE_KEY) === '1');
   const [rolePerms, setRolePerms] = useState<Record<string, boolean> | null>(null);
@@ -6518,7 +6061,6 @@ function AdminDashboard() {
   const ic = 'w-[18px] h-[18px]';
   const TAB_ICON: Record<string, React.ReactNode> = {
     'announcements':    <Bell01 className={ic} />,
-    'announcements-v2': <LayersThree01 className={ic} />,
     'role-pickers':     <ShieldTick className={ic} />,
     'cards':            <Image01 className={ic} />,
     'card-maker':       <Edit03 className={ic} />,

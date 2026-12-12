@@ -98,9 +98,9 @@ The `UPDATE_NOTES` constant near the top of `index.js` is what `/bot-updates` sh
 ### CHANGELOG
 `discord-bot/CHANGELOG.md` — append a new dated entry for every deploy. Most recent first.
 
-## Announcement approval queue
+## Announcements
 
-`/announce-draft` (and the admin dashboard's "Draft with AI & send for approval" panel) queue a Firestore doc in `announceDrafts` with `status: 'pending'`. The bot's `pollAnnounceDrafts` (every 20s) drafts the copy with Claude Haiku, posts a Components v2 preview to #testing (`ANNOUNCE_TESTING_CHANNEL_ID`) with Approve/Request Changes/Discard buttons, and only posts to the real target channel on approval. "Request Changes" opens a modal and loops the draft back through Claude. Any other code (site events, cron) can queue a draft the same way — see the doc-shape comment above `pollAnnounceDrafts` in `discord-bot/index.js`. A basic weekly/day+hour schedule lives in `botConfig/announceSchedule` (`entriesJson`), checked hourly — no dashboard UI for it yet.
+Admin → Announcements (`AnnouncementsV2Tab` in Admin.tsx, perm key `announcementsV2`; the old embed tab and `#announcements-v2` were folded into it in Dec 2026). Components v2 editor sent through the Cloudflare worker (`/discord/send`). Templates = only the ones saved by hand (`announcementTemplatesV2`); there are no built-in templates. Drafts are saved to Firestore `announceDrafts` (`kind: 'v2draft'`, state as a JSON string); **Send test to #testing** saves the draft and posts it to `ANNOUNCE_TEST_CHANNEL_ID` with a test line on top and `allowed_mentions: { parse: [] }` (no pings); sending for real deletes the draft (it's in History). The AI draft pipeline (`/announce-draft`, `pollAnnounceDrafts`, approve buttons, announceSchedule) and the "New Post" YouTube auto-fill were removed in Dec 2026; old `ann*` buttons in #testing just reply that the feature is gone.
 
 ## Key channel/role IDs (hardcoded in index.js)
 - `OWNER_DISCORD_ID` — `392450364340830208` (Kiernen)

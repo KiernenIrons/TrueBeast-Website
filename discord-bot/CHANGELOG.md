@@ -1,5 +1,10 @@
 # Beast Bot Changelog
 
+## [2026-12-12] - Removed AI announcement drafts
+- Removed the whole approval-queue pipeline: `/announce-draft`, `pollAnnounceDrafts` (20s poll), `checkAnnounceSchedule` (hourly), Claude drafting, Pollinations banner images, Approve / Request Changes / Discard handlers and the `announceDrafts` feature flag.
+- Old preview buttons still in #testing now reply that the feature is gone.
+- `announceDrafts` in Firestore is now used by the website for saved announcement drafts (`kind: 'v2draft'`).
+
 ## [2026-12-12] - Discord drops (drops-discord.js)
 - Opt-in "Drops" role via a pinned 🔔 Notify me button (`drop:toggle`), channel picked/created from Admin → Store → Drops & banner.
 - Release posts go out automatically when a drop releases (countdown or Release now) and ping the role; optional custom message per drop, optional teaser post (no ping), "Announce on Discord" for any product.
