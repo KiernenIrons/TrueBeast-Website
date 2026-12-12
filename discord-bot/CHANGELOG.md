@@ -1,5 +1,8 @@
 # Beast Bot Changelog
 
+## [2026-12-12] - Announcement role buttons
+- New `annrole:<roleId>` button handler (`handleAnnounceRoleButton`): announcements built with the new "Role" button type toggle that role. Refuses @everyone, managed roles, roles above the bot and any role with staff permissions.
+
 ## [2026-12-12] - Removed AI announcement drafts
 - Removed the whole approval-queue pipeline: `/announce-draft`, `pollAnnounceDrafts` (20s poll), `checkAnnounceSchedule` (hourly), Claude drafting, Pollinations banner images, Approve / Request Changes / Discard handlers and the `announceDrafts` feature flag.
 - Old preview buttons still in #testing now reply that the feature is gone.

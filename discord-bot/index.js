@@ -789,6 +789,37 @@ async function firestoreMergeStringField(collection, docId, field, value) {
 }
 
 // ── Announcements v2: select menu interactions ─────────────────────────────
+// Announcement "Role" buttons: custom_id annrole:<roleId>, set by an admin in the
+// Announcements editor. Toggles the role. Refuses @everyone, bot-managed roles, roles
+// at or above the bot's own, and any role with moderation/admin powers, so a button
+// can never hand out staff permissions.
+const DANGEROUS_ROLE_PERMS = [
+    PermissionFlagsBits.Administrator, PermissionFlagsBits.ManageGuild, PermissionFlagsBits.ManageRoles,
+    PermissionFlagsBits.ManageChannels, PermissionFlagsBits.ManageMessages, PermissionFlagsBits.ManageWebhooks,
+    PermissionFlagsBits.BanMembers, PermissionFlagsBits.KickMembers, PermissionFlagsBits.ModerateMembers,
+    PermissionFlagsBits.MentionEveryone, PermissionFlagsBits.ManageNicknames, PermissionFlagsBits.ManageEvents,
+    PermissionFlagsBits.ManageGuildExpressions, PermissionFlagsBits.ViewAuditLog, PermissionFlagsBits.MoveMembers,
+    PermissionFlagsBits.MuteMembers, PermissionFlagsBits.DeafenMembers, PermissionFlagsBits.ManageThreads,
+];
+async function handleAnnounceRoleButton(interaction) {
+    const roleId = interaction.customId.split(':')[1];
+    const guild = interaction.guild;
+    if (!guild || !/^\d{15,22}$/.test(roleId || '')) return interaction.reply({ content: 'This button is broken.', flags: 64 });
+    const role = guild.roles.cache.get(roleId) || await guild.roles.fetch(roleId).catch(() => null);
+    if (!role) return interaction.reply({ content: 'That role doesn\'t exist anymore.', flags: 64 });
+    const me = guild.members.me;
+    const unsafe = role.id === guild.id || role.managed || DANGEROUS_ROLE_PERMS.some(p => role.permissions.has(p));
+    if (unsafe) return interaction.reply({ content: 'This button can\'t give out that role.', flags: 64 });
+    if (!me || role.position >= me.roles.highest.position) return interaction.reply({ content: 'I can\'t give that role yet: it sits above my role. A mod needs to move my role higher.', flags: 64 });
+    const member = interaction.member?.roles?.cache ? interaction.member : await guild.members.fetch(interaction.user.id);
+    if (member.roles.cache.has(role.id)) {
+        await member.roles.remove(role, 'Announcement role button');
+        return interaction.reply({ content: `Removed **${role.name}**. Click again to get it back.`, flags: 64 });
+    }
+    await member.roles.add(role, 'Announcement role button');
+    return interaction.reply({ content: `You've got **${role.name}**! Click again any time to remove it.`, flags: 64 });
+}
+
 // Config for each dropdown is written by the admin panel to botConfig/announceSelect_<blockId>
 // when the announcement is sent/edited (that's the one collection this bot can read — see CLAUDE.md).
 async function handleAnnounceSelect(interaction) {
@@ -10527,6 +10558,14 @@ client.on('interactionCreate', async (interaction) => {
         return handleCasinoInteraction(interaction).catch(e => {
             console.error('[Casino] interaction failed:', e);
             if (!interaction.replied && !interaction.deferred) interaction.reply({ content: '❌ Something went wrong — try again in a moment.', flags: 64 }).catch(() => {});
+        });
+    }
+
+    // Announcements "Role" buttons (Admin → Announcements, custom_id annrole:<roleId>): toggle that role
+    if (interaction.isButton() && interaction.customId.startsWith('annrole:')) {
+        return handleAnnounceRoleButton(interaction).catch(e => {
+            console.error('[AnnRole] failed:', e.message);
+            if (!interaction.replied && !interaction.deferred) interaction.reply({ content: 'Could not change your role, try again in a moment.', flags: 64 }).catch(() => {});
         });
     }
 

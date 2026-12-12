@@ -71,7 +71,17 @@ interface RoleGroup { id: string; name: string; buttons: RolePickerButton[]; row
 interface RolePicker { id: string; name: string; channelId: string; messageId?: string; content: string; accentColor: string; showAccent: boolean; spoilerContainer: boolean; blocks: V2Block[]; groups: RoleGroup[] }
 interface ButtonData {
   label: string; url: string; emoji: string; disabled?: boolean;
-  type?: 'link' | 'form'; formId?: string; formConfig?: FormConfig; btnStyle?: 1 | 2 | 3 | 4;
+  type?: 'link' | 'form' | 'role'; formId?: string; formConfig?: FormConfig; btnStyle?: 1 | 2 | 3 | 4;
+  /** type 'role': clicking toggles this role (bot: annrole:<roleId>). */
+  roleId?: string;
+}
+
+/** A button has enough filled in to be sent. */
+function buttonReady(b: ButtonData): boolean {
+  const named = !!(b.label.trim() || b.emoji);
+  if (b.type === 'form') return !!b.formId && named;
+  if (b.type === 'role') return !!b.roleId && named;
+  return !!b.url.trim() && named;
 }
 interface ComposerState {
   content: string; embeds: EmbedData[]; components: ButtonData[][];
@@ -927,6 +937,7 @@ function SingleButtonEditor({ btn, onChange, onRemove, formCapable }: { btn: But
   const bot = useContext(BotCtx);
   const [pickerOpen, setPickerOpen] = useState(false);
   const isForm = btn.type === 'form';
+  const isRole = btn.type === 'role';
 
   const renderBtnEmoji = () => {
     if (!btn.emoji) return <FaceSmile className="w-4 h-4 text-gray-500" />;
@@ -961,14 +972,15 @@ function SingleButtonEditor({ btn, onChange, onRemove, formCapable }: { btn: But
       {/* Type toggle (form-capable context only) */}
       {formCapable && (
         <div className="flex items-center gap-1.5">
-          {(['link', 'form'] as const).map((t) => (
+          {(['link', 'form', 'role'] as const).map((t) => (
             <button key={t} type="button"
               onClick={() => {
-                if (t === 'form' && !isForm) onChange({ type: 'form', url: '', formId: btn.formId || uid(), formConfig: btn.formConfig ?? { formTitle: '', fields: [newFormField()], destChannelIds: [], dmSubmitter: false, oneTime: false, confirmMsg: 'Your response has been submitted!' }, btnStyle: btn.btnStyle ?? 1 });
-                if (t === 'link' && isForm) onChange({ type: 'link', formConfig: undefined });
+                if (t === 'form' && !isForm) onChange({ type: 'form', url: '', roleId: undefined, formId: btn.formId || uid(), formConfig: btn.formConfig ?? { formTitle: '', fields: [newFormField()], destChannelIds: [], dmSubmitter: false, oneTime: false, confirmMsg: 'Your response has been submitted!' }, btnStyle: btn.btnStyle ?? 1 });
+                if (t === 'link' && btn.type !== 'link' && btn.type !== undefined) onChange({ type: 'link', formConfig: undefined, roleId: undefined });
+                if (t === 'role' && !isRole) onChange({ type: 'role', url: '', formConfig: undefined, roleId: btn.roleId ?? '', btnStyle: btn.btnStyle ?? 1 });
               }}
               className={`px-2.5 py-0.5 rounded text-[11px] font-medium border transition-colors cursor-pointer ${btn.type === t ? 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30' : 'bg-white/5 text-gray-500 border-white/5 hover:bg-white/10'}`}>
-              {t === 'link' ? '🔗 Link' : '📋 Form'}
+              {t === 'link' ? '🔗 Link' : t === 'form' ? '📋 Form' : '🎭 Role'}
             </button>
           ))}
         </div>
@@ -984,7 +996,7 @@ function SingleButtonEditor({ btn, onChange, onRemove, formCapable }: { btn: But
           {pickerOpen && <EmojiPicker onPick={(em) => { onChange({ emoji: em }); setPickerOpen(false); }} onClose={() => setPickerOpen(false)} />}
         </div>
         <input type="text" placeholder="Label" value={btn.label} onChange={(e) => onChange({ label: e.target.value })} className={inpSm + ' !w-32'} />
-        {isForm ? (
+        {isForm || isRole ? (
           <div className="flex gap-1 flex-1">
             {FORM_BTN_STYLES.map((s) => (
               <button key={s.value} type="button" onClick={() => onChange({ btnStyle: s.value })}
@@ -998,6 +1010,18 @@ function SingleButtonEditor({ btn, onChange, onRemove, formCapable }: { btn: But
         )}
         <button type="button" onClick={onRemove} className="text-gray-500 hover:text-red-400 transition-colors flex-shrink-0 cursor-pointer"><Minus className="w-4 h-4" /></button>
       </div>
+
+      {isRole && (
+        <div className="ml-11 space-y-1">
+          <select value={btn.roleId ?? ''} onChange={(e) => onChange({ roleId: e.target.value })}
+            style={{ backgroundColor: '#1e1f22', color: 'white' }}
+            className="w-full border border-white/10 rounded-lg px-2 py-1.5 text-xs focus:outline-none cursor-pointer">
+            <option value="" style={{ backgroundColor: '#1e1f22' }}>— Pick the role this button gives —</option>
+            {bot.roles.filter((r) => r.name !== '@everyone').map((r) => <option key={r.id} value={r.id} style={{ backgroundColor: '#1e1f22' }}>{r.name}</option>)}
+          </select>
+          <p className="text-[10px] text-gray-500">Clicking gives the role; clicking again takes it away. Only roles with no admin powers work, and they must sit below the bot's role.</p>
+        </div>
+      )}
 
       <label className="flex items-center gap-2 cursor-pointer select-none ml-11">
         <input type="checkbox" checked={!!btn.disabled} onChange={(e) => onChange({ disabled: e.target.checked })}
@@ -4052,11 +4076,13 @@ function buildPayloadV2(state: V2State): Record<string, unknown> | null {
           section.accessory = acc;
         } else if (block.accessoryType === 'button') {
           const b = block.accessoryButton;
-          const valid = b.type === 'form' ? !!b.formId && (b.label.trim() || !!b.emoji) : b.url.trim() && (b.label.trim() || !!b.emoji);
+          const valid = buttonReady(b);
           if (valid) {
             const btn: Record<string, unknown> = b.type === 'form'
               ? { type: 2, style: b.btnStyle ?? 1, custom_id: `annform_${b.formId}` }
-              : { type: 2, style: 5, url: b.url };
+              : b.type === 'role'
+                ? { type: 2, style: b.btnStyle ?? 1, custom_id: `annrole:${b.roleId}` }
+                : { type: 2, style: 5, url: b.url };
             if (b.label.trim()) btn.label = b.label;
             if (b.disabled) btn.disabled = true;
             addEmoji(b, btn);
@@ -4075,10 +4101,10 @@ function buildPayloadV2(state: V2State): Record<string, unknown> | null {
         inner.push({ type: 12, items });
       } else if (block.kind === 'buttons') {
         const buttons = block.row
-          .filter((b) => b.type === 'form' ? !!b.formId && (b.label.trim() || b.emoji) : b.url.trim() && (b.label.trim() || b.emoji))
+          .filter((b) => buttonReady(b))
           .map((b) => {
-            if (b.type === 'form') {
-              const btn: Record<string, unknown> = { type: 2, style: b.btnStyle ?? 1, custom_id: `annform_${b.formId}` };
+            if (b.type === 'form' || b.type === 'role') {
+              const btn: Record<string, unknown> = { type: 2, style: b.btnStyle ?? 1, custom_id: b.type === 'role' ? `annrole:${b.roleId}` : `annform_${b.formId}` };
               if (b.label.trim()) btn.label = b.label;
               if (b.disabled) btn.disabled = true;
               addEmoji(b, btn);
@@ -4501,7 +4527,7 @@ function V2PreviewBlocks({ blocks, bot }: { blocks: V2Block[]; bot: ReturnType<t
     const m = b.emoji?.match(/(?:(.+):)?(\d{15,})$/);
     const eid = m?.[2];
     const em = eid ? (bot as any).emojis?.find((e: any) => e.id === eid) : null;
-    const isForm = b.type === 'form';
+    const isForm = b.type === 'form' || b.type === 'role';
     const bgColor = isForm ? (FORM_BG[b.btnStyle ?? 1] ?? '#5865f2') : undefined;
     const textColor = isForm && b.btnStyle === 3 ? '#0e0e0e' : 'white';
     return (
@@ -4510,7 +4536,7 @@ function V2PreviewBlocks({ blocks, bot }: { blocks: V2Block[]; bot: ReturnType<t
         {eid ? <img src={`https://cdn.discordapp.com/emojis/${eid}.${em?.animated ? 'gif' : 'png'}?size=20`} alt="" className="w-4 h-4" /> : b.emoji ? <span>{b.emoji}</span> : null}
         {b.label && <span>{b.label}</span>}
         {!b.disabled && !isForm && <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="opacity-50"><path d="M7 17L17 7M17 7H7M17 7V17" /></svg>}
-        {isForm && !b.disabled && <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="opacity-60"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M8 13h4M8 17h8"/></svg>}
+        {b.type === 'form' && !b.disabled && <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="opacity-60"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M8 13h4M8 17h8"/></svg>}
       </span>
     );
   }
@@ -4547,7 +4573,7 @@ function V2PreviewBlocks({ blocks, bot }: { blocks: V2Block[]; bot: ReturnType<t
           const texts = block.texts.filter((t) => t.trim());
           if (!texts.length) return null;
           const hasThumb = block.accessoryType === 'thumbnail' && block.thumbnailUrl.trim();
-          const hasBtn = block.accessoryType === 'button' && (block.accessoryButton.url.trim() || (block.accessoryButton.type === 'form' && block.accessoryButton.formId));
+          const hasBtn = block.accessoryType === 'button' && buttonReady(block.accessoryButton);
           return (
             <div key={block.id} className="flex gap-3 items-center">
               <div className="flex-1 min-w-0 space-y-1">
@@ -4587,7 +4613,7 @@ function V2PreviewBlocks({ blocks, bot }: { blocks: V2Block[]; bot: ReturnType<t
           );
         }
         if (block.kind === 'buttons') {
-          const buttons = block.row.filter((b) => b.type === 'form' ? !!b.formId && (b.label.trim() || b.emoji) : b.url.trim() && (b.label.trim() || b.emoji));
+          const buttons = block.row.filter((b) => buttonReady(b));
           if (!buttons.length) return null;
           return <div key={block.id} className="flex flex-wrap gap-1.5">{buttons.map((b, bi) => renderButton(b, bi))}</div>;
         }
@@ -4625,7 +4651,7 @@ function V2Preview({ state }: { state: V2State }) {
     if (b.kind === 'fields') return b.items.some((f) => f.key.trim() || f.value.trim());
     if (b.kind === 'section') return b.texts.some((t) => t.trim());
     if (b.kind === 'media_gallery') return b.items.some((i) => i.url.trim());
-    if (b.kind === 'buttons') return b.row.some((btn) => btn.type === 'form' ? !!btn.formId && (btn.label.trim() || btn.emoji) : btn.url.trim() && (btn.label.trim() || btn.emoji));
+    if (b.kind === 'buttons') return b.row.some((btn) => buttonReady(btn));
     if (b.kind === 'file') return b.url.trim().length > 0;
     if (b.kind === 'select_menu') return b.options.some((o) => o.label.trim());
     return true;
@@ -4644,7 +4670,7 @@ function V2Preview({ state }: { state: V2State }) {
           if (b.kind === 'fields') return b.items.some((f) => f.key.trim() || f.value.trim());
           if (b.kind === 'section') return b.texts.some((t) => t.trim());
           if (b.kind === 'media_gallery') return b.items.some((i) => i.url.trim());
-          if (b.kind === 'buttons') return b.row.some((btn) => btn.type === 'form' ? !!btn.formId && (btn.label.trim() || btn.emoji) : btn.url.trim() && (btn.label.trim() || btn.emoji));
+          if (b.kind === 'buttons') return b.row.some((btn) => buttonReady(btn));
           if (b.kind === 'file') return b.url.trim().length > 0;
           if (b.kind === 'select_menu') return b.options.some((o) => o.label.trim());
           return true;
