@@ -19,6 +19,7 @@ import { FirebaseDB } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { SITE_CONFIG } from '@/config';
 import { track } from '@/lib/analytics';
+import { ticketEmail, quote, rows, adminTicketsUrl } from '@/lib/ticketEmail';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -267,21 +268,14 @@ function TicketView({ ticket: initialTicket }: { ticket: TicketData }) {
 
       // Notify admin of user reply
       const threadId = ticket.id.toLowerCase().replace(/[^a-z0-9]/g, '') + '@truebeast.io';
-      const replyHtml = `<div style="font-family:system-ui;max-width:600px;margin:0 auto;background:#0a0a1a;color:#fff;padding:32px;border-radius:16px">
-        <h2 style="color:#22c55e;margin-bottom:16px">New reply on ticket ${ticket.id}</h2>
-        <p style="color:#9ca3af;margin-bottom:12px"><strong style="color:#fff">${ticket.name}</strong> replied to their ticket:</p>
-        <div style="border-left:3px solid #22c55e;padding:12px 16px;margin:16px 0;background:#1a1a2e;border-radius:0 8px 8px 0">
-          <div style="color:#d1d5db;font-size:14px;white-space:pre-wrap">${replyText.trim().replace(/</g, '&lt;')}</div>
-        </div>
-        <table style="width:100%;border-collapse:collapse;margin:16px 0">
-          <tr><td style="color:#9ca3af;padding:4px 8px">Ticket</td><td style="color:#22c55e;font-family:monospace;padding:4px 8px">${ticket.id}</td></tr>
-          <tr><td style="color:#9ca3af;padding:4px 8px">Subject</td><td style="color:#fff;padding:4px 8px">${ticket.subject}</td></tr>
-          <tr><td style="color:#9ca3af;padding:4px 8px">From</td><td style="color:#fff;padding:4px 8px">${ticket.name} (${ticket.email})</td></tr>
-        </table>
-        <div style="margin-top:20px">
-          <a href="${SITE_CONFIG.siteUrl}/admin" style="background:#8b5cf6;color:#fff;padding:10px 20px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px">Open Admin Panel</a>
-        </div>
-      </div>`;
+      const replyHtml = ticketEmail({
+        preheader: `${ticket.name} replied on ${ticket.id}`,
+        heading: `New reply from ${String(ticket.name || 'the customer').split(' ')[0]}`,
+        ticket: { id: ticket.id, subject: ticket.subject, category: ticket.category, priority: ticket.priority, createdAt: ticket.createdAt },
+        blocks: [rows([['From', `${ticket.name} (${ticket.email})`]]), quote('Their reply', replyText.trim())],
+        buttons: [{ label: 'Open in admin panel', href: adminTicketsUrl }],
+        footerNote: 'Admin alert: a customer replied on truebeast.io.',
+      });
       fetch(SITE_CONFIG.email.workerUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

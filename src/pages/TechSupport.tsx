@@ -17,6 +17,7 @@ import { SITE_CONFIG } from '@/config';
 import { FirebaseDB } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { track } from '@/lib/analytics';
+import { ticketEmail, quote, rows, ticketUrl, adminTicketsUrl } from '@/lib/ticketEmail';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -341,23 +342,17 @@ function TicketForm() {
       .then(() => {
         track('ticket_submit', { label: String(ticket.category || ''), item: String(ticket.priority || '') });
         // Send confirmation email to user
-        const userHtml = `<div style="font-family:system-ui;max-width:600px;margin:0 auto;background:#0a0a1a;color:#fff;padding:32px;border-radius:16px">
-          <h2 style="color:#22c55e;margin-bottom:16px">Your ticket has been submitted!</h2>
-          <p style="color:#d1d5db;margin-bottom:16px">We've received your request and will get back to you as soon as possible.</p>
-          <table style="width:100%;border-collapse:collapse;margin:16px 0">
-            <tr><td style="color:#9ca3af;padding:6px 8px">Ticket ID</td><td style="color:#22c55e;font-family:monospace;padding:6px 8px;font-weight:bold">${ticketId}</td></tr>
-            <tr><td style="color:#9ca3af;padding:6px 8px">Subject</td><td style="color:#fff;padding:6px 8px">${ticket.subject}</td></tr>
-            <tr><td style="color:#9ca3af;padding:6px 8px">Category</td><td style="color:#fff;padding:6px 8px">${ticket.category}</td></tr>
-            <tr><td style="color:#9ca3af;padding:6px 8px">Priority</td><td style="color:#fff;padding:6px 8px;text-transform:capitalize">${ticket.priority}</td></tr>
-          </table>
-          <div style="border-left:3px solid #22c55e;padding:12px 16px;margin:16px 0;background:#1a1a2e;border-radius:0 8px 8px 0">
-            <div style="color:#d1d5db;font-size:14px;white-space:pre-wrap">${ticket.description.replace(/</g, '&lt;')}</div>
-          </div>
-          <div style="margin-top:20px">
-            <a href="${SITE_CONFIG.siteUrl}/ticket?id=${ticketId}" style="background:#22c55e;color:#fff;padding:10px 20px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px">View Your Ticket</a>
-          </div>
-          <p style="color:#6b7280;font-size:12px;margin-top:20px">You'll receive email updates when we reply. Keep your ticket ID safe: <strong>${ticketId}</strong></p>
-        </div>`;
+        const firstName = String(ticket.name || '').trim().split(/\s+/)[0] || 'there';
+        const userHtml = ticketEmail({
+          preheader: `We got your ticket ${ticketId}. We'll reply as soon as we can.`,
+          heading: `Hey ${firstName}, you're in the queue`,
+          intro: "Thanks for reaching out. We'll reply as soon as we can, and you'll get an email every time there's an update.",
+          ticket: { id: ticketId, subject: ticket.subject, category: ticket.category, priority: ticket.priority, createdAt: now },
+          stage: 1,
+          blocks: [quote('Your message', ticket.description)],
+          buttons: [{ label: 'View your ticket', href: ticketUrl(ticketId) }],
+          buttonNote: 'Add details or screenshots there.',
+        });
 
         const threadId = ticketId.toLowerCase().replace(/[^a-z0-9]/g, '') + '@truebeast.io';
         const emailPayload = {
@@ -381,22 +376,14 @@ function TicketForm() {
         }).catch((e) => console.warn('[Email] User send error:', e));
 
         // Send notification to admin
-        const adminHtml = `<div style="font-family:system-ui;max-width:600px;margin:0 auto;background:#0a0a1a;color:#fff;padding:32px;border-radius:16px">
-          <h2 style="color:#8b5cf6;margin-bottom:16px">New Support Ticket</h2>
-          <table style="width:100%;border-collapse:collapse;margin:16px 0">
-            <tr><td style="color:#9ca3af;padding:6px 8px">Ticket</td><td style="color:#22c55e;font-family:monospace;padding:6px 8px;font-weight:bold">${ticketId}</td></tr>
-            <tr><td style="color:#9ca3af;padding:6px 8px">From</td><td style="color:#fff;padding:6px 8px">${ticket.name} (${ticket.email})</td></tr>
-            <tr><td style="color:#9ca3af;padding:6px 8px">Subject</td><td style="color:#fff;padding:6px 8px">${ticket.subject}</td></tr>
-            <tr><td style="color:#9ca3af;padding:6px 8px">Category</td><td style="color:#fff;padding:6px 8px">${ticket.category}</td></tr>
-            <tr><td style="color:#9ca3af;padding:6px 8px">Priority</td><td style="color:#fff;padding:6px 8px;text-transform:capitalize">${ticket.priority}</td></tr>
-          </table>
-          <div style="border-left:3px solid #22c55e;padding:12px 16px;margin:16px 0;background:#1a1a2e;border-radius:0 8px 8px 0">
-            <div style="color:#d1d5db;font-size:14px;white-space:pre-wrap">${ticket.description.replace(/</g, '&lt;')}</div>
-          </div>
-          <div style="margin-top:20px">
-            <a href="${SITE_CONFIG.siteUrl}/admin" style="background:#8b5cf6;color:#fff;padding:10px 20px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px">Open Admin Panel</a>
-          </div>
-        </div>`;
+        const adminHtml = ticketEmail({
+          preheader: `New ticket from ${ticket.name}: ${ticket.subject}`,
+          heading: 'New support ticket',
+          ticket: { id: ticketId, subject: ticket.subject, category: ticket.category, priority: ticket.priority, createdAt: now },
+          blocks: [rows([['From', `${ticket.name} (${ticket.email})`]]), quote('Message', ticket.description)],
+          buttons: [{ label: 'Open in admin panel', href: adminTicketsUrl }],
+          footerNote: 'Admin alert from the support form on truebeast.io.',
+        });
 
         fetch(SITE_CONFIG.email.workerUrl, {
           method: 'POST',

@@ -51,6 +51,7 @@ import type { CardDef, RarityId, UserCollection, PackEvent } from '@/cards/types
 import { getCardCatalog, upsertCatalogCard, deleteCatalogCard, seedStarterCatalog, getAllCollections, getPackHistoryForUser, getUserCollectionByLogin } from '@/cards/db';
 import GIF from 'gif.js';
 import { parseGIF, decompressFrames } from 'gifuct-js';
+import { ticketEmail, quote, thread, ticketUrl } from '@/lib/ticketEmail';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Types
@@ -1553,20 +1554,15 @@ function TicketsTab() {
       await FirebaseDB.updateTicket(ticket.id, { status });
       // Send resolution email
       if (status === 'resolved' && ticket.email) {
-        const thread = buildThreadHtml(ticket.responses || [], 5);
-        const html = `<div style="font-family:system-ui;max-width:600px;margin:0 auto;background:#0a0a1a;color:#fff;padding:32px;border-radius:16px">
-          <h2 style="color:#22c55e;margin-bottom:8px">Your ticket has been resolved ✓</h2>
-          <table style="width:100%;border-collapse:collapse;margin:16px 0">
-            <tr><td style="color:#9ca3af;padding:4px 8px">Ticket</td><td style="color:#fff;padding:4px 8px">${ticket.id}</td></tr>
-            <tr><td style="color:#9ca3af;padding:4px 8px">Subject</td><td style="color:#fff;padding:4px 8px">${ticket.subject}</td></tr>
-          </table>
-          ${thread ? '<h3 style="color:#9ca3af;font-size:14px;margin-top:16px">Conversation</h3>' + thread : ''}
-          <p style="color:#9ca3af;margin-top:20px;font-size:13px">If the issue wasn't fully resolved you can still reply or open a new one.</p>
-          <div style="margin-top:20px">
-            <a href="${SITE_CONFIG.siteUrl}/ticket?id=${ticket.id}" style="background:#22c55e;color:#fff;padding:10px 20px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px">View Ticket</a>
-            <a href="${SITE_CONFIG.siteUrl}/submit-review" style="background:#8b5cf6;color:#fff;padding:10px 20px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px;margin-left:8px">Leave a Review</a>
-          </div>
-        </div>`;
+        const html = ticketEmail({
+          preheader: `Ticket ${ticket.id} is resolved.`,
+          heading: 'Your ticket is sorted',
+          intro: "We've marked this ticket as resolved. If anything still isn't right, reply on the ticket page or open a new one.",
+          ticket: { id: ticket.id, subject: ticket.subject, category: ticket.category, priority: ticket.priority, createdAt: ticket.createdAt },
+          stage: 3,
+          blocks: [thread(ticket.responses || [], 5, 'Conversation')],
+          buttons: [{ label: 'View ticket', href: ticketUrl(ticket.id) }, { label: 'Leave a review', href: `${SITE_CONFIG.siteUrl}/submit-review`, secondary: true }],
+        });
         sendTicketEmail(ticket.email, ticket.name, `[TrueBeast Support] Ticket ${ticket.id}`, html, ticket.id);
       }
       setFeedback({ type: 'success', message: `Status → ${status}` });
@@ -1585,17 +1581,15 @@ function TicketsTab() {
 
       // Send email notification
       if (selected.email) {
-        const thread = buildThreadHtml(responses.slice(-4), 4);
-        const html = `<div style="font-family:system-ui;max-width:600px;margin:0 auto;background:#0a0a1a;color:#fff;padding:32px;border-radius:16px">
-          <h2 style="color:#8b5cf6;margin-bottom:16px">TrueBeast replied to your ticket</h2>
-          <div style="border-left:3px solid #8b5cf6;padding:12px 16px;margin:16px 0;background:#1a1a2e;border-radius:0 8px 8px 0">
-            <div style="color:#d1d5db;font-size:14px;white-space:pre-wrap">${reply.trim().replace(/</g, '&lt;')}</div>
-          </div>
-          ${thread ? '<h3 style="color:#9ca3af;font-size:14px;margin-top:16px">Recent conversation</h3>' + thread : ''}
-          <div style="margin-top:20px">
-            <a href="${SITE_CONFIG.siteUrl}/ticket?id=${selected.id}" style="background:#8b5cf6;color:#fff;padding:10px 20px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px">View & Reply to Ticket</a>
-          </div>
-        </div>`;
+        const html = ticketEmail({
+          preheader: `TrueBeast replied: ${reply.trim().slice(0, 90)}`,
+          heading: 'We replied to your ticket',
+          ticket: { id: selected.id, subject: selected.subject, category: selected.category, priority: selected.priority, createdAt: selected.createdAt },
+          stage: 2,
+          blocks: [quote('TrueBeast Support', reply.trim()), thread(responses.slice(0, -1), 3, 'Earlier in the conversation')],
+          buttons: [{ label: 'View & reply', href: ticketUrl(selected.id) }],
+          buttonNote: 'Reply on the ticket page so everything stays in one place.',
+        });
         sendTicketEmail(selected.email, selected.name, `[TrueBeast Support] Ticket ${selected.id}`, html, selected.id);
       }
 
