@@ -1,5 +1,5 @@
 {
-  "_about": "Link previews (Discord, X, iMessage...). vite.config.ts writes dist/<route>/index.html with these og: tags; scripts/og-screenshots.mjs screenshots each route into dist/og/<slug>.jpg on every deploy (and daily), so previews always match the live site. Set image to use a fixed picture instead of a screenshot.",
+  "_about": "Overrides only: every page already gets a link preview automatically (all App.tsx routes + merch products, see scripts/og-routes.mjs). Add an entry here to give a page a nicer title/description, a different slug, or a fixed image instead of the screenshot.",
   "pages": [
     {
       "route": "",

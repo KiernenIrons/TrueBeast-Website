@@ -1,17 +1,28 @@
-// Screenshots each page in og-pages.json into dist/og/<slug>.jpg for link
-// previews (Discord, X, iMessage...). Runs after `npm run build` in the Pages
-// deploy (and on the daily schedule), so previews always show the live site.
+// Screenshots every page (see scripts/og-routes.mjs: all App.tsx routes +
+// merch products) into dist/og/<slug>.jpg for link previews (Discord, X,
+// iMessage...). Runs after `npm run build` in the Pages deploy (and on the
+// daily schedule), so previews always show the latest version of each page.
+// Pages with no title in og-pages.json also take the title/description the
+// rendered page sets for itself.
 //
 //   node scripts/og-screenshots.mjs      (CHROME_PATH overrides the browser)
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
+import { allPages, writeOgHtml, buildVersion } from './og-routes.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const dist = path.join(root, 'dist');
 const outDir = path.join(dist, 'og');
-const { pages } = JSON.parse(fs.readFileSync(path.join(root, 'og-pages.json'), 'utf8'));
+const buildFile = path.join(root, '.og-build.json');
+const build = fs.existsSync(buildFile)
+  ? JSON.parse(fs.readFileSync(buildFile, 'utf8'))
+  : { version: buildVersion(), base: null, pages: await allPages(root) };
+const { pages, version } = build;
+// Untouched built page (dist/index.html is the home page's copy by now).
+const base = build.base || fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
+const DEFAULT_TITLE = /^TrueBeast( \| Kiernen Irons)?$/;
 const PORT = 4180;
 
 const TYPES = {
@@ -60,6 +71,15 @@ for (const p of pages) {
     });
     await new Promise((r) => setTimeout(r, 1500));
     await page.screenshot({ path: file, type: 'jpeg', quality: 82 });
+    if (p.auto) {
+      const meta = await page.evaluate(() => ({
+        title: document.title,
+        description: [...document.querySelectorAll('meta[name="description"]')].pop()?.getAttribute('content') || '',
+      }));
+      if (meta.title && !DEFAULT_TITLE.test(meta.title.trim())) {
+        writeOgHtml(dist, base, { ...p, title: meta.title.trim(), description: meta.description.trim() || p.description }, version);
+      }
+    }
     console.log(`og: ${p.slug}.jpg`);
   } catch (err) {
     console.warn(`og: ${p.slug} failed: ${err.message}`);

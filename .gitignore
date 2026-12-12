@@ -5,3 +5,5 @@ dist/
 
 # Local recorder test data
 discord-bot/data/
+
+.og-build.json
