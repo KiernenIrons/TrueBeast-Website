@@ -400,7 +400,8 @@ async function partyReact(msg) {
 
 // ── Latest update notes (shown via /bot-updates) ─────────────────────────────
 const UPDATE_NOTES = [
-    { name: '🗑️ Delete your puzzles', value: 'Made a puzzle? Delete it any time from the puzzle menu (the TB button), the finish screen, or Account → Puzzles on truebeast.io.' },
+    { name: '🏠 Home button in puzzles', value: 'The top-left of every puzzle now has a Home button that takes you back to all puzzles. The menu moved to the ⋮ button next to the puzzle name.' },
+    { name: '🗑️ Delete your puzzles', value: 'Made a puzzle? Delete it any time from the ⋮ menu at the top of the puzzle, the finish screen, or Account → Puzzles on truebeast.io.' },
     { name: '📊 Your puzzle stats', value: 'Your account page on truebeast.io now has a Puzzles section: every puzzle you took part in (even after it closes), plus pieces connected, time played, puzzles finished and your fastest and biggest finishes.' },
     { name: '🎞️ GIF puzzles move', value: 'Make a puzzle from a GIF and it keeps playing: every piece shows its own moving part of the GIF while you build, and the finished picture plays too.' },
     { name: '🖼️ New puzzle gallery', value: 'The puzzle pictures and sounds are now hand-picked by TrueBeast. New holiday, fun and art sets are on the way.' },

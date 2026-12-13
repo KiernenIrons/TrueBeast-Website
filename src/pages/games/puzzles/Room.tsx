@@ -5,7 +5,7 @@ import {
   Image as ImageIcon, Users, Maximize, Minimize, ChevronUp, ChevronDown, LayoutGrid,
   Shuffle, Sparkles, Crosshair, Lock, Unlock, MessageSquare, MessageSquareOff, RotateCcw, ExternalLink, X, Copy,
   Check, Send, Crown, UserPlus, ChevronLeft, ChevronRight, Tv, ArrowLeft, Plus, Minus, Expand, BadgeCheck, Timer, Trophy, Ghost, UserMinus, HelpCircle,
-  Dices, KeyRound, Eye, EyeOff, Wand2, Palette, Rows3, SlidersHorizontal, UsersRound, Trash2,
+  Dices, KeyRound, Eye, EyeOff, Wand2, Palette, Rows3, SlidersHorizontal, UsersRound, Trash2, House, MoreVertical,
 } from 'lucide-react';
 import DeletePuzzleDialog from './DeletePuzzle';
 import { useAuth } from '@/contexts/AuthContext';
@@ -371,18 +371,24 @@ export default function PuzzleRoom() {
         <div className="absolute top-4 left-1/2 -translate-x-1/2 z-30 rounded-full bg-[#fb7c37] text-[#1a0c08] text-sm font-bold px-4 py-1.5 shadow-[0_0_20px_rgba(251,124,55,0.6)]">Reconnecting…</div>
       )}
 
-      {/* Header card: menu badge, name, progress, timer */}
+      {/* Header card: home button, name, progress, timer, menu */}
       <div className="absolute top-3 left-3 z-30" data-pop>
-        <div className={`${panel} flex items-center gap-3 p-2 pr-4 w-[min(320px,calc(100vw-130px))] sm:w-[320px]`}>
-          <button type="button" onClick={() => setPop(pop === 'menu' ? null : 'menu')} aria-label="Menu"
-            className={`h-12 w-12 shrink-0 rounded-xl flex items-center justify-center transition-all ${pop === 'menu' ? 'bg-[#fb7c37] shadow-[0_0_18px_rgba(251,124,55,0.7)]' : 'bg-gradient-to-br from-[#3a2238] to-[#241622] hover:from-[#4b2741]'}`}>
-            <img src="/assets/logos/tb.png" alt="TrueBeast" className="h-8 w-8 object-contain" />
+        <div className={`${panel} flex items-center gap-3 p-2 w-[min(340px,calc(100vw-130px))] sm:w-[340px]`}>
+          <Link to="/games/puzzles" title="Back to all puzzles" aria-label="Home: back to all puzzles"
+            className="h-12 w-12 shrink-0 rounded-xl flex flex-col items-center justify-center gap-0.5 bg-gradient-to-br from-[#3a2238] to-[#241622] hover:from-[#fb7c37] hover:to-[#e0457f] hover:text-[#1a0c08] text-white transition-all">
+            <House size={20} />
+            <span className="text-[9px] font-bold uppercase tracking-wider leading-none">Home</span>
+          </Link>
+          {meta && ready ? <Hud engine={engine!} /> : <div className="tb-display text-lg text-white/70 flex-1">Puzzle</div>}
+          <button type="button" onClick={() => setPop(pop === 'menu' ? null : 'menu')} aria-label="Menu" title="Menu"
+            className={`h-9 w-9 shrink-0 rounded-lg flex items-center justify-center transition-all ${pop === 'menu' ? 'bg-[#fb7c37] text-[#1a0c08] shadow-[0_0_18px_rgba(251,124,55,0.7)]' : 'text-[#c5b1bf] hover:text-white hover:bg-white/10'}`}>
+            <MoreVertical size={18} />
           </button>
-          {meta && ready ? <Hud engine={engine!} /> : <div className="tb-display text-lg text-white/70">Puzzle</div>}
         </div>
         {pop === 'menu' && (
-          <div className={`${panel} tb-pop absolute left-0 top-full mt-2 w-64 p-1.5`}>
+          <div className={`${panel} tb-pop absolute right-0 top-full mt-2 w-64 p-1.5`}>
             <MenuItem icon={<ArrowLeft size={15} />} onClick={() => navigate('/games/puzzles')}>All puzzles</MenuItem>
+            <MenuItem icon={<House size={15} />} onClick={() => navigate('/')}>TrueBeast home page</MenuItem>
             <MenuItem icon={<Plus size={15} />} onClick={() => navigate('/games/puzzles/new')}>Start a new puzzle</MenuItem>
             <MenuItem icon={<HelpCircle size={15} />} onClick={() => { setPop(null); setShowHelp(true); }}>How it works</MenuItem>
             {engine?.done && <MenuItem icon={<Trophy size={15} />} onClick={() => { setPop(null); setShowDone(true); }}>Scoreboard</MenuItem>}

@@ -1,5 +1,8 @@
 # Beast Bot Changelog
 
+## [2026-12-13] - Update notes: puzzle Home button
+- UPDATE_NOTES only (site change: the puzzle header's TB menu button is now a Home button + a ⋮ menu).
+
 ## [2026-12-13] - Makers can delete puzzles over HTTP
 - `DELETE /api/puzzles/<id>` { ownerKey } or signed in as the owner / a group mod / the super admin. Removes the room and the deleter's history entry (also for the in-room `delete` mod action).
 - `/api/puzzle-me` puzzles carry `canDelete`.
