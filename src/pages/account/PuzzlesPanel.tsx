@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Puzzle, Trophy, Clock, Link2, Sparkles, Loader2, HelpCircle, RotateCw, Users, X, Plus, Timer, Maximize2, Film } from 'lucide-react';
+import { Puzzle, Trophy, Clock, Link2, Sparkles, Loader2, HelpCircle, RotateCw, Users, X, Plus, Timer, Maximize2, Film, Trash2, ArrowRight } from 'lucide-react';
+import DeletePuzzleDialog from '@/pages/games/puzzles/DeletePuzzle';
 import { useAuth } from '@/contexts/AuthContext';
-import { api, apiUrl, recentRooms, ownedRoomIds, timeAgo, formatDuration, type RoomSummary } from '@/puzzle/api';
+import { api, apiUrl, recentRooms, ownedRoomIds, hasOwnerKey, timeAgo, formatDuration, type RoomSummary } from '@/puzzle/api';
 
 interface MyPuzzle {
   id: string; name: string; pieces: number; hard: boolean; mystery: boolean; anim: boolean; owner: boolean;
   first: number; last: number; c: number; ms: number; done: number | null; solve: number | null;
-  progress: number; live: boolean; players: number; groupName: string | null; thumb: string | null;
+  progress: number; live: boolean; canDelete: boolean; players: number; groupName: string | null; thumb: string | null;
 }
 interface MyStats {
   played: number; finished: number; created: number; connections: number; timeMs: number; hard: number;
@@ -38,7 +39,7 @@ function Stat({ icon, label, value, sub }: { icon: ReactNode; label: string; val
   );
 }
 
-function PuzzleCard({ p, onRemove }: { p: MyPuzzle; onRemove: () => void }) {
+function PuzzleCard({ p, onRemove, onDelete }: { p: MyPuzzle; onRemove: () => void; onDelete: () => void }) {
   const pct = Math.floor(p.progress * 100);
   const body = (
     <>
@@ -73,16 +74,22 @@ function PuzzleCard({ p, onRemove }: { p: MyPuzzle; onRemove: () => void }) {
     </>
   );
   return (
-    <div className="relative group">
+    <div className="group glass rounded-2xl overflow-hidden flex flex-col">
       {p.live
-        ? <Link to={`/games/puzzles/${p.id}`} className="glass rounded-2xl overflow-hidden card-lift block">{body}</Link>
-        : <div className="glass rounded-2xl overflow-hidden block" title="This puzzle has closed">{body}</div>}
-      <button
-        type="button" onClick={onRemove} title="Remove from your list"
-        className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/60 text-gray-300 hover:text-white hover:bg-black/80 flex items-center justify-center sm:opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
-      >
-        <X size={14} />
-      </button>
+        ? <Link to={`/games/puzzles/${p.id}`} className="block flex-1">{body}</Link>
+        : <div className="flex-1" title="This puzzle has closed">{body}</div>}
+      <div className="flex items-center gap-2 px-3.5 pb-3.5">
+        {p.live && <Link to={`/games/puzzles/${p.id}`} className="btn-secondary !py-1.5 !px-3 text-xs"><ArrowRight size={14} /> {p.done ? 'View' : 'Continue'}</Link>}
+        {p.canDelete ? (
+          <button type="button" onClick={onDelete} className="ml-auto inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-red-400 bg-red-500/10 hover:bg-red-500/20 border border-red-500/25">
+            <Trash2 size={13} /> Delete puzzle
+          </button>
+        ) : (
+          <button type="button" onClick={onRemove} className="ml-auto inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs text-gray-500 hover:text-white">
+            <X size={13} /> Remove from list
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -93,6 +100,7 @@ export default function PuzzlesPanel() {
   const [local, setLocal] = useState<RoomSummary[]>([]);
   const [err, setErr] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
+  const [deleting, setDeleting] = useState<{ id: string; name: string; players: number } | null>(null);
 
   useEffect(() => {
     if (!user) return;
@@ -138,6 +146,17 @@ export default function PuzzlesPanel() {
 
   return (
     <div className="flex flex-col gap-6">
+      {deleting && (
+        <DeletePuzzleDialog id={deleting.id} name={deleting.name} players={deleting.players}
+          token={async () => (user ? user.getIdToken() : null)}
+          onClose={() => setDeleting(null)}
+          onDone={() => {
+            const id = deleting.id;
+            setDeleting(null);
+            setData(d => d && { ...d, puzzles: d.puzzles.filter(p => p.id !== id) });
+            setLocal(l => l.filter(r => r.id !== id));
+          }} />
+      )}
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
         <Stat icon={<Puzzle size={14} />} label="Puzzles played" value={s.played.toLocaleString()} sub={s.created ? `${s.created} made by you` : 'None made by you yet'} />
         <Stat icon={<Trophy size={14} />} label="Finished" value={s.finished.toLocaleString()} sub={s.hard ? `${s.hard} in hard mode` : s.played ? `${Math.round((s.finished / s.played) * 100)}% of the ones you joined` : undefined} />
@@ -188,7 +207,7 @@ export default function PuzzlesPanel() {
         </div>
         {shown.length ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {shown.map(p => <PuzzleCard key={p.id} p={p} onRemove={() => remove(p.id)} />)}
+            {shown.map(p => <PuzzleCard key={p.id} p={p} onRemove={() => remove(p.id)} onDelete={() => setDeleting({ id: p.id, name: p.name, players: p.players })} />)}
           </div>
         ) : (
           <div className="glass rounded-2xl p-8 text-center">
@@ -210,7 +229,8 @@ export default function PuzzlesPanel() {
           <p className="text-sm text-gray-400 mb-4">Puzzles you opened here before signing in. Join one while signed in to add it to your list.</p>
           <div className="grid grid-cols-2 sm:grid-cols-3 2xl:grid-cols-4 gap-3">
             {local.map(r => (
-              <Link key={r.id} to={`/games/puzzles/${r.id}`} className="glass rounded-xl overflow-hidden card-lift block">
+              <div key={r.id} className="glass rounded-xl overflow-hidden flex flex-col">
+              <Link to={`/games/puzzles/${r.id}`} className="block flex-1">
                 <div className="relative aspect-[3/2] bg-black/30">
                   {r.thumb ? <img src={apiUrl(r.thumb)} alt="" loading="lazy" className="w-full h-full object-cover" /> : <div className="w-full h-full flex items-center justify-center text-white/70"><HelpCircle size={26} /></div>}
                   <div className="absolute bottom-0 inset-x-0 h-1 bg-black/40"><div className="h-full bg-orange-500" style={{ width: `${Math.floor(r.progress * 100)}%` }} /></div>
@@ -220,6 +240,12 @@ export default function PuzzlesPanel() {
                   <div className="text-xs text-gray-500">{r.pieces} pieces · {r.completedAt ? 'finished' : `${Math.floor(r.progress * 100)}%`}</div>
                 </div>
               </Link>
+              {hasOwnerKey(r.id) && (
+                <button type="button" onClick={() => setDeleting({ id: r.id, name: r.name, players: r.players })} className="mx-2.5 mb-2.5 inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-semibold text-red-400 bg-red-500/10 hover:bg-red-500/20 border border-red-500/25">
+                  <Trash2 size={13} /> Delete puzzle
+                </button>
+              )}
+              </div>
             ))}
           </div>
         </section>

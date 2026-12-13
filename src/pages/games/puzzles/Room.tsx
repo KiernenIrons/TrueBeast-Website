@@ -5,8 +5,9 @@ import {
   Image as ImageIcon, Users, Maximize, Minimize, ChevronUp, ChevronDown, LayoutGrid,
   Shuffle, Sparkles, Crosshair, Lock, Unlock, MessageSquare, MessageSquareOff, RotateCcw, ExternalLink, X, Copy,
   Check, Send, Crown, UserPlus, ChevronLeft, ChevronRight, Tv, ArrowLeft, Plus, Minus, Expand, BadgeCheck, Timer, Trophy, Ghost, UserMinus, HelpCircle,
-  Dices, KeyRound, Eye, EyeOff, Wand2, Palette, Rows3, SlidersHorizontal, UsersRound,
+  Dices, KeyRound, Eye, EyeOff, Wand2, Palette, Rows3, SlidersHorizontal, UsersRound, Trash2,
 } from 'lucide-react';
+import DeletePuzzleDialog from './DeletePuzzle';
 import { useAuth } from '@/contexts/AuthContext';
 import AuthModal from '@/components/auth/AuthModal';
 import { PuzzleEngine, type EngineEvent } from '@/puzzle/engine';
@@ -200,6 +201,7 @@ export default function PuzzleRoom() {
   const [pop, setPop] = useState<Pop>(null);
   const [dockHidden, setDockHidden] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showDelete, setShowDelete] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [confirm, setConfirm] = useState<OrgAction | null>(null);
@@ -384,6 +386,12 @@ export default function PuzzleRoom() {
             <MenuItem icon={<Plus size={15} />} onClick={() => navigate('/games/puzzles/new')}>Start a new puzzle</MenuItem>
             <MenuItem icon={<HelpCircle size={15} />} onClick={() => { setPop(null); setShowHelp(true); }}>How it works</MenuItem>
             {engine?.done && <MenuItem icon={<Trophy size={15} />} onClick={() => { setPop(null); setShowDone(true); }}>Scoreboard</MenuItem>}
+            {mod && ready && (
+              <>
+                <div className="my-1 h-px bg-white/10" />
+                <MenuItem danger icon={<Trash2 size={15} />} onClick={() => { setPop(null); setShowDelete(true); }}>Delete this puzzle</MenuItem>
+              </>
+            )}
           </div>
         )}
         {ready && <div className="mt-2 w-[min(320px,calc(100vw-130px))] sm:w-[320px]"><PickCursorBanner compact onChange={() => engine?.updateProfile()} /></div>}
@@ -461,7 +469,8 @@ export default function PuzzleRoom() {
                   <Eyebrow className="mt-4 mb-1 px-1">Host tools</Eyebrow>
                   <MenuItem icon={meta?.locked ? <Unlock size={15} /> : <Lock size={15} />} on={meta?.locked} onClick={() => engine?.mod('lock', { v: !meta?.locked })}>{meta?.locked ? 'Unfreeze puzzle' : 'Freeze puzzle'}</MenuItem>
                   <MenuItem icon={meta?.chatDisabled ? <MessageSquare size={15} /> : <MessageSquareOff size={15} />} on={meta?.chatDisabled} onClick={() => engine?.mod('chat', { v: !!meta?.chatDisabled })}>{meta?.chatDisabled ? 'Unmute chat' : 'Mute chat'}</MenuItem>
-                  <MenuItem danger icon={<RotateCcw size={15} />} onClick={() => { setPop(null); setShowSettings(true); }}>Restart or delete…</MenuItem>
+                  <MenuItem danger icon={<RotateCcw size={15} />} onClick={() => { setPop(null); setShowSettings(true); }}>Restart puzzle…</MenuItem>
+                  <MenuItem danger icon={<Trash2 size={15} />} onClick={() => { setPop(null); setShowDelete(true); }}>Delete puzzle</MenuItem>
                 </>
               )}
             </Flyout>
@@ -534,7 +543,12 @@ export default function PuzzleRoom() {
       )}
       {showSettings && <SettingsModal engine={engine} onClose={() => setShowSettings(false)} />}
       {showHelp && <HelpModal onClose={() => setShowHelp(false)} hard={!!meta?.hard} />}
-      {showDone && engine?.done && <DoneModal engine={engine} onClose={() => setShowDone(false)} />}
+      {showDone && engine?.done && <DoneModal engine={engine} onClose={() => setShowDone(false)} onDelete={mod ? () => { setShowDone(false); setShowDelete(true); } : undefined} />}
+      {showDelete && meta && (
+        <DeletePuzzleDialog id={meta.id} name={meta.name} players={Math.max(0, (engine?.players.size || 1) - 1)}
+          token={async () => (user ? user.getIdToken() : null)}
+          onClose={() => setShowDelete(false)} onDone={() => navigate('/games/puzzles')} />
+      )}
       <AuthModal />
     </div>
   );
@@ -798,7 +812,7 @@ function PreviewWindow({ engine, onClose }: { engine: PuzzleEngine; onClose: () 
 }
 
 // ── Completion ──────────────────────────────────────────────────────────────
-function DoneModal({ engine, onClose }: { engine: PuzzleEngine; onClose: () => void }) {
+function DoneModal({ engine, onClose, onDelete }: { engine: PuzzleEngine; onClose: () => void; onDelete?: () => void }) {
   const d = engine.done!;
   const meta = engine.meta!;
   const time = d.startedAt ? d.at - d.startedAt : 0;
@@ -828,6 +842,11 @@ function DoneModal({ engine, onClose }: { engine: PuzzleEngine; onClose: () => v
         <button type="button" className={ghostBtn + ' flex-1'} onClick={onClose}>Keep looking</button>
         <Link to="/games/puzzles/new" className={primaryBtn + ' flex-1'}>New puzzle</Link>
       </div>
+      {onDelete && (
+        <button type="button" onClick={onDelete} className="mt-3 w-full text-sm text-[#a6909f] hover:text-rose-400 flex items-center justify-center gap-1.5 py-1">
+          <Trash2 size={14} /> Done with it? Delete this puzzle
+        </button>
+      )}
     </Modal>
   );
 }

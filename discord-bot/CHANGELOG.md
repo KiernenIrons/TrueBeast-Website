@@ -1,5 +1,9 @@
 # Beast Bot Changelog
 
+## [2026-12-13] - Makers can delete puzzles over HTTP
+- `DELETE /api/puzzles/<id>` { ownerKey } or signed in as the owner / a group mod / the super admin. Removes the room and the deleter's history entry (also for the in-room `delete` mod action).
+- `/api/puzzle-me` puzzles carry `canDelete`.
+
 ## [2026-12-13] - Puzzle history per account
 - `history.json`: uid -> { roomId: { name, pieces, hard, mystery, anim, owner, first, last, c (connections), ms (time played), pct, done, solve } }, max 300 per account. Recorded on join, connections, leave and completion; built from existing rooms' members/stats on first boot.
 - Expired rooms someone has in their history keep a thumb copy in `hist/` (served at `/api/puzzles/hist/<id>.jpg`; mystery ones only if solved).

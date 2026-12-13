@@ -731,6 +731,19 @@ async function handleHttp(req, res, url) {
         if (!room) return sendJson(res, 404, { error: 'This puzzle doesn\'t exist or has expired.' });
         return sendJson(res, 200, { room: summary(room) });
     }
+    // DELETE /api/puzzles/<id> { ownerKey? } -> the maker (owner key or signed in as the owner), a group mod or the super admin
+    if (rm && req.method === 'DELETE') {
+        const room = rooms.get(rm[1]);
+        if (!room) return sendJson(res, 404, { error: 'This puzzle is already gone.' });
+        let body = {}; try { body = await readBody(req, 2000); } catch { /* no body */ }
+        const user = await verifyToken(bearer(req));
+        const ok = safeEq(String(body.ownerKey || ''), room.ownerKey) || (!!user && (user.uid === room.ownerUid || user.admin || isGroupMod(room.groupId, user)));
+        if (!ok) return sendJson(res, 403, { error: 'Only the person who made this puzzle can delete it.' });
+        await deleteRoom(room, 'deleted');
+        if (user) { const h = history.get(user.uid); if (h?.[room.id]) { delete h[room.id]; historyDirty = true; } }
+        console.log(`[Puzzles] ${room.id} deleted by its ${user?.uid === room.ownerUid ? 'owner' : user ? user.name : 'owner key'}`);
+        return sendJson(res, 200, { ok: true });
+    }
 
     if (p.startsWith('/api/puzzle-groups')) return handleGroups(req, res, url);
     return sendJson(res, 404, { error: 'Not found' });
@@ -875,6 +888,7 @@ async function handleMe(req, res, url) {
         if (room) for (const o of room.clients.values()) if (o.hist === e && o.histAt) ms += now - o.histAt;
         return {
             id, name: room?.name || e.name, pieces: e.pieces, hard: e.hard, mystery: e.mystery, anim: e.anim, owner: e.owner,
+            canDelete: !!room && (room.ownerUid === user.uid || user.admin || isGroupMod(room.groupId, user)),
             first: e.first, last: e.last, c: e.c, ms, done: room?.completedAt || e.done, solve: e.solve,
             progress: room ? progressOf(room) : e.pct, live: !!room, players: room ? playerCount(room) : 0,
             groupName: room?.groupId ? groups.get(room.groupId)?.name || null : null, thumb,
@@ -1241,7 +1255,12 @@ function handleMod(c, msg) {
             return;
         }
         case 'obsKey': room.obsKey = rid(16); metaChanged(); return;
-        case 'delete': deleteRoom(room, 'deleted').catch(e => console.error('[Puzzles] delete failed:', e.message)); return;
+        case 'delete': {
+            const h = c.user && history.get(c.user.uid);
+            deleteRoom(room, 'deleted').then(() => { if (h?.[room.id]) { delete h[room.id]; historyDirty = true; } })
+                .catch(e => console.error('[Puzzles] delete failed:', e.message));
+            return;
+        }
     }
 }
 

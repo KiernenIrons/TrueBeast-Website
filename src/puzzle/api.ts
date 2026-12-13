@@ -122,3 +122,18 @@ export function timeAgo(ts: number) {
   const h = Math.round(m / 60); if (h < 48) return `${h}h ago`;
   return `${Math.round(h / 24)}d ago`;
 }
+export function forgetRoomKeys(id: string) {
+  try {
+    const all = JSON.parse(localStorage.getItem(KEYS) || '{}');
+    delete all[id];
+    localStorage.setItem(KEYS, JSON.stringify(all));
+  } catch { /* ignore */ }
+}
+/** Can this browser delete the puzzle without signing in? (it made it, so it has the owner key) */
+export function hasOwnerKey(id: string) { return !!getRoomKeys(id).ownerKey; }
+
+/** Delete a puzzle for everyone. Works with the owner key this browser kept, or as the signed-in maker. */
+export async function deletePuzzle(id: string, token?: string | null) {
+  await api(`/api/puzzles/${id}`, { method: 'DELETE', body: { ownerKey: getRoomKeys(id).ownerKey || '' }, token });
+  forgetRoomKeys(id); forgetRecentRoom(id);
+}
