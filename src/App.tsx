@@ -1,6 +1,6 @@
 import { Suspense, useEffect } from 'react'
 import { lazyPage } from './lib/lazyPage'
-import { Routes, Route, useLocation } from 'react-router-dom'
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { trackPageView } from './lib/analytics'
 
 // Lazy-load all pages for code-splitting
@@ -36,7 +36,7 @@ const Recording = lazyPage(() => import('./pages/Recording'))
 const PuzzleLobby = lazyPage(() => import('./pages/games/puzzles/Lobby'))
 const PuzzleCreate = lazyPage(() => import('./pages/games/puzzles/Create'))
 const PuzzleRoom = lazyPage(() => import('./pages/games/puzzles/Room'))
-const PuzzleSoundPicker = lazyPage(() => import('./pages/games/puzzles/SoundPicker'))
+
 const PuzzleGroups = lazyPage(() => import('./pages/games/puzzles/Groups').then(m => ({ default: m.PuzzleGroups })))
 const PuzzleGroupPage = lazyPage(() => import('./pages/games/puzzles/Groups').then(m => ({ default: m.PuzzleGroupPage })))
 const PuzzleOverlay = lazyPage(() => import('./pages/overlay/PuzzleOverlay'))
@@ -83,7 +83,7 @@ export default function App() {
         <Route path="/games/clout-clicker" element={<CloutClicker />} />
         <Route path="/games/puzzles" element={<PuzzleLobby />} />
         <Route path="/games/puzzles/new" element={<PuzzleCreate />} />
-        <Route path="/games/puzzles/sounds" element={<PuzzleSoundPicker />} />
+        <Route path="/games/puzzles/sounds" element={<Navigate to="/games/puzzles" replace />} />
         <Route path="/games/puzzles/groups" element={<PuzzleGroups />} />
         <Route path="/games/puzzles/groups/:id" element={<PuzzleGroupPage />} />
         <Route path="/games/puzzles/:id" element={<PuzzleRoom />} />

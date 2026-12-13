@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { Helmet } from 'react-helmet-async';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { PuzzleEngine } from '@/puzzle/engine';
+import { LivePicture } from '@/pages/games/puzzles/ui';
 import { api, apiUrl, formatDuration } from '@/puzzle/api';
 import { watchForNewVersion } from '@/lib/lazyPage';
 
@@ -118,7 +119,7 @@ export default function PuzzleOverlay() {
       {view === 'preview' && meta && (
         meta.mystery
           ? <div className="absolute inset-0 flex items-center justify-center"><div className={`${box} px-6 py-4 text-2xl font-bold`}>❓ Mystery puzzle</div></div>
-          : <img src={apiUrl(meta.img)} alt="" className="absolute inset-0 w-full h-full object-contain" />
+          : <LivePicture engine={engine} src={apiUrl(meta.img)} className="absolute inset-0 w-full h-full object-contain" />
       )}
       {view === 'progress' && <div className="absolute top-4 left-4">{progressBar}</div>}
       {view === 'chat' && <div className="absolute bottom-4 left-4">{chatBox}</div>}

@@ -1,28 +1,42 @@
-// Gallery themes for the create page: photo categories (picsum, src/puzzle/gallery.ts), holidays and fun/art
-// (public-domain and CC0 pictures hosted in public/puzzle-art, listed in src/puzzle/galleryArt.ts).
+// Gallery themes for the create page. The site owner manages them in Admin → Puzzles → Pictures: the whole
+// list (themes, their order, colours and pictures) is saved on the puzzle server (/api/puzzle-gallery) and
+// uploaded pictures are hosted there too. Until the first save, defaultGallery() is used: the built-in photo
+// categories (picsum, src/puzzle/gallery.ts) plus empty holiday and fun themes.
 // Picking a theme is the first step of making a puzzle, so each one has a cover, a colour and a line about it.
+import { useSyncExternalStore } from 'react';
 import { GALLERY_CATEGORIES, galleryPhoto } from './gallery';
-import { ART, ART_THEMES } from './galleryArt';
+import { PUZZLE_API } from './api';
 
 export type ThemeGroup = 'seasonal' | 'photos' | 'fun';
-export interface Theme {
-  key: string; label: string; emoji: string; blurb: string; group: ThemeGroup; accent: string; ids: string[];
-  /** Holidays: the next date it falls on, on or after `from`. */
-  next?: (from: Date) => Date;
+export interface Credit { name: string; url: string | null }
+/** A picture as stored: an upload on the puzzle server, or a picsum photo. */
+export interface PicData { id: string; kind: 'up' | 'picsum'; w: number; h: number; credit: Credit | null; gif?: boolean }
+export interface ThemeData {
+  key: string; label: string; emoji: string; blurb: string; group: ThemeGroup; accent: string;
+  /** Holidays: a built-in holiday key (see HOLIDAYS) or a fixed 'MM-DD' date. */
+  holiday: string | null;
+  hidden?: boolean; pics: PicData[];
 }
-/** One gallery picture, photo or artwork. */
-export interface Pic { id: string; author: string; width: number; height: number; url: string; title?: string; thumb: string; art: boolean; full: (w: number) => string }
+export interface GalleryData { themes: ThemeData[]; updatedAt?: number }
 
-export function pic(id: string): Pic {
-  const a = ART[id];
-  if (a) {
-    const [author, width, height, url, title] = a;
-    return { id, author, width, height, url, title, art: true, thumb: `/puzzle-art/t/${id}.jpg`, full: () => `/puzzle-art/${id}.jpg` };
+/** One gallery picture, ready to show. */
+export interface Pic { key: string; id: string; kind: PicData['kind']; author: string; url: string | null; width: number; height: number; thumb: string; gif: boolean; full: (w: number) => string; data: PicData }
+export interface Theme extends Omit<ThemeData, 'pics'> { pics: Pic[]; next?: (from: Date) => Date }
+
+export function toPic(p: PicData): Pic {
+  if (p.kind === 'picsum') {
+    const g = galleryPhoto(p.id);
+    const credit = p.credit || { name: g.author, url: g.url };
+    return {
+      key: 'p' + p.id, id: p.id, kind: p.kind, author: credit.name, url: credit.url, width: p.w || g.width, height: p.h || g.height, gif: false, data: p,
+      thumb: `https://picsum.photos/id/${p.id}/360/240`,
+      full: w => `https://picsum.photos/id/${p.id}/${w}/${Math.round(w * (p.h || g.height) / (p.w || g.width))}`,
+    };
   }
-  const p = galleryPhoto(id);
+  const base = `${PUZZLE_API}/api/puzzles/gallery/`;
   return {
-    ...p, art: false, thumb: `https://picsum.photos/id/${id}/360/240`,
-    full: w => `https://picsum.photos/id/${id}/${w}/${Math.round(w * p.height / p.width)}`,
+    key: 'u' + p.id, id: p.id, kind: p.kind, author: p.credit?.name || '', url: p.credit?.url || null, width: p.w, height: p.h, gif: !!p.gif, data: p,
+    thumb: `${base}t/${p.id}.jpg`, full: () => `${base}${p.id}.${p.gif ? 'gif' : 'jpg'}`,
   };
 }
 
@@ -45,7 +59,24 @@ const yearly = (f: (y: number) => Date) => (from: Date) => {
   const d = f(from.getFullYear());
   return d >= yesterday ? d : f(from.getFullYear() + 1);
 };
+export const HOLIDAYS: { key: string; label: string; when: string; date: (y: number) => Date }[] = [
+  { key: 'newyear', label: 'New Year', when: '1 January', date: y => day(y, 1, 1) },
+  { key: 'valentine', label: "Valentine's Day", when: '14 February', date: y => day(y, 2, 14) },
+  { key: 'stpatrick', label: "St Patrick's Day", when: '17 March', date: y => day(y, 3, 17) },
+  { key: 'easter', label: 'Easter', when: 'Easter Sunday', date: easter },
+  { key: 'halloween', label: 'Halloween', when: '31 October', date: y => day(y, 10, 31) },
+  { key: 'thanksgiving', label: 'Thanksgiving', when: '4th Thursday of November', date: thanksgiving },
+  { key: 'christmas', label: 'Christmas', when: '25 December', date: y => day(y, 12, 25) },
+];
+function holidayNext(h: string | null) {
+  if (!h) return undefined;
+  const known = HOLIDAYS.find(x => x.key === h);
+  if (known) return yearly(known.date);
+  const m = /^(\d{2})-(\d{2})$/.exec(h);
+  return m ? yearly(y => day(y, +m[1], +m[2])) : undefined;
+}
 
+// ── Defaults (until the owner saves a gallery) ─────────────────────────────
 const PHOTO_META: Record<string, { emoji: string; accent: string; blurb: string }> = {
   nature: { emoji: '🏔️', accent: '#4cbf73', blurb: 'Mountains, forests and wide open skies.' },
   water: { emoji: '🌊', accent: '#3aa0ff', blurb: 'Coasts, lakes and waterfalls. Lots of tricky blues.' },
@@ -56,31 +87,64 @@ const PHOTO_META: Record<string, { emoji: string; accent: string; blurb: string 
   plants: { emoji: '🌸', accent: '#ff7ab8', blurb: 'Flowers, leaves and gardens up close.' },
   things: { emoji: '🎸', accent: '#c7a6ff', blurb: 'Everyday objects, gadgets and bits and bobs.' },
 };
-
-const ART_META: Omit<Theme, 'ids'>[] = [
-  { key: 'christmas', label: 'Christmas', emoji: '🎄', group: 'seasonal', accent: '#e2453c', blurb: 'Snowy villages, Santa and old Christmas postcards.', next: yearly(y => day(y, 12, 25)) },
-  { key: 'newyear', label: 'New Year', emoji: '🎆', group: 'seasonal', accent: '#ffd23f', blurb: 'Vintage New Year cards for a fresh start.', next: yearly(y => day(y, 1, 1)) },
-  { key: 'valentine', label: "Valentine's", emoji: '💘', group: 'seasonal', accent: '#ff4f8b', blurb: 'Hearts, cupids and sweet old valentines.', next: yearly(y => day(y, 2, 14)) },
-  { key: 'stpatrick', label: "St Patrick's", emoji: '☘️', group: 'seasonal', accent: '#3ccf6e', blurb: 'Shamrocks, green and a little luck.', next: yearly(y => day(y, 3, 17)) },
-  { key: 'easter', label: 'Easter', emoji: '🐣', group: 'seasonal', accent: '#b38cff', blurb: 'Chicks, bunnies and spring flowers.', next: yearly(easter) },
-  { key: 'halloween', label: 'Halloween', emoji: '🎃', group: 'seasonal', accent: '#ff7a1a', blurb: 'Witches, black cats and grinning pumpkins.', next: yearly(y => day(y, 10, 31)) },
-  { key: 'thanksgiving', label: 'Thanksgiving', emoji: '🦃', group: 'seasonal', accent: '#d9822b', blurb: 'Turkeys, harvests and autumn colours.', next: yearly(thanksgiving) },
-  { key: 'fun', label: 'Fun & cartoons', emoji: '🎪', group: 'fun', accent: '#ff5fd2', blurb: 'Cartoon cats, circus posters and storybook pictures.' },
-  { key: 'art', label: 'Famous art', emoji: '🎨', group: 'fun', accent: '#6c8cff', blurb: 'Van Gogh, Monet, Hokusai and more. Real puzzle classics.' },
+const SHELLS: Omit<ThemeData, 'pics'>[] = [
+  { key: 'christmas', label: 'Christmas', emoji: '🎄', group: 'seasonal', accent: '#e2453c', blurb: 'Snow, lights and Christmas cheer.', holiday: 'christmas' },
+  { key: 'newyear', label: 'New Year', emoji: '🎆', group: 'seasonal', accent: '#ffd23f', blurb: 'Fireworks and a fresh start.', holiday: 'newyear' },
+  { key: 'valentine', label: "Valentine's", emoji: '💘', group: 'seasonal', accent: '#ff4f8b', blurb: 'Hearts, roses and sweet things.', holiday: 'valentine' },
+  { key: 'stpatrick', label: "St Patrick's", emoji: '☘️', group: 'seasonal', accent: '#3ccf6e', blurb: 'Shamrocks, green and a little luck.', holiday: 'stpatrick' },
+  { key: 'easter', label: 'Easter', emoji: '🐣', group: 'seasonal', accent: '#b38cff', blurb: 'Chicks, bunnies and spring flowers.', holiday: 'easter' },
+  { key: 'halloween', label: 'Halloween', emoji: '🎃', group: 'seasonal', accent: '#ff7a1a', blurb: 'Pumpkins, ghosts and spooky nights.', holiday: 'halloween' },
+  { key: 'thanksgiving', label: 'Thanksgiving', emoji: '🦃', group: 'seasonal', accent: '#d9822b', blurb: 'Harvests, feasts and autumn colours.', holiday: 'thanksgiving' },
+  { key: 'fun', label: 'Fun & cartoons', emoji: '🎪', group: 'fun', accent: '#ff5fd2', blurb: 'Cartoons, drawings and silly stuff.', holiday: null },
+  { key: 'art', label: 'Famous art', emoji: '🎨', group: 'fun', accent: '#6c8cff', blurb: 'Paintings and posters. Real puzzle classics.', holiday: null },
 ];
+export function defaultGallery(): GalleryData {
+  return {
+    themes: [
+      ...SHELLS.map(t => ({ ...t, pics: [] })),
+      ...GALLERY_CATEGORIES.map(g => ({
+        key: g.key, label: g.label, group: 'photos' as const, holiday: null,
+        ...(PHOTO_META[g.key] || { emoji: '📷', accent: '#fb7c37', blurb: '' }),
+        pics: g.ids.map(id => { const p = galleryPhoto(id); return { id, kind: 'picsum' as const, w: p.width, h: p.height, credit: null }; }),
+      })),
+    ],
+  };
+}
 
-export const THEMES: Theme[] = [
-  ...ART_META.filter(t => ART_THEMES[t.key]?.length).map(t => ({ ...t, ids: ART_THEMES[t.key] })),
-  ...GALLERY_CATEGORIES.map(g => ({ key: g.key, label: g.label, group: 'photos' as const, ids: g.ids, ...(PHOTO_META[g.key] || { emoji: '📷', accent: '#fb7c37', blurb: '' }) })),
-];
-export const THEME_MAP = new Map(THEMES.map(t => [t.key, t]));
-export const ALL_IDS = [...new Set(THEMES.flatMap(t => t.ids))];
+export function buildThemes(g: GalleryData, all = false): Theme[] {
+  return g.themes
+    .filter(t => all || (!t.hidden && t.pics.length))
+    .map(t => ({ ...t, pics: t.pics.map(toPic), next: t.group === 'seasonal' ? holidayNext(t.holiday) : undefined }));
+}
+
+// ── Live gallery (fetched once per page load) ──────────────────────────────
+let data: GalleryData | null = null;
+let fallback: GalleryData | null = null;
+let state: 'idle' | 'loading' | 'ready' = 'idle';
+const listeners = new Set<() => void>();
+let snap = { data: null as GalleryData | null, ready: false };
+const notify = () => { snap = { data, ready: state === 'ready' }; listeners.forEach(l => l()); };
+function load() {
+  if (state !== 'idle') return;
+  state = 'loading';
+  fetch(PUZZLE_API + '/api/puzzle-gallery').then(r => r.ok ? r.json() : Promise.reject(r.status))
+    .then(d => { data = d.gallery || null; state = 'ready'; notify(); })
+    .catch(() => { state = 'ready'; notify(); });
+}
+/** After the owner saves in the admin panel. */
+export function setGalleryCache(g: GalleryData) { data = g; state = 'ready'; notify(); }
+/** The gallery as the owner set it up (or the defaults), and whether it has loaded. */
+export function useGallery() {
+  load();
+  const s = useSyncExternalStore(l => { listeners.add(l); return () => { listeners.delete(l); }; }, () => snap);
+  return { gallery: s.data || (fallback ??= defaultGallery()), saved: !!s.data, ready: s.ready };
+}
 
 export const daysUntil = (d: Date, from = new Date()) =>
   Math.round((day(d.getFullYear(), d.getMonth() + 1, d.getDate()).getTime() - day(from.getFullYear(), from.getMonth() + 1, from.getDate()).getTime()) / 86400000);
 
 /** Holidays sorted by how soon they come round; the first one is "featured" when it's within 45 days. */
-export function seasonal(from = new Date()) {
-  const list = THEMES.filter(t => t.next).map(t => ({ theme: t, days: daysUntil(t.next!(from), from) })).sort((a, b) => a.days - b.days);
+export function seasonal(themes: Theme[], from = new Date()) {
+  const list = themes.filter(t => t.next).map(t => ({ theme: t, days: daysUntil(t.next!(from), from) })).sort((a, b) => a.days - b.days);
   return { list, featured: list[0] && list[0].days <= 45 ? list[0] : null };
 }

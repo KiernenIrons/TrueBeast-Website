@@ -9,8 +9,12 @@ import { PuzzleEngine } from '@/puzzle/engine';
 import { getProfile, useProfile } from '@/puzzle/settings';
 import { usePuzzleAccount } from '@/puzzle/account';
 import { GuestOrAccount, PickCursorBanner, guestChosen } from './AccountPrompt';
-import { THEME_MAP, ALL_IDS, pic, type Pic } from '@/puzzle/themes';
+import { useGallery, buildThemes, type Pic } from '@/puzzle/themes';
 import ThemePicker from './ThemePicker';
+import { VIVID_CSS } from '@/puzzle/gifPlayer';
+
+const MAX_GIF = 12 * 1024 * 1024;
+const readDataUrl = (b: Blob) => new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
 
 /** Seeded shuffle, so the gallery order stays put until "Shuffle" is pressed. */
 function shuffle<T>(list: T[], seed: number): T[] {
@@ -48,7 +52,6 @@ interface Rect { x: number; y: number; w: number; h: number }
 // Vivid colours: many gallery photos are lovely but muted. Boost saturation most where colours are dull (vibrance),
 // barely touch colours that are already strong, and add a touch of contrast. VIVID_CSS approximates it for previews.
 const VIVID_KEY = 'tb-puzzle-vivid';
-const VIVID_CSS = 'saturate(1.45) contrast(1.1)';
 function vivid(ctx: CanvasRenderingContext2D, w: number, h: number) {
   const im = ctx.getImageData(0, 0, w, h), d = im.data;
   for (let i = 0; i < d.length; i += 4) {
@@ -142,6 +145,8 @@ export default function CreatePuzzle() {
   const [img, setImg] = useState<HTMLImageElement | null>(null);
   const [imgLoading, setImgLoading] = useState(false);
   const [credit, setCredit] = useState<Credit | null>(null);
+  // animated puzzles: the original GIF is kept and played on the pieces (null = still picture)
+  const [gif, setGif] = useState<Blob | null>(null);
   const [link, setLink] = useState('');
   const [err, setErr] = useState('');
   const [aspectIdx, setAspectIdx] = useState(0);
@@ -173,9 +178,12 @@ export default function CreatePuzzle() {
   const fromPos = (v: number) => minCount + (maxCount - minCount) * (v / 1000) ** 2;
 
 
-  const theme = cat && cat !== 'all' ? THEME_MAP.get(cat) || null : null;
-  const galleryIds = useMemo(() => shuffle(theme ? theme.ids : ALL_IDS, shuffleSeed), [theme, shuffleSeed]);
-  const gallery = useMemo(() => galleryIds.slice(0, shown).map(pic), [galleryIds, shown]);
+  const { gallery: galleryData } = useGallery();
+  const themes = useMemo(() => buildThemes(galleryData), [galleryData]);
+  const allPics = useMemo(() => { const seen = new Set<string>(); return themes.flatMap(t => t.pics).filter(p => !seen.has(p.key) && !!seen.add(p.key)); }, [themes]);
+  const theme = cat && cat !== 'all' ? themes.find(t => t.key === cat) || null : null;
+  const galleryIds = useMemo(() => shuffle(theme ? theme.pics : allPics, shuffleSeed), [theme, allPics, shuffleSeed]);
+  const gallery = useMemo(() => galleryIds.slice(0, shown), [galleryIds, shown]);
   const pickTheme = (k: string | null) => { setCat(k); setShown(PAGE); };
 
   useEffect(() => {
@@ -186,8 +194,15 @@ export default function CreatePuzzle() {
     }).catch(() => {});
   }, [user, params]);
 
-  const loadPicture = (src: string, cred: Credit | null, cors: boolean) => {
-    setErr(''); setImgLoading(true);
+  const loadPicture = (src: string, cred: Credit | null, cors: boolean, gifFile?: Blob | null) => {
+    setErr(''); setImgLoading(true); setGif(null);
+    const keepGif = (b: Blob | null | undefined) => {
+      if (!b || b.type !== 'image/gif') return;
+      if (b.size > MAX_GIF) { setErr('That GIF is over 12 MB, so it\'ll be a still picture. Use a smaller GIF to keep it moving.'); return; }
+      setGif(b);
+    };
+    if (gifFile) keepGif(gifFile);
+    else if (/\.gif($|\?)/i.test(src) && cors) fetch(src).then(r => r.ok ? r.blob() : null).then(keepGif).catch(() => {});
     const im = new Image();
     if (cors) im.crossOrigin = 'anonymous';
     im.onload = () => {
@@ -201,10 +216,10 @@ export default function CreatePuzzle() {
   };
 
   const pickGallery = (i: Pic) => {
-    loadPicture(i.full(Math.min(MAX_OUT, i.width)), { name: i.author, url: i.url }, !i.art);
+    loadPicture(i.full(Math.min(MAX_OUT, i.width)), i.author ? { name: i.author, url: i.url } : null, true);
   };
   const surprise = () => {
-    pickGallery(pic(galleryIds[Math.floor(Math.random() * galleryIds.length)]));
+    if (galleryIds.length) pickGallery(galleryIds[Math.floor(Math.random() * galleryIds.length)]);
   };
 
   const setAspect = (i: number) => {
@@ -241,6 +256,7 @@ export default function CreatePuzzle() {
           cols: chosen.cols, rows: chosen.rows, hard, mystery, maxPlayers, password, registeredOnly,
           visibility: groupId ? visibility : (visibility === 'group' ? 'public' : visibility), groupId: groupId || null,
           zones, credit, clientId: clientId(),
+          anim: gif ? { data: await readDataUrl(gif), vivid: boost, crop: [crop.x / img.naturalWidth, crop.y / img.naturalHeight, crop.w / img.naturalWidth, crop.h / img.naturalHeight] } : undefined,
         },
       });
       saveRoomKeys(res.id, { ownerKey: res.ownerKey, obsKey: res.obsKey });
@@ -278,7 +294,7 @@ export default function CreatePuzzle() {
                 {source === 'gallery' && (
                   <>
                     {!cat ? (
-                      <ThemePicker onPick={pickTheme} onSurprise={surprise} filter={boost ? VIVID_CSS : undefined} />
+                      <ThemePicker themes={themes} total={allPics.length} onPick={pickTheme} onSurprise={surprise} filter={boost ? VIVID_CSS : undefined} />
                     ) : (<>
                     <div className="relative rounded-2xl overflow-hidden mb-3 ring-1 ring-white/10" style={{ background: `linear-gradient(110deg, ${theme?.accent ?? '#fb7c37'}38, rgba(27,16,25,0.6) 60%)` }}>
                       <div className="flex items-center gap-3 p-3 sm:p-4">
@@ -297,12 +313,13 @@ export default function CreatePuzzle() {
                     {gallery.length ? (<>
                       <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2">
                         {gallery.map(i => (
-                          <button key={i.id} type="button" onClick={() => pickGallery(i)} className="group relative rounded-lg overflow-hidden aspect-[3/2] bg-white/5">
-                            <img src={i.thumb} alt={i.title || `${i.art ? 'Art' : 'Photo'} by ${i.author}`} loading="lazy" className="w-full h-full object-cover group-hover:scale-105 transition-transform" style={boost ? { filter: VIVID_CSS } : undefined} />
-                            <span className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent px-2.5 pt-6 pb-1.5 text-left">
-                              <span className="block text-[10px] uppercase tracking-wider text-white/60 leading-none">{i.art ? 'By' : 'Photo by'}</span>
+                          <button key={i.key} type="button" onClick={() => pickGallery(i)} className="group relative rounded-lg overflow-hidden aspect-[3/2] bg-white/5">
+                            <img src={i.thumb} alt={i.author ? `Picture by ${i.author}` : 'Gallery picture'} loading="lazy" className="w-full h-full object-cover group-hover:scale-105 transition-transform" style={boost ? { filter: VIVID_CSS } : undefined} />
+                            {i.gif && <span className="absolute top-1.5 right-1.5 rounded-md bg-black/60 px-1.5 py-0.5 text-[10px] font-bold text-white">GIF</span>}
+                            {i.author && <span className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent px-2.5 pt-6 pb-1.5 text-left">
+                              <span className="block text-[10px] uppercase tracking-wider text-white/60 leading-none">{i.kind === 'picsum' ? 'Photo by' : 'By'}</span>
                               <span className="block text-[13px] font-semibold text-white truncate">{i.author}</span>
-                            </span>
+                            </span>}
                           </button>
                         ))}
                       </div>
@@ -317,12 +334,12 @@ export default function CreatePuzzle() {
                   <label
                     className="flex flex-col items-center justify-center gap-3 h-72 rounded-xl border-2 border-dashed border-white/15 hover:border-orange-400/60 cursor-pointer text-center px-4"
                     onDragOver={e => e.preventDefault()}
-                    onDrop={e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) loadPicture(URL.createObjectURL(f), null, false); }}
+                    onDrop={e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) loadPicture(URL.createObjectURL(f), null, false, f); }}
                   >
                     <Upload size={32} className="text-gray-400" />
                     <span className="text-white font-semibold">Drop a picture here or click to choose</span>
-                    <span className="text-sm text-gray-400">JPG, PNG, WebP or GIF. Only upload pictures you're allowed to share.</span>
-                    <input type="file" accept="image/*" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) loadPicture(URL.createObjectURL(f), null, false); }} />
+                    <span className="text-sm text-gray-400">JPG, PNG, WebP or GIF (GIFs keep moving, even on the pieces). Only upload pictures you're allowed to share.</span>
+                    <input type="file" accept="image/*" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) loadPicture(URL.createObjectURL(f), null, false, f); }} />
                   </label>
                 )}
                 {source === 'link' && (
@@ -345,7 +362,10 @@ export default function CreatePuzzle() {
                       <button key={l} type="button" onClick={() => setAspect(i)} className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${aspectIdx === i ? 'bg-orange-500 text-[#1a0c08]' : 'bg-white/5 text-gray-300 hover:bg-white/10'}`}>{l}</button>
                     ))}
                   </div>
-                  <button type="button" onClick={() => { setImg(null); setCredit(null); }} className="btn-secondary !py-1.5 !px-3 text-xs">Change picture</button>
+                  <div className="flex items-center gap-2">
+                    {gif && <span className="rounded-full bg-violet-500/20 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-violet-200">Animated GIF</span>}
+                    <button type="button" onClick={() => { setImg(null); setCredit(null); setGif(null); }} className="btn-secondary !py-1.5 !px-3 text-xs">Change picture</button>
+                  </div>
                 </div>
                 <Cropper img={img} crop={crop} setCrop={setCrop} aspect={aspect} cols={chosen.cols} rows={chosen.rows} boost={boost} />
                 <div className="flex items-center justify-between text-xs text-gray-400 mt-2">

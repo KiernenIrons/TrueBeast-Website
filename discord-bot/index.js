@@ -400,6 +400,8 @@ async function partyReact(msg) {
 
 // ── Latest update notes (shown via /bot-updates) ─────────────────────────────
 const UPDATE_NOTES = [
+    { name: '🎞️ GIF puzzles move', value: 'Make a puzzle from a GIF and it keeps playing: every piece shows its own moving part of the GIF while you build, and the finished picture plays too.' },
+    { name: '🖼️ New puzzle gallery', value: 'The puzzle pictures and sounds are now hand-picked by TrueBeast. New holiday, fun and art sets are on the way.' },
     { name: '🏆 Puzzle points & more cursors', value: 'Signed-in players now earn puzzle points: 1 for every piece you connect, plus a bonus for helping finish a puzzle. Points unlock extra cursor picks (first at 300). Check your progress in the puzzle\'s Your cursor menu.' },
     { name: '🌈 Vivid puzzle pictures', value: 'New puzzles get a Vivid colours boost by default so dull photos pop. Turn it off on the create page to keep a photo as it is.' },
     { name: '\uD83D\uDD14 Drops role', value: 'Grab the Drops role in the drops channel and you will be pinged the moment new TrueBeast merch goes on sale.' },

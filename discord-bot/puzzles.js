@@ -45,6 +45,7 @@ const MAX_PLAYERS = 30;
 const MAX_ROOMS = 400;
 const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
 const MAX_IMAGE_SIDE = 4096;
+const MAX_GIF_BYTES = 12 * 1024 * 1024; // animated puzzles keep the original GIF next to the still JPEG
 const TICK_MS = 50;
 const SAVE_MS = 15 * SEC;
 const IDLE_EXPIRE = 30 * DAY;
@@ -405,6 +406,7 @@ async function deleteRoom(room, reason) {
     await fsp.rm(path.join(ROOM_DIR, `${room.id}.json`), { force: true }).catch(() => {});
     await fsp.rm(path.join(IMG_DIR, room.img.file), { force: true }).catch(() => {});
     await fsp.rm(path.join(IMG_DIR, room.img.thumb), { force: true }).catch(() => {});
+    if (room.img.anim) await fsp.rm(path.join(IMG_DIR, room.img.anim.file), { force: true }).catch(() => {});
     await fsp.rm(path.join(IMG_DIR, `${room.id}_og.jpg`), { force: true }).catch(() => {});
 }
 
@@ -431,6 +433,7 @@ function publicMeta(room) {
     return {
         id: room.id, name: room.name, w: room.img.w, h: room.img.h, cols: room.cols, rows: room.rows, seed: room.seed,
         img: imgUrl(room.img.file), thumb: imgUrl(room.img.thumb), credit: room.credit || null,
+        anim: room.img.anim ? { url: imgUrl(room.img.anim.file), crop: room.img.anim.crop, vivid: !!room.img.anim.vivid } : null,
         hard: room.hard, mystery: room.mystery, maxPlayers: room.maxPlayers, hasPassword: !!room.password,
         registeredOnly: room.registeredOnly, visibility: room.visibility, groupId: room.groupId || null,
         groupName: room.groupId ? groups.get(room.groupId)?.name || null : null,
@@ -492,19 +495,149 @@ async function saveGroups() {
 // ── HTTP ────────────────────────────────────────────────────────────────────
 function clientIp(req) { return req.headers['fly-client-ip'] || req.socket.remoteAddress || '?'; }
 
+// ── Admin dashboard (Admin → Puzzles on the site; super admin only) ─────────
+// Gallery: the themes and pictures shown on the create page. gallery.json holds the whole list (themes with
+// their pictures, in order); uploaded pictures live in gallery/<id>.jpg|gif with 360x240 thumbs in gallery/t/.
+// Sounds: one recipe per action, used by every player (sounds.json). Rooms: list and delete any puzzle.
+const GALLERY_DIR = path.join(ROOT, 'gallery');
+const GALLERY_FILE = path.join(ROOT, 'gallery.json');
+const SOUNDS_FILE = path.join(ROOT, 'sounds.json');
+let gallery = null, puzzleSounds = null;
+async function loadAdminData() {
+    await fsp.mkdir(path.join(GALLERY_DIR, 't'), { recursive: true });
+    try { gallery = JSON.parse(await fsp.readFile(GALLERY_FILE, 'utf8')); } catch { gallery = null; }
+    try { puzzleSounds = JSON.parse(await fsp.readFile(SOUNDS_FILE, 'utf8')); } catch { puzzleSounds = null; }
+}
+async function writeJson(file, data) { await fsp.writeFile(file + '.tmp', JSON.stringify(data)); await fsp.rename(file + '.tmp', file); }
+
+const GROUPS_OK = ['seasonal', 'fun', 'photos'];
+function cleanGallery(g) {
+    if (!g || !Array.isArray(g.themes)) return null;
+    const keys = new Set();
+    const themes = g.themes.slice(0, 80).map(t => {
+        let key = String(t.key || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 30);
+        if (!key || keys.has(key)) return null;
+        keys.add(key);
+        const ids = new Set();
+        const pics = (Array.isArray(t.pics) ? t.pics : []).slice(0, 2000).map(p => {
+            const kind = p.kind === 'picsum' ? 'picsum' : 'up';
+            const id = String(p.id || '');
+            if (kind === 'picsum' ? !/^\d{1,5}$/.test(id) : !/^[A-Za-z0-9]{10,20}$/.test(id)) return null;
+            if (ids.has(kind + id)) return null; ids.add(kind + id);
+            const credit = p.credit && p.credit.name ? { name: clean(p.credit.name, 80), url: /^https?:\/\//.test(p.credit.url || '') ? String(p.credit.url).slice(0, 400) : null } : null;
+            return { id, kind, w: clamp(Math.round(num(p.w)), 1, 20000), h: clamp(Math.round(num(p.h)), 1, 20000), credit, ...(p.gif && kind === 'up' ? { gif: true } : {}) };
+        }).filter(Boolean);
+        const holiday = /^(christmas|newyear|valentine|stpatrick|easter|halloween|thanksgiving|\d{2}-\d{2})$/.test(t.holiday || '') ? t.holiday : null;
+        return {
+            key, label: clean(t.label, 40) || key, emoji: clean(t.emoji, 8) || '🧩', blurb: clean(t.blurb, 160),
+            group: GROUPS_OK.includes(t.group) ? t.group : 'fun', accent: /^#[0-9a-f]{6}$/i.test(t.accent || '') ? t.accent : '#fb7c37',
+            holiday, hidden: !!t.hidden, pics,
+        };
+    }).filter(Boolean);
+    return { themes, updatedAt: Date.now() };
+}
+async function sweepGalleryFiles() {
+    // delete uploads no theme uses any more (older than 10 minutes, so a picture mid-upload is never touched)
+    const used = new Set();
+    for (const t of gallery?.themes || []) for (const p of t.pics) if (p.kind === 'up') used.add(p.id);
+    for (const f of await fsp.readdir(GALLERY_DIR).catch(() => [])) {
+        const id = f.replace(/\.(jpg|gif)$/, '');
+        if (f === 't' || used.has(id)) continue;
+        const st = await fsp.stat(path.join(GALLERY_DIR, f)).catch(() => null);
+        if (!st || Date.now() - st.mtimeMs < 10 * 60_000) continue;
+        await fsp.rm(path.join(GALLERY_DIR, f), { force: true }).catch(() => {});
+        await fsp.rm(path.join(GALLERY_DIR, 't', id + '.jpg'), { force: true }).catch(() => {});
+    }
+}
+const SOUND_TYPES = ['wood', 'pop', 'click', 'bubble', 'chime', 'horn'];
+const SOUND_KINDS = ['pick', 'drop', 'snap', 'frame', 'chat', 'party', 'join'];
+function cleanSounds(s) {
+    if (!s || typeof s !== 'object') return null;
+    const out = {};
+    for (const k of SOUND_KINDS) {
+        const r = s[k]; if (!r || !SOUND_TYPES.includes(r.type)) continue;
+        out[k] = { type: r.type, pitch: clamp(num(r.pitch, 600), 80, 5000), length: clamp(num(r.length, 60), 5, 2000), bright: clamp(num(r.bright, 0.5), 0, 1), body: clamp(num(r.body, 0.5), 0, 1), vol: clamp(num(r.vol, 0.7), 0, 1) };
+    }
+    return out;
+}
+
+async function handleAdminHttp(req, res, p) {
+    // public reads
+    if (p === '/api/puzzle-gallery' && req.method === 'GET') return sendJson(res, 200, { gallery });
+    if (p === '/api/puzzle-sounds' && req.method === 'GET') return sendJson(res, 200, { sounds: puzzleSounds });
+    const gf = /^\/api\/puzzles\/gallery\/((?:t\/)?[A-Za-z0-9]{10,20}\.(?:jpg|gif))$/.exec(p);
+    if (gf && req.method === 'GET') {
+        const file = path.join(GALLERY_DIR, gf[1]);
+        const st = await fsp.stat(file).catch(() => null);
+        if (!st) return sendJson(res, 404, { error: 'Not found' });
+        res.writeHead(200, { 'Content-Type': gf[1].endsWith('.gif') ? 'image/gif' : 'image/jpeg', 'Content-Length': st.size, 'Cache-Control': 'public, max-age=31536000, immutable' });
+        fs.createReadStream(file).pipe(res);
+        return;
+    }
+    if (gf) return sendJson(res, 405, { error: 'Method not allowed' });
+
+    const user = await verifyToken(bearer(req));
+    if (!user?.admin) return sendJson(res, 403, { error: 'Only the site owner can change this.' });
+
+    if (p === '/api/puzzle-gallery' && req.method === 'PUT') {
+        let body; try { body = await readBody(req, 4 * 1024 * 1024); } catch { return sendJson(res, 413, { error: 'Too big' }); }
+        const g = cleanGallery(body.gallery);
+        if (!g) return sendJson(res, 400, { error: 'That gallery couldn\'t be read.' });
+        gallery = g; await writeJson(GALLERY_FILE, g);
+        sweepGalleryFiles().catch(() => {});
+        return sendJson(res, 200, { gallery });
+    }
+    if (p === '/api/puzzle-gallery/upload' && req.method === 'POST') {
+        let body; try { body = await readBody(req, (MAX_GIF_BYTES + MAX_IMAGE_BYTES) * 1.4); } catch { return sendJson(res, 413, { error: 'That picture is too big.' }); }
+        const m = /^data:image\/(jpeg|gif);base64,([A-Za-z0-9+/=]+)$/.exec(String(body.data || ''));
+        const t = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(String(body.thumb || ''));
+        if (!m || !t) return sendJson(res, 400, { error: 'Couldn\'t read that picture.' });
+        const data = Buffer.from(m[2], 'base64'), thumb = Buffer.from(t[1], 'base64');
+        const gif = m[1] === 'gif';
+        if (gif ? data.toString('latin1', 0, 4) !== 'GIF8' || data.length > MAX_GIF_BYTES : data[0] !== 0xff || data.length > MAX_IMAGE_BYTES)
+            return sendJson(res, 400, { error: gif ? 'GIFs can be up to 12 MB.' : 'Pictures can be up to 6 MB.' });
+        const id = rid(14);
+        await fsp.writeFile(path.join(GALLERY_DIR, id + (gif ? '.gif' : '.jpg')), data);
+        await fsp.writeFile(path.join(GALLERY_DIR, 't', id + '.jpg'), thumb);
+        return sendJson(res, 200, { id, gif });
+    }
+    if (p === '/api/puzzle-sounds' && req.method === 'PUT') {
+        let body; try { body = await readBody(req, 20000); } catch { return sendJson(res, 400, { error: 'Bad request' }); }
+        puzzleSounds = body.sounds === null ? null : cleanSounds(body.sounds);
+        if (puzzleSounds) await writeJson(SOUNDS_FILE, puzzleSounds); else await fsp.rm(SOUNDS_FILE, { force: true });
+        for (const room of rooms.values()) for (const c of room.clients.values()) send(c.ws, { t: 'sounds', sounds: puzzleSounds });
+        return sendJson(res, 200, { sounds: puzzleSounds });
+    }
+    if (p === '/api/puzzle-admin/rooms' && req.method === 'GET') {
+        const list = [...rooms.values()].sort((a, b) => playerCount(b) - playerCount(a) || b.lastActive - a.lastActive)
+            .map(r => ({ ...summary(r), thumb: imgUrl(r.img.thumb), animated: !!r.img.anim, spectators: r.clients.size - playerCount(r) }));
+        return sendJson(res, 200, { rooms: list });
+    }
+    const dr = /^\/api\/puzzle-admin\/rooms\/([A-Za-z0-9]{6,16})$/.exec(p);
+    if (dr && req.method === 'DELETE') {
+        const room = rooms.get(dr[1]);
+        if (!room) return sendJson(res, 404, { error: 'That puzzle is already gone.' });
+        await deleteRoom(room, 'deleted');
+        console.log(`[Puzzles] Admin deleted ${room.id}`);
+        return sendJson(res, 200, { ok: true });
+    }
+    return sendJson(res, 404, { error: 'Not found' });
+}
+
 async function handleHttp(req, res, url) {
     const p = url.pathname;
     if (!started) return sendJson(res, 503, { error: 'Puzzles are starting up, try again in a moment.' });
 
     if (p === '/api/puzzle-unlock') return handleUnlock(req, res);
     if (p === '/api/puzzle-stream') return handleStream(req, res, url);
+    if (p.startsWith('/api/puzzle-gallery') || p === '/api/puzzle-sounds' || p.startsWith('/api/puzzle-admin') || p.startsWith('/api/puzzles/gallery/')) return handleAdminHttp(req, res, p);
 
-    const im = /^\/api\/puzzles\/img\/([A-Za-z0-9]{6,20}(?:_t)?\.jpg)$/.exec(p);
+    const im = /^\/api\/puzzles\/img\/([A-Za-z0-9]{6,20}(?:_t)?\.(?:jpg|gif))$/.exec(p);
     if (im && req.method === 'GET') {
         const file = path.join(IMG_DIR, im[1]);
         const st = await fsp.stat(file).catch(() => null);
         if (!st) return sendJson(res, 404, { error: 'Not found' });
-        res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': st.size, 'Cache-Control': 'public, max-age=31536000, immutable' });
+        res.writeHead(200, { 'Content-Type': im[1].endsWith('.gif') ? 'image/gif' : 'image/jpeg', 'Content-Length': st.size, 'Cache-Control': 'public, max-age=31536000, immutable' });
         fs.createReadStream(file).pipe(res);
         return;
     }
@@ -557,7 +690,7 @@ async function handleHttp(req, res, url) {
 async function createRoom(req, res) {
     const ip = clientIp(req);
     let body;
-    try { body = await readBody(req, MAX_IMAGE_BYTES * 1.5); } catch { return sendJson(res, 413, { error: 'That image is too big. Try a smaller one.' }); }
+    try { body = await readBody(req, (MAX_IMAGE_BYTES + MAX_GIF_BYTES) * 1.4); } catch { return sendJson(res, 413, { error: 'That image is too big. Try a smaller one.' }); }
     const user = await verifyToken(bearer(req));
     if (!user?.admin) {
         const hits = (createHits.get(ip) || []).filter(t => t > Date.now() - HOUR);
@@ -587,6 +720,16 @@ async function createRoom(req, res) {
     };
     const img = decode(body.image), thumb = decode(body.thumb);
     if (!img || !thumb) return sendJson(res, 400, { error: 'Couldn\'t read that image. Try another one.' });
+    // Animated GIF: kept as uploaded; the crop (fractions of the GIF) is applied by every client while it plays
+    let gif = null, gifCrop = null;
+    if (body.anim) {
+        const m = /^data:image\/gif;base64,([A-Za-z0-9+/=]+)$/.exec(String(body.anim.data || ''));
+        const b = m && Buffer.from(m[1], 'base64');
+        const c = Array.isArray(body.anim.crop) && body.anim.crop.length === 4 ? body.anim.crop.map(v => num(v, -1)) : null;
+        if (!b || b.length > MAX_GIF_BYTES || b.toString('latin1', 0, 4) !== 'GIF8') return sendJson(res, 400, { error: 'That GIF is too big (12 MB max) or couldn\'t be read.' });
+        if (!c || c.some(v => v < 0 || v > 1) || c[2] <= 0 || c[3] <= 0 || c[0] + c[2] > 1.001 || c[1] + c[3] > 1.001) return sendJson(res, 400, { error: 'Couldn\'t read that GIF. Try again.' });
+        gif = b; gifCrop = c.map(v => Math.round(v * 1e5) / 1e5);
+    }
     if (loadImage) {
         try {
             const im = await loadImage(img);
@@ -610,7 +753,7 @@ async function createRoom(req, res) {
         id, name: clean(body.name, 60) || 'Untitled puzzle', createdAt: now, lastActive: now,
         ownerUid: user?.uid || null, ownerName: clean(body.ownerName, 24) || user?.name || 'Guest',
         ownerKey: rid(24), obsKey: rid(16),
-        img: { file: `${id}.jpg`, thumb: `${id}_t.jpg`, w, h },
+        img: { file: `${id}.jpg`, thumb: `${id}_t.jpg`, w, h, ...(gif ? { anim: { file: `${id}.gif`, crop: gifCrop, vivid: !!body.anim.vivid } } : {}) },
         credit: body.credit && body.credit.name ? { name: clean(body.credit.name, 60), url: /^https:\/\//.test(body.credit.url || '') ? String(body.credit.url).slice(0, 300) : null } : null,
         cols, rows, pw: w / cols, ph: h / rows, seed: crypto.randomInt(1, 2 ** 31 - 1),
         hard: !!body.hard, mystery: !!body.mystery,
@@ -625,9 +768,10 @@ async function createRoom(req, res) {
     freshGroups(room);
     await fsp.writeFile(path.join(IMG_DIR, room.img.file), img);
     await fsp.writeFile(path.join(IMG_DIR, room.img.thumb), thumb);
+    if (gif) await fsp.writeFile(path.join(IMG_DIR, room.img.anim.file), gif);
     rooms.set(id, room);
     await saveRoom(room);
-    console.log(`[Puzzles] Created ${id} (${cols}x${rows}${room.hard ? ', hard' : ''}${room.mystery ? ', mystery' : ''}) by ${room.ownerName}`);
+    console.log(`[Puzzles] Created ${id} (${cols}x${rows}${gif ? ', animated' : ''}${room.hard ? ', hard' : ''}${room.mystery ? ', mystery' : ''}) by ${room.ownerName}`);
     return sendJson(res, 200, { id, ownerKey: room.ownerKey, obsKey: room.obsKey });
 }
 
@@ -1167,6 +1311,7 @@ async function expire() {
 async function load() {
     await fsp.mkdir(ROOM_DIR, { recursive: true });
     await fsp.mkdir(IMG_DIR, { recursive: true });
+    await loadAdminData();
     for (const f of await fsp.readdir(ROOM_DIR)) {
         if (!f.endsWith('.json')) continue;
         try { const room = hydrate(JSON.parse(await fsp.readFile(path.join(ROOM_DIR, f), 'utf8'))); rooms.set(room.id, room); }
@@ -1207,6 +1352,6 @@ async function flushPuzzles() {
     await saveAll();
 }
 
-function isPuzzlePath(p) { return p.startsWith('/api/puzzles') || p.startsWith('/api/puzzle-groups') || p === '/api/puzzle-unlock' || p === '/api/puzzle-stream'; }
+function isPuzzlePath(p) { return p.startsWith('/api/puzzles') || p.startsWith('/api/puzzle-groups') || p === '/api/puzzle-unlock' || p === '/api/puzzle-stream' || p.startsWith('/api/puzzle-gallery') || p === '/api/puzzle-sounds' || p.startsWith('/api/puzzle-admin'); }
 
 module.exports = { attachPuzzles, handlePuzzleHttp: handleHttp, flushPuzzles, isPuzzlePath };

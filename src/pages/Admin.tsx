@@ -35,8 +35,9 @@ import SiteSettingsTab from './admin/SiteSettingsTab';
 import AnalyticsTab from './admin/AnalyticsTab';
 import StoreTab from './admin/StoreTab';
 import GiveawaysTab from './admin/GiveawaysTab';
+import PuzzlesTab from './admin/PuzzlesTab';
 import { ANALYTICS_OPTOUT_KEY, setAnalyticsOptOut } from '@/lib/analytics';
-import { Settings as SettingsIcon, PanelLeftClose, PanelLeftOpen, ShoppingBag as ShopIcon, Gift as GiftIcon } from 'lucide-react';
+import { Settings as SettingsIcon, PanelLeftClose, PanelLeftOpen, ShoppingBag as ShopIcon, Gift as GiftIcon, Puzzle as PuzzleIcon } from 'lucide-react';
 import { Tabs, TabList, TabPanel, Tab } from '@/components/application/tabs/tabs';
 import { Button } from '@/components/base/buttons/button';
 import { GlassCard } from '@/components/shared/GlassCard';
@@ -6033,6 +6034,7 @@ const TAB_ITEMS = [
   { id: 'recordings',       label: 'Recordings',       permKey: 'recordings',      group: 'Insights', blurb: 'Voice chat recordings made by the bot.', superOnly: true }, // the bot's admin API only trusts the super admin
   { id: 'store',            label: 'Store',            permKey: 'merch',           group: 'Site', blurb: 'Products, release countdowns, discounts and orders.' },
   { id: 'giveaways',        label: 'Giveaways',        permKey: 'giveaways',       group: 'Site', blurb: 'Add, open and end giveaways, and pick winners.' },
+  { id: 'puzzles',          label: 'Puzzles',          permKey: 'puzzles',         group: 'Site', blurb: 'Gallery pictures, game sounds and every puzzle on the server.', superOnly: true }, // the puzzle server only trusts the super admin
   { id: 'admin',            label: 'Admin',            permKey: 'adminManagement', group: 'Site', blurb: 'Who can use the admin panel, and what they can see.' },
   { id: 'site-settings',    label: 'Site Settings',    permKey: 'siteSettings',    group: 'Site', blurb: 'Seasonal effects and site-wide switches.', superOnly: true }, // Kiernen only (firestore.rules: isSuperAdmin)
 ];
@@ -6053,6 +6055,7 @@ const TAB_PANELS: Record<string, () => React.ReactNode> = {
   'site-settings':    () => <SiteSettingsTab />,
   'store':            () => <StoreTab />,
   'giveaways':        () => <GiveawaysTab />,
+  'puzzles':          () => <PuzzlesTab />,
 };
 
 function AdminDashboard() {
@@ -6151,6 +6154,7 @@ function AdminDashboard() {
     'site-settings':    <SettingsIcon className={ic} />,
     'store':            <ShopIcon className={ic} />,
     'giveaways':        <GiftIcon className={ic} />,
+    'puzzles':          <PuzzleIcon className={ic} />,
   };
 
   const current = visibleTabs.find((t) => t.id === activeTab) ?? visibleTabs[0];

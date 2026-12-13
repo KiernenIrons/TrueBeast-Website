@@ -4,11 +4,14 @@ import { PUZZLE_WS, apiUrl, clientId } from './api';
 import { buildPiecePaths, padFor, rotV, isEdgePiece } from './geometry';
 import { getSettings, getProfile, setAccountUnlock, toAccountUnlock, type MouseButton, type Modifier, type KeyAction, type PuzzleSettings } from './settings';
 import { cursorDef, drawCursor, type TrailPoint } from './cursors';
-import { playSound } from './sound';
+import { playSound, setSharedSounds } from './sound';
+import { GifPlayer, type AnimInfo } from './gifPlayer';
 
 export interface Meta {
   id: string; name: string; w: number; h: number; cols: number; rows: number; seed: number;
   img: string; thumb: string; credit: { name: string; url: string | null } | null;
+  /** animated puzzle: the original GIF, the crop the still picture was made with, and whether Vivid was on */
+  anim?: AnimInfo | null;
   hard: boolean; mystery: boolean; maxPlayers: number; hasPassword: boolean; registeredOnly: boolean;
   visibility: 'public' | 'unlisted' | 'group'; groupId: string | null; groupName: string | null;
   locked: boolean; chatDisabled: boolean; createdAt: number; startedAt: number | null; completedAt: number | null;
@@ -78,6 +81,11 @@ export class PuzzleEngine {
   private shadows: HTMLCanvasElement[] = [];
   private spriteKey = '';
   private img: HTMLImageElement | null = null;
+  // Animated (GIF) puzzles: the player's current frame replaces the still picture, and pieces are repainted
+  // from it a few at a time (animTodo = pieces still showing an older frame, animAt = round-robin position)
+  private anim: GifPlayer | null = null;
+  private animTodo = 0; private animAt = 0;
+  private spriteGeom: { scale: number; k: number } | null = null;
   private pw = 1; private ph = 1; private pad = 1; private n = 0;
 
   private ws: WebSocket | null = null;
@@ -216,6 +224,7 @@ export class PuzzleEngine {
       }
       case 'error': this.error = { code: m.code, text: m.text, group: m.group }; this.status = 'error'; this.emit(); return;
       case 'kicked': this.error = { code: 'kicked', text: 'You were removed from this puzzle.' }; this.status = 'error'; this.emit(); return;
+      case 'sounds': setSharedSounds(m.sounds); return;
       case 'gone': this.error = { code: 'gone', text: m.reason === 'deleted' ? 'The owner deleted this puzzle.' : 'This puzzle has expired.' }; this.status = 'error'; this.emit(); return;
       case 'pong': this.ping = Math.round(performance.now() - m.n); return;
       case 'tk': {
@@ -408,10 +417,24 @@ export class PuzzleEngine {
     this.status = 'loading'; this.loadProgress = 0; this.emit();
     const img = new Image();
     img.crossOrigin = 'anonymous';
-    img.onload = () => { this.img = img; this.buildSprites().catch(e => { this.error = { code: 'image', text: 'Couldn\'t draw the puzzle: ' + e.message }; this.status = 'error'; this.emit(); }); };
+    img.onload = () => { this.img = img; this.loadAnim(); this.buildSprites().catch(e => { this.error = { code: 'image', text: 'Couldn\'t draw the puzzle: ' + e.message }; this.status = 'error'; this.emit(); }); };
     img.onerror = () => { this.error = { code: 'image', text: 'Couldn\'t load the puzzle picture. Refresh to try again.' }; this.status = 'error'; this.emit(); };
     img.src = apiUrl(this.meta.img);
   }
+
+  private loadAnim() {
+    const a = this.meta?.anim;
+    if (!a || this.anim) return;
+    GifPlayer.load({ ...a, url: apiUrl(a.url) }).then(p => {
+      if (!p || this.meta?.anim?.url !== a.url) return;
+      this.anim = p; this.animTodo = this.sprites.length; this.dirty = true;
+    }).catch(() => { /* the still picture keeps working */ });
+  }
+
+  /** What pieces and the finished picture are cut from: the GIF's current frame, or the still picture. */
+  private get pic(): HTMLImageElement | HTMLCanvasElement | null { return this.anim?.out ?? this.img; }
+  /** The live picture (the playing GIF's current frame), for previews; null for still puzzles. */
+  animFrame(): HTMLCanvasElement | null { return this.anim?.out ?? null; }
 
   private spriteSettingsKey(s: PuzzleSettings) {
     return `${s.perf.distinct}|${s.perf.quality}|${s.a11y.shadows}`;
@@ -426,7 +449,7 @@ export class PuzzleEngine {
   }
 
   private async buildSprites() {
-    const meta = this.meta!, img = this.img!;
+    const meta = this.meta!;
     const s = getSettings();
     const key = this.spriteSettingsKey(s);
     this.spriteKey = key;
@@ -438,30 +461,16 @@ export class PuzzleEngine {
     const sw = pw + 2 * pad, sh = ph + 2 * pad;
     const maxSide = low ? 220 : 560;
     const scale = Math.min(low ? 0.6 : 1.25, maxSide / Math.max(sw, sh));
-    const iw = img.naturalWidth / meta.w, ih = img.naturalHeight / meta.h;
     const k = Math.min(pw, ph) * 0.014; // bevel width: kept thin so finished pictures don't show a heavy grid
+    this.spriteGeom = { scale, k };
     const sprites: HTMLCanvasElement[] = [], shadows: HTMLCanvasElement[] = [];
-    const W = meta.w, H = meta.h;
     let t0 = performance.now();
     for (let i = 0; i < n; i++) {
       if (this.spriteKey !== key) return; // superseded
-      const c = i % meta.cols, r = Math.floor(i / meta.cols);
       const cv = document.createElement('canvas');
       cv.width = Math.max(1, Math.ceil(sw * scale)); cv.height = Math.max(1, Math.ceil(sh * scale));
-      const x = cv.getContext('2d')!;
-      x.setTransform(scale, 0, 0, scale, pad * scale, pad * scale);
+      this.paintPiece(i, cv);
       const path = this.paths[i];
-      x.save();
-      x.clip(path);
-      const sx0 = Math.max(0, c * pw - pad), sy0 = Math.max(0, r * ph - pad);
-      const sx1 = Math.min(W, (c + 1) * pw + pad), sy1 = Math.min(H, (r + 1) * ph + pad);
-      x.drawImage(img, sx0 * iw, sy0 * ih, (sx1 - sx0) * iw, (sy1 - sy0) * ih, sx0 - c * pw, sy0 - r * ph, sx1 - sx0, sy1 - sy0);
-      // bevel: light along the top-left inside edge, dark along the bottom-right
-      x.lineJoin = 'round';
-      x.save(); x.translate(k, k); x.lineWidth = k * 2; x.strokeStyle = 'rgba(255,255,255,0.24)'; x.stroke(path); x.restore();
-      x.save(); x.translate(-k, -k); x.lineWidth = k * 2; x.strokeStyle = 'rgba(0,0,0,0.26)'; x.stroke(path); x.restore();
-      x.restore();
-      x.lineWidth = Math.max(0.5, k * 0.5); x.strokeStyle = 'rgba(0,0,0,0.2)'; x.stroke(path);
       sprites.push(cv);
       if (s.a11y.shadows) {
         const ss = scale * 0.5;
@@ -481,12 +490,55 @@ export class PuzzleEngine {
       }
     }
     this.sprites = sprites; this.shadows = shadows;
+    if (this.anim) this.animTodo = n;
     this.loadProgress = 1;
     const first = this.status !== 'ready';
     this.status = 'ready';
     if (first) this.fitAll(true);
     this.dirty = true;
     this.emit();
+  }
+
+  /** Draws piece i's part of the picture (the GIF's current frame when animated) into its sprite. */
+  private paintPiece(i: number, cv: HTMLCanvasElement) {
+    const meta = this.meta!, src = this.pic!, g = this.spriteGeom!;
+    const { pw, ph, pad } = this, { scale, k } = g;
+    const sw0 = src instanceof HTMLImageElement ? src.naturalWidth : src.width;
+    const sh0 = src instanceof HTMLImageElement ? src.naturalHeight : src.height;
+    const iw = sw0 / meta.w, ih = sh0 / meta.h, W = meta.w, H = meta.h;
+    const c = i % meta.cols, r = Math.floor(i / meta.cols);
+    const x = cv.getContext('2d')!;
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    x.clearRect(0, 0, cv.width, cv.height);
+    x.setTransform(scale, 0, 0, scale, pad * scale, pad * scale);
+    const path = this.paths[i];
+    x.save();
+    x.clip(path);
+    const sx0 = Math.max(0, c * pw - pad), sy0 = Math.max(0, r * ph - pad);
+    const sx1 = Math.min(W, (c + 1) * pw + pad), sy1 = Math.min(H, (r + 1) * ph + pad);
+    x.drawImage(src, sx0 * iw, sy0 * ih, (sx1 - sx0) * iw, (sy1 - sy0) * ih, sx0 - c * pw, sy0 - r * ph, sx1 - sx0, sy1 - sy0);
+    // bevel: light along the top-left inside edge, dark along the bottom-right
+    x.lineJoin = 'round';
+    x.save(); x.translate(k, k); x.lineWidth = k * 2; x.strokeStyle = 'rgba(255,255,255,0.24)'; x.stroke(path); x.restore();
+    x.save(); x.translate(-k, -k); x.lineWidth = k * 2; x.strokeStyle = 'rgba(0,0,0,0.26)'; x.stroke(path); x.restore();
+    x.restore();
+    x.lineWidth = Math.max(0.5, k * 0.5); x.strokeStyle = 'rgba(0,0,0,0.2)'; x.stroke(path);
+  }
+
+  /** Animated puzzles: move the GIF on and repaint pieces from the new frame, within a small time budget per
+   *  screen frame so big puzzles stay smooth (pieces then catch up over the next few frames). */
+  private stepAnim(t: number): boolean {
+    const a = this.anim;
+    if (!a || this.status !== 'ready' || !this.sprites.length || !this.spriteGeom) return false;
+    if (a.tick(t)) this.animTodo = this.sprites.length;
+    if (!this.animTodo) return false;
+    const n = this.sprites.length, t0 = performance.now();
+    while (this.animTodo > 0) {
+      this.paintPiece(this.animAt, this.sprites[this.animAt]);
+      this.animAt = (this.animAt + 1) % n; this.animTodo--;
+      if (performance.now() - t0 > 5) break;
+    }
+    return true;
   }
 
   // ── Canvas setup ─────────────────────────────────────────────────────────
@@ -1050,6 +1102,7 @@ export class PuzzleEngine {
     if (t - this.fpsAt > 1000) { this.fps = Math.round(this.frames * 1000 / (t - this.fpsAt)); this.frames = 0; this.fpsAt = t; }
 
     let active = false;
+    if (this.anim) { this.stepAnim(t); active = true; }
     // keyboard pan/zoom
     if (this.keys.size) {
       const sp = (this.fast ? 1500 : 600) * dt / this.cam.zoom;
@@ -1159,8 +1212,8 @@ export class PuzzleEngine {
     if (!overlay || overlay.frame) {
       ctx.fillStyle = 'rgba(0,0,0,0.13)';
       ctx.fillRect(tx(0), ty(0), meta.w * S, meta.h * S);
-      if (s.ghost && !meta.mystery && this.img && !overlay) {
-        ctx.globalAlpha = 0.2; ctx.drawImage(this.img, tx(0), ty(0), meta.w * S, meta.h * S); ctx.globalAlpha = 1;
+      if (s.ghost && !meta.mystery && this.pic && !overlay) {
+        ctx.globalAlpha = 0.2; ctx.drawImage(this.pic, tx(0), ty(0), meta.w * S, meta.h * S); ctx.globalAlpha = 1;
       }
       ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.lineWidth = Math.max(1, 2 * dpr);
       ctx.strokeRect(tx(0), ty(0), meta.w * S, meta.h * S);
@@ -1230,12 +1283,12 @@ export class PuzzleEngine {
     }
 
     // finished: fade the whole picture in over the frame so the result has no seams
-    if (this.done && this.img && (!overlay || overlay.pieces)) {
+    if (this.done && this.pic && (!overlay || overlay.pieces)) {
       if (!this.doneShownAt) this.doneShownAt = performance.now();
       const a = Math.min(1, (performance.now() - this.doneShownAt) / 1200);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalAlpha = a;
-      ctx.drawImage(this.img, tx(0), ty(0), meta.w * S, meta.h * S);
+      ctx.drawImage(this.pic, tx(0), ty(0), meta.w * S, meta.h * S);
       ctx.globalAlpha = 1;
       if (a < 1) this.dirty = true;
     } else this.doneShownAt = 0;

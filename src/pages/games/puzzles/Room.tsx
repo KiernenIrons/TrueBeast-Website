@@ -18,7 +18,7 @@ import SettingsModal from './SettingsModal';
 import OwnCursor from './OwnCursor';
 import { PickCursorBanner } from './AccountPrompt';
 import { softwareRendering } from '@/puzzle/gpu';
-import { panel, iconBtn, fieldCls, primaryBtn, ghostBtn, Modal, ProfileEditor, CursorSwatch, RANGE_CSS, Check2, Eyebrow } from './ui';
+import { panel, iconBtn, fieldCls, primaryBtn, ghostBtn, Modal, ProfileEditor, CursorSwatch, RANGE_CSS, Check2, Eyebrow, LivePicture } from './ui';
 
 type Pop = 'menu' | 'org' | 'bg' | 'players' | 'share' | 'me' | null;
 const CURSOR_SEEN = 'tb-puzzle-cursor-seen';
@@ -790,7 +790,7 @@ function PreviewWindow({ engine, onClose }: { engine: PuzzleEngine; onClose: () 
           <button type="button" className={iconBtn + ' !h-7 !w-7 hover:!bg-rose-500/20'} title="Close" onClick={onClose}><X size={14} /></button>
         </div>
       </div>
-      <img src={src} alt="Puzzle preview" className="flex-1 min-h-0 w-full object-contain bg-black/30" draggable={false} />
+      <LivePicture engine={engine} src={src} className="flex-1 min-h-0 w-full object-contain bg-black/30" />
       <div className="absolute bottom-0 right-0 w-4 h-4 cursor-se-resize" style={{ background: 'linear-gradient(135deg, transparent 50%, rgba(255,255,255,0.6) 50%)' }}
         onPointerDown={e => { e.stopPropagation(); drag.current = { dx: 0, dy: 0, mode: 'resize', sw: size.w, sh: size.h, sx: e.clientX, sy: e.clientY }; }} />
     </div>

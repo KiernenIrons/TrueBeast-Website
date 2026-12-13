@@ -1,5 +1,12 @@
 # Beast Bot Changelog
 
+## [2026-12-13] - Animated GIF puzzles, puzzle admin API
+- Create accepts `anim: { data: <GIF data URL, max 12 MB>, crop: [x, y, w, h] fractions, vivid }` next to the still JPEG; stored as `img/<id>.gif` (`room.img.anim`), served from `/api/puzzles/img/<id>.gif`, sent in the room meta as `anim`, removed with the room. Clients play it on the pieces.
+- Gallery: `GET /api/puzzle-gallery` (public) / `PUT` (super admin) stores the create-page themes and pictures in `gallery.json`; `POST /api/puzzle-gallery/upload` saves a JPEG or GIF + 360x240 thumb to `gallery/` (served at `/api/puzzles/gallery/<id>.jpg|gif`, `t/<id>.jpg`). Uploads no theme uses are swept on the next save (after 10 minutes).
+- Sounds: `GET/PUT /api/puzzle-sounds` (`sounds.json`); a save is pushed to everyone in a room as a `sounds` message.
+- `GET /api/puzzle-admin/rooms` lists every room; `DELETE /api/puzzle-admin/rooms/<id>` deletes one (players get "The owner deleted this puzzle").
+- recorder.js CORS now allows PUT.
+
 ## [2026-12-12] - Puzzle link preview images
 - `GET /api/puzzles/og/<id>.jpg`: a 1200x630 crop of the room's picture (made once with @napi-rs/canvas, kept as `<id>_og.jpg`, removed with the room; 404 for mystery rooms). Used by the `truebeast-previews` Cloudflare worker for Discord link previews.
 

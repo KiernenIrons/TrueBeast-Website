@@ -1,5 +1,6 @@
 // Small building blocks shared by the puzzle room, settings and overlay.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { PuzzleEngine } from '@/puzzle/engine';
 import { X, Lock, BadgeCheck, Sparkles, Gift, Trophy } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { CURSORS, cursorDef, drawCursor } from '@/puzzle/cursors';
@@ -345,4 +346,28 @@ export function PointsCard() {
       <div className="text-xs text-[#d8cde0] mt-2"><b className="text-white">+1</b> for every piece you connect · <b className="text-white">bonus</b> for helping finish a puzzle (up to +100 on big ones)</div>
     </div>
   );
+}
+
+/** The puzzle picture for previews: an <img> for still puzzles, or a canvas that follows the playing GIF. */
+export function LivePicture({ engine, src, className }: { engine: PuzzleEngine | null; src: string; className?: string }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const [live, setLive] = useState(false);
+  useEffect(() => {
+    if (!engine?.meta?.anim) return;
+    let raf = 0;
+    const loop = () => {
+      raf = requestAnimationFrame(loop);
+      const f = engine.animFrame(), cv = ref.current;
+      if (!f) return;
+      if (!live) setLive(true);
+      if (!cv) return;
+      if (cv.width !== f.width || cv.height !== f.height) { cv.width = f.width; cv.height = f.height; }
+      cv.getContext('2d')!.drawImage(f, 0, 0);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [engine, live]);
+  return live
+    ? <canvas ref={ref} className={className + ' object-contain'} />
+    : <img src={src} alt="Puzzle preview" className={className} draggable={false} />;
 }

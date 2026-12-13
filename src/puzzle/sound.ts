@@ -1,7 +1,9 @@
 // Puzzle sounds, all synthesised in the browser (no audio files). Each action plays ONE sound,
-// described by a small recipe (SynthParams) that the /games/puzzles/sounds page lets players tune.
+// described by a small recipe (SynthParams). The site owner picks them for everyone in Admin → Puzzles → Sounds
+// (saved on the puzzle server, /api/puzzle-sounds); DEFAULT_SOUNDS fill in anything not set there.
 import { useSyncExternalStore } from 'react';
 import { getSettings } from './settings';
+import { PUZZLE_API } from './api';
 
 export type PuzzleSound = 'pick' | 'drop' | 'snap' | 'frame' | 'chat' | 'party' | 'join';
 export type SynthType = 'wood' | 'pop' | 'click' | 'bubble' | 'chime' | 'horn';
@@ -61,11 +63,10 @@ export const DEFAULT_SOUNDS: Record<PuzzleSound, SynthParams> = {
   party: P('horn', 440, 800, 0.55, 0.6, 0.8),
 };
 
-// ── Per-browser picks ───────────────────────────────────────────────────────
-const PICK_KEY = 'tb-puzzle-sounds-v2';
+// ── Shared picks (same for every player) ────────────────────────────────────
 const TYPES = new Set(SYNTH_TYPES.map(t => t[0]));
 const clamp = (v: unknown, lo: number, hi: number, d: number) => typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d;
-function cleanParams(raw: unknown, d: SynthParams): SynthParams {
+export function cleanParams(raw: unknown, d: SynthParams): SynthParams {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<SynthParams>;
   return {
     type: TYPES.has(r.type as SynthType) ? r.type as SynthType : d.type,
@@ -73,22 +74,25 @@ function cleanParams(raw: unknown, d: SynthParams): SynthParams {
     bright: clamp(r.bright, 0, 1, d.bright), body: clamp(r.body, 0, 1, d.body), vol: clamp(r.vol, 0, 1, d.vol),
   };
 }
-function loadPicks(): Record<PuzzleSound, SynthParams> {
-  let raw: Record<string, unknown> = {};
-  try { raw = JSON.parse(localStorage.getItem(PICK_KEY) || '{}'); } catch { /* ignore */ }
+export type SoundSet = Record<PuzzleSound, SynthParams>;
+export function toSoundSet(raw: unknown): SoundSet {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const out = { ...DEFAULT_SOUNDS };
-  for (const k of Object.keys(out) as PuzzleSound[]) if (raw[k]) out[k] = cleanParams(raw[k], DEFAULT_SOUNDS[k]);
+  for (const k of Object.keys(out) as PuzzleSound[]) if (r[k]) out[k] = cleanParams(r[k], DEFAULT_SOUNDS[k]);
   return out;
 }
-let picks = loadPicks();
+try { localStorage.removeItem('tb-puzzle-sounds-v2'); } catch { /* old per-browser picks: players no longer choose */ }
+let picks: SoundSet = { ...DEFAULT_SOUNDS };
+let fetched = false;
 const listeners = new Set<() => void>();
 export function getSoundPicks() { return picks; }
-export function setSoundPick(kind: PuzzleSound, p: SynthParams) {
-  picks = { ...picks, [kind]: cleanParams(p, DEFAULT_SOUNDS[kind]) };
-  localStorage.setItem(PICK_KEY, JSON.stringify(picks));
-  listeners.forEach(l => l());
+/** Replace everyone's sounds (from the server, or live while the owner edits them). */
+export function setSharedSounds(raw: unknown) { picks = toSoundSet(raw); listeners.forEach(l => l()); }
+/** Fetch the owner's sound picks once per page load. */
+export function loadSharedSounds() {
+  if (fetched) return; fetched = true;
+  fetch(PUZZLE_API + '/api/puzzle-sounds').then(r => r.ok ? r.json() : null).then(d => { if (d?.sounds) setSharedSounds(d.sounds); }).catch(() => { fetched = false; });
 }
-export function resetSoundPicks() { picks = { ...DEFAULT_SOUNDS }; localStorage.removeItem(PICK_KEY); listeners.forEach(l => l()); }
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 export function useSoundPicks() { return useSyncExternalStore(subscribe, getSoundPicks, getSoundPicks); }
 
@@ -217,7 +221,7 @@ export function previewSynth(p: SynthParams, vol = 0.8) {
 }
 
 /** Warms up the audio context; synthesised sounds need no loading. */
-export function preloadSounds() { ac(); }
+export function preloadSounds() { ac(); loadSharedSounds(); }
 
 /** mine = caused by this player (uses the "your moves" volume); others use "other players" volume. */
 export function playSound(kind: PuzzleSound, mine = true) {
