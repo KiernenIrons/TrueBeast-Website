@@ -322,12 +322,6 @@ function _lsDelete(id: string): void {
 
 // Review localStorage fallbacks
 
-function _lsSaveReview(review: Review): Review {
-  const existing: Review[] = JSON.parse(localStorage.getItem('tb_reviews') || '[]');
-  localStorage.setItem('tb_reviews', JSON.stringify([review, ...existing]));
-  return review;
-}
-
 function _lsGetAllReviews(): Review[] {
   const reviews: Review[] = JSON.parse(localStorage.getItem('tb_reviews') || '[]');
   return reviews.sort(
@@ -455,17 +449,23 @@ export const FirebaseDB = {
   // Reviews
   // -----------------------------------------------------------------------
 
+  /** Throws if the review can't reach Firestore: a copy kept only in the visitor's browser never reaches the admin. */
   async saveReview(review: Review): Promise<Review> {
     _ensureApp();
-    if (_isConfigured() && _db) {
-      try {
-        await _withTimeout(setDoc(doc(_db, 'reviews', review.id), review));
-        return review;
-      } catch (err) {
-        console.warn('FirebaseDB.saveReview fell back to localStorage:', (err as Error).message);
-      }
-    }
-    return _lsSaveReview(review);
+    if (!_isConfigured() || !_db) throw new Error('Reviews are unavailable right now.');
+    await _withTimeout(setDoc(doc(_db, 'reviews', review.id), review));
+    return review;
+  },
+
+  /** Approved reviews, newest first (for the public pages). */
+  async getApprovedReviews(max = 6): Promise<Review[]> {
+    _ensureApp();
+    if (!_isConfigured() || !_db) return [];
+    const snap = await _withTimeout(getDocs(query(collection(_db, 'reviews'), where('status', '==', 'approved'))));
+    return snap.docs
+      .map((d) => ({ ...d.data(), id: d.id }) as Review)
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+      .slice(0, max);
   },
 
   async getAllReviews(): Promise<Review[]> {

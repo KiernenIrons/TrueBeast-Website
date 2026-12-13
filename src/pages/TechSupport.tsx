@@ -95,23 +95,18 @@ const FAQ_ITEMS = [
   },
 ];
 
-const MOCK_REVIEWS: ReviewData[] = [
-  {
-    name: 'Jake M.',
-    rating: 5,
-    text: 'Kiernen helped me fix a stubborn networking issue I\'d been battling for weeks. Had it sorted in under an hour. Absolute legend.',
-  },
-  {
-    name: 'Sarah K.',
-    rating: 5,
-    text: 'Super patient and explained everything clearly. My stream setup is finally running smooth!',
-  },
-  {
-    name: 'Tom H.',
-    rating: 4,
-    text: 'Great advice on my PC build - saved me from buying the wrong parts. Thorough and honest.',
-  },
-];
+/** Approved reviews from Firestore (Admin → Reviews), newest first. */
+function useApprovedReviews(max = 6) {
+  const [reviews, setReviews] = useState<(ReviewData & { id: string })[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    FirebaseDB.getApprovedReviews(max)
+      .then((list) => { if (!cancelled) setReviews(list); })
+      .catch((err) => console.warn('reviews:', (err as Error).message));
+    return () => { cancelled = true; };
+  }, [max]);
+  return reviews;
+}
 
 // ---------------------------------------------------------------------------
 // Reusable Form Components
@@ -569,11 +564,31 @@ function ReviewForm() {
   const [hoverRating, setHoverRating] = useState(0);
   const [text, setText] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
 
-  function handleSubmit(e: FormEvent) {
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    console.log('Review submitted:', { name, rating, text });
-    setSubmitted(true);
+    if (rating === 0 || submitting) return;
+    setSubmitting(true);
+    setError('');
+    try {
+      await FirebaseDB.saveReview({
+        id: `rev-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        name: name.trim(),
+        rating,
+        text: text.trim(),
+        status: 'pending',
+        createdAt: new Date().toISOString(),
+      });
+      track('review_submit', { value: rating });
+      setSubmitted(true);
+    } catch (err) {
+      console.error('Failed to submit review:', err);
+      setError("Your review didn't send. Check your connection and try again.");
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   if (submitted) {
@@ -581,6 +596,7 @@ function ReviewForm() {
       <div className="glass-strong rounded-2xl p-8 text-center space-y-3">
         <CheckCircle className="w-10 h-10 text-green-400 mx-auto" />
         <p className="text-white font-semibold text-lg">Thanks for the kind words!</p>
+        <p className="text-gray-400 text-sm">Your review will show here once it's approved.</p>
       </div>
     );
   }
@@ -643,13 +659,14 @@ function ReviewForm() {
         />
       </FormField>
 
+      {error && <p className="text-sm text-red-400" role="alert">{error}</p>}
       <button
         type="submit"
-        disabled={rating === 0}
+        disabled={rating === 0 || submitting}
         className="glass-strong rounded-xl px-6 py-3 font-semibold text-green-400 flex items-center gap-2 hover:bg-white/10 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
       >
         <Send className="w-4 h-4" />
-        Submit Review
+        {submitting ? 'Sending...' : 'Submit Review'}
       </button>
     </form>
   );
@@ -664,6 +681,7 @@ export default function TechSupport() {
   const isNewTicket = location.pathname === '/tech-support';
 
   const [openFaq, setOpenFaq] = useState<number | null>(null);
+  const reviews = useApprovedReviews();
 
   function toggleFaq(index: number) {
     setOpenFaq((prev) => (prev === index ? null : index));
@@ -766,15 +784,15 @@ export default function TechSupport() {
               <p className="text-gray-400">Real feedback from people I've helped</p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              {MOCK_REVIEWS.map((review) => (
-                <div key={review.name} className="glass rounded-2xl p-5 space-y-3">
+            {reviews.length > 0 && <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {reviews.map((review) => (
+                <div key={review.id} className="glass rounded-2xl p-5 space-y-3">
                   <StarDisplay rating={review.rating} />
                   <p className="text-gray-300 text-sm leading-relaxed">"{review.text}"</p>
                   <p className="text-white font-semibold text-sm">{review.name}</p>
                 </div>
               ))}
-            </div>
+            </div>}
 
             <ReviewForm />
           </div>

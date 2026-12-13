@@ -25,6 +25,7 @@ export default function SubmitReview() {
   const [text, setText] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [error, setError] = useState('');
 
   const displayRating = hoverRating || rating;
 
@@ -33,6 +34,7 @@ export default function SubmitReview() {
     setRating(0);
     setHoverRating(0);
     setText('');
+    setError('');
     setSubmitted(false);
   }
 
@@ -41,6 +43,7 @@ export default function SubmitReview() {
     if (rating === 0) return;
 
     setSubmitting(true);
+    setError('');
     try {
       const id = `rev-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       await FirebaseDB.saveReview({
@@ -55,6 +58,7 @@ export default function SubmitReview() {
       setSubmitted(true);
     } catch (err) {
       console.error('Failed to submit review:', err);
+      setError("Your review didn't send. Check your connection and try again.");
     } finally {
       setSubmitting(false);
     }
@@ -170,6 +174,7 @@ export default function SubmitReview() {
                 </div>
 
                 {/* Submit */}
+                {error && <p className="text-sm text-red-400" role="alert">{error}</p>}
                 <div className="pt-2">
                   <button
                     type="submit"
