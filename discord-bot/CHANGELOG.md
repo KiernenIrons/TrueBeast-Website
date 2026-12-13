@@ -1,5 +1,10 @@
 # Beast Bot Changelog
 
+## [2026-12-13] - Puzzle history per account
+- `history.json`: uid -> { roomId: { name, pieces, hard, mystery, anim, owner, first, last, c (connections), ms (time played), pct, done, solve } }, max 300 per account. Recorded on join, connections, leave and completion; built from existing rooms' members/stats on first boot.
+- Expired rooms someone has in their history keep a thumb copy in `hist/` (served at `/api/puzzles/hist/<id>.jpg`; mystery ones only if solved).
+- `GET /api/puzzle-me` (signed in) -> { points, stats, puzzles }; `DELETE /api/puzzle-me?id=` hides one.
+
 ## [2026-12-13] - Animated GIF puzzles, puzzle admin API
 - Create accepts `anim: { data: <GIF data URL, max 12 MB>, crop: [x, y, w, h] fractions, vivid }` next to the still JPEG; stored as `img/<id>.gif` (`room.img.anim`), served from `/api/puzzles/img/<id>.gif`, sent in the room meta as `anim`, removed with the room. Clients play it on the pieces.
 - Gallery: `GET /api/puzzle-gallery` (public) / `PUT` (super admin) stores the create-page themes and pictures in `gallery.json`; `POST /api/puzzle-gallery/upload` saves a JPEG or GIF + 360x240 thumb to `gallery/` (served at `/api/puzzles/gallery/<id>.jpg|gif`, `t/<id>.jpg`). Uploads no theme uses are swept on the next save (after 10 minutes).

@@ -3,8 +3,9 @@ import ThemeLogo from '@/components/brand/ThemeLogo';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Package, LifeBuoy, Shield, LogOut, ArrowRight, ExternalLink, Loader2, MessageSquare, Clock, Truck, Store,
-  UserRound, KeyRound, SlidersHorizontal, HelpCircle, PanelLeftClose, PanelLeftOpen, Sun, Moon,
+  UserRound, KeyRound, SlidersHorizontal, HelpCircle, PanelLeftClose, PanelLeftOpen, Sun, Moon, Puzzle,
 } from 'lucide-react';
+import PuzzlesPanel from '@/pages/account/PuzzlesPanel';
 import { ProfileCard, EmailCard, PasswordCard, DeleteAccountCard } from '@/pages/account/ProfileSettings';
 import { DiscordIcon } from '@/components/shared/DiscordIcon';
 import { useTheme } from '@/hooks/useTheme';
@@ -284,13 +285,14 @@ function HelpPanel() {
 // Page: sidebar + one section at a time (#general, #security, ...)
 // ---------------------------------------------------------------------------
 
-type SectionId = 'general' | 'security' | 'orders' | 'tickets' | 'preferences' | 'help';
+type SectionId = 'general' | 'security' | 'orders' | 'tickets' | 'puzzles' | 'preferences' | 'help';
 
 const SECTIONS: { id: SectionId; label: string; icon: ReactNode; blurb: string }[] = [
   { id: 'general', label: 'General', icon: <UserRound className="w-[18px] h-[18px]" />, blurb: 'Your profile photo and username.' },
   { id: 'security', label: 'Security', icon: <KeyRound className="w-[18px] h-[18px]" />, blurb: 'Your sign-in email, password, and deleting your account.' },
   { id: 'orders', label: 'Orders', icon: <Package className="w-[18px] h-[18px]" />, blurb: 'Merch orders, receipts and tracking.' },
   { id: 'tickets', label: 'Support tickets', icon: <MessageSquare className="w-[18px] h-[18px]" />, blurb: 'Tech support requests and replies.' },
+  { id: 'puzzles', label: 'Puzzles', icon: <Puzzle className="w-[18px] h-[18px]" />, blurb: 'Jigsaw puzzles you took part in, and your stats.' },
   { id: 'preferences', label: 'Preferences', icon: <SlidersHorizontal className="w-[18px] h-[18px]" />, blurb: 'Theme and effects on this device.' },
   { id: 'help', label: 'Help', icon: <HelpCircle className="w-[18px] h-[18px]" />, blurb: 'Ways to get help from TrueBeast.' },
 ];
@@ -490,6 +492,8 @@ export default function Account() {
                 <TicketsPanel uid={user.uid} email={user.emailVerified ? user.email : null} />
               </>
             )}
+
+            {section === 'puzzles' && <PuzzlesPanel />}
 
             {section === 'preferences' && <PreferencesPanel />}
 

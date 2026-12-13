@@ -400,6 +400,7 @@ async function partyReact(msg) {
 
 // ── Latest update notes (shown via /bot-updates) ─────────────────────────────
 const UPDATE_NOTES = [
+    { name: '📊 Your puzzle stats', value: 'Your account page on truebeast.io now has a Puzzles section: every puzzle you took part in (even after it closes), plus pieces connected, time played, puzzles finished and your fastest and biggest finishes.' },
     { name: '🎞️ GIF puzzles move', value: 'Make a puzzle from a GIF and it keeps playing: every piece shows its own moving part of the GIF while you build, and the finished picture plays too.' },
     { name: '🖼️ New puzzle gallery', value: 'The puzzle pictures and sounds are now hand-picked by TrueBeast. New holiday, fun and art sets are on the way.' },
     { name: '🏆 Puzzle points & more cursors', value: 'Signed-in players now earn puzzle points: 1 for every piece you connect, plus a bonus for helping finish a puzzle. Points unlock extra cursor picks (first at 300). Check your progress in the puzzle\'s Your cursor menu.' },

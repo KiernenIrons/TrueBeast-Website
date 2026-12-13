@@ -125,6 +125,40 @@ async function saveUnlocks() {
     await fsp.writeFile(UNLOCKS_FILE + '.tmp', JSON.stringify(Object.fromEntries(unlocks)));
     await fsp.rename(UNLOCKS_FILE + '.tmp', UNLOCKS_FILE);
 }
+// Puzzle history per account (site: Account → Puzzles): every puzzle a signed-in player joined, kept after the room
+// expires. Expired rooms keep a copy of their thumb in hist/ so the list still has pictures.
+const HISTORY_FILE = path.join(ROOT, 'history.json');
+const HIST_DIR = path.join(ROOT, 'hist');
+const HISTORY_KEEP = 300;          // per account, oldest dropped first
+const history = new Map();         // uid -> { [roomId]: entry }
+const inHistory = new Set();       // room ids someone has in their history
+let historyDirty = false;
+function histEntry(room, uid) {
+    let h = history.get(uid);
+    if (!h) history.set(uid, h = {});
+    let e = h[room.id];
+    if (!e) {
+        const now = Date.now();
+        e = h[room.id] = { name: room.name, pieces: pieceCount(room), hard: !!room.hard, mystery: !!room.mystery, anim: !!room.img.anim, owner: room.ownerUid === uid, first: now, last: now, c: 0, ms: 0, pct: 0, done: null, solve: null };
+        inHistory.add(room.id);
+        const ids = Object.keys(h);
+        if (ids.length > HISTORY_KEEP) for (const id of ids.sort((a, b) => h[a].last - h[b].last).slice(0, ids.length - HISTORY_KEEP)) delete h[id];
+    }
+    historyDirty = true;
+    return e;
+}
+/** Close off a player's visit: time played and how far the puzzle got. */
+function histLeave(c) {
+    if (!c.hist || !c.room) return;
+    const now = Date.now();
+    c.hist.ms += Math.max(0, now - (c.histAt || now)); c.histAt = now;
+    c.hist.last = now; c.hist.pct = progressOf(c.room); historyDirty = true;
+}
+async function saveHistory() {
+    historyDirty = false;
+    await fsp.writeFile(HISTORY_FILE + '.tmp', JSON.stringify(Object.fromEntries(history)));
+    await fsp.rename(HISTORY_FILE + '.tmp', HISTORY_FILE);
+}
 
 const rooms = new Map();        // id → room
 const groups = new Map();       // id → community group
@@ -401,7 +435,12 @@ async function saveRoom(room) {
 }
 
 async function deleteRoom(room, reason) {
-    for (const c of room.clients.values()) { send(c.ws, { t: 'gone', reason }); c.ws.close(4004, 'gone'); }
+    for (const c of room.clients.values()) { histLeave(c); c.hist = null; send(c.ws, { t: 'gone', reason }); c.ws.close(4004, 'gone'); }
+    // keep the thumb for people's puzzle history (a mystery picture only once it was solved)
+    if (inHistory.has(room.id) && (!room.mystery || room.completedAt)) {
+        await fsp.mkdir(HIST_DIR, { recursive: true }).catch(() => {});
+        await fsp.copyFile(path.join(IMG_DIR, room.img.thumb), path.join(HIST_DIR, `${room.id}.jpg`)).catch(() => {});
+    }
     rooms.delete(room.id);
     await fsp.rm(path.join(ROOM_DIR, `${room.id}.json`), { force: true }).catch(() => {});
     await fsp.rm(path.join(IMG_DIR, room.img.file), { force: true }).catch(() => {});
@@ -629,6 +668,16 @@ async function handleHttp(req, res, url) {
     if (!started) return sendJson(res, 503, { error: 'Puzzles are starting up, try again in a moment.' });
 
     if (p === '/api/puzzle-unlock') return handleUnlock(req, res);
+    if (p === '/api/puzzle-me') return handleMe(req, res, url);
+    const hm = /^\/api\/puzzles\/hist\/([A-Za-z0-9]{6,16})\.jpg$/.exec(p);
+    if (hm && req.method === 'GET') {
+        const file = path.join(HIST_DIR, hm[1] + '.jpg');
+        const st = await fsp.stat(file).catch(() => null);
+        if (!st) return sendJson(res, 404, { error: 'Not found' });
+        res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': st.size, 'Cache-Control': 'public, max-age=31536000, immutable' });
+        fs.createReadStream(file).pipe(res);
+        return;
+    }
     if (p === '/api/puzzle-stream') return handleStream(req, res, url);
     if (p.startsWith('/api/puzzle-gallery') || p === '/api/puzzle-sounds' || p.startsWith('/api/puzzle-admin') || p.startsWith('/api/puzzles/gallery/')) return handleAdminHttp(req, res, p);
 
@@ -801,6 +850,49 @@ async function handleStream(req, res, url) {
     } else if (req.method !== 'GET') return sendJson(res, 405, { error: 'Method not allowed' });
     if (streamsDirty) await saveStreams().catch(e => console.error('[Puzzles] streams save failed:', e.message));
     return sendJson(res, 200, { key: s.key });
+}
+
+// GET /api/puzzle-me -> { points, stats, puzzles } for the signed-in account (Account → Puzzles on the site)
+// DELETE /api/puzzle-me?id=<room> -> takes one puzzle off the list
+async function handleMe(req, res, url) {
+    const user = await verifyToken(bearer(req));
+    if (!user) return sendJson(res, 401, { error: 'Sign in to see your puzzles.' });
+    const h = history.get(user.uid) || {};
+    if (req.method === 'DELETE') {
+        const id = String(url.searchParams.get('id') || '');
+        if (h[id]) { delete h[id]; historyDirty = true; }
+        return sendJson(res, 200, { ok: true });
+    }
+    if (req.method !== 'GET') return sendJson(res, 405, { error: 'Method not allowed' });
+    const now = Date.now();
+    const puzzles = await Promise.all(Object.entries(h).map(async ([id, e]) => {
+        const room = rooms.get(id);
+        let thumb = null;
+        if (room) thumb = room.mystery && !room.completedAt ? null : imgUrl(room.img.thumb);
+        else if (await fsp.stat(path.join(HIST_DIR, id + '.jpg')).catch(() => null)) thumb = `/api/puzzles/hist/${id}.jpg`;
+        // time still running for a visit that's happening right now
+        let ms = e.ms;
+        if (room) for (const o of room.clients.values()) if (o.hist === e && o.histAt) ms += now - o.histAt;
+        return {
+            id, name: room?.name || e.name, pieces: e.pieces, hard: e.hard, mystery: e.mystery, anim: e.anim, owner: e.owner,
+            first: e.first, last: e.last, c: e.c, ms, done: room?.completedAt || e.done, solve: e.solve,
+            progress: room ? progressOf(room) : e.pct, live: !!room, players: room ? playerCount(room) : 0,
+            groupName: room?.groupId ? groups.get(room.groupId)?.name || null : null, thumb,
+        };
+    }));
+    puzzles.sort((a, b) => b.last - a.last);
+    const done = puzzles.filter(p => p.done);
+    const solved = done.filter(p => p.solve > 0);
+    const fastest = solved.length ? solved.reduce((a, b) => (b.solve / b.pieces < a.solve / a.pieces ? b : a)) : null;
+    const biggest = done.length ? done.reduce((a, b) => (b.pieces > a.pieces ? b : a)) : null;
+    const stats = {
+        played: puzzles.length, finished: done.length, created: puzzles.filter(p => p.owner).length,
+        connections: puzzles.reduce((n, p) => n + p.c, 0), timeMs: puzzles.reduce((n, p) => n + p.ms, 0),
+        hard: done.filter(p => p.hard).length,
+        biggest: biggest && { id: biggest.id, name: biggest.name, pieces: biggest.pieces },
+        fastest: fastest && { id: fastest.id, name: fastest.name, pieces: fastest.pieces, solve: fastest.solve },
+    };
+    return sendJson(res, 200, { points: unlockView(user), stats, puzzles });
 }
 
 // GET /api/puzzle-unlock -> unlockView (cursors, points, picks, next, prev, all?); POST { cursor } spends a cursor pick
@@ -1043,13 +1135,18 @@ function handleMessage(c, msg) {
             touch(room);
             const wasPlaced = g.placed;
             const { final, absorbed } = tryMerge(room, g);
-            if (absorbed.length) statFor(room, c).c += absorbed.length;
+            if (absorbed.length) { statFor(room, c).c += absorbed.length; if (c.hist) { c.hist.c += absorbed.length; historyDirty = true; } }
             addPoints(c, absorbed.length + (final.placed && !wasPlaced && !absorbed.length ? 1 : 0));
             broadcast(room, { t: 'd', p: c.pid, g: final.id, x: final.x, y: final.y, r: final.r, pl: final.placed ? 1 : 0, ab: absorbed, src: g.id, st: absorbed.length ? statsList(room) : undefined });
             if (room.groups.size === 1 && !room.completedAt) {
                 room.completedAt = Date.now();
                 broadcast(room, { t: 'done', at: room.completedAt, startedAt: room.startedAt, stats: statsList(room) });
                 sysChat(room, `🎉 Puzzle complete! ${pieceCount(room)} pieces.`);
+                // everyone who ever joined gets it marked finished in their history
+                for (const m of room.members) {
+                    const e = m.startsWith('u:') && history.get(m.slice(2))?.[room.id];
+                    if (e) { e.done = room.completedAt; e.solve = room.startedAt ? room.completedAt - room.startedAt : null; e.pct = 1; historyDirty = true; }
+                }
                 // finishing bonus for every signed-in player here who connected pieces (once per account per puzzle)
                 room.rewarded = room.rewarded || [];
                 const bonus = Math.min(100, Math.max(10, Math.round(pieceCount(room) / 4)));
@@ -1185,6 +1282,7 @@ async function handleJoin(c, msg) {
     let resumed = false;
     if (c.sid) for (const o of room.clients.values()) {
         if (o === c || o.sid !== c.sid || o.cid !== c.cid) continue;
+        histLeave(o); o.hist = null;
         resumed = !o.spectator && !c.spectator;
         room.clients.delete(o.pid);
         const freed = [];
@@ -1202,6 +1300,7 @@ async function handleJoin(c, msg) {
         if (memberKey) room.members.add(memberKey);
         const s = c.user && streams.get(c.user.uid);
         if (s && (s.room !== room.id || s.name !== c.name)) { s.room = room.id; s.name = c.name; streamsDirty = true; }
+        if (c.user) { c.hist = histEntry(room, c.user.uid); c.hist.name = room.name; c.hist.last = c.histAt = Date.now(); }
         room.lastActive = Date.now(); room.dirty = true;
     }
     send(c.ws, {
@@ -1245,6 +1344,7 @@ function onConnection(ws, req) {
         const room = c.room;
         if (!room || !room.clients.has(c.pid)) return;
         room.clients.delete(c.pid);
+        histLeave(c);
         release(room, c);
         if (!c.spectator) {
             room.lastActive = Date.now(); room.dirty = true; // empty-room timers count from when the last player left
@@ -1289,6 +1389,7 @@ async function saveAll() {
     if (groupsDirty) await saveGroups().catch(e => console.error('[Puzzles] groups save failed:', e.message));
     if (streamsDirty) await saveStreams().catch(e => console.error('[Puzzles] streams save failed:', e.message));
     if (unlocksDirty) await saveUnlocks().catch(e => console.error('[Puzzles] unlocks save failed:', e.message));
+    if (historyDirty) await saveHistory().catch(e => console.error('[Puzzles] history save failed:', e.message));
 }
 
 async function expire() {
@@ -1324,6 +1425,19 @@ async function load() {
     catch (e) { if (e.code !== 'ENOENT') console.error('[Puzzles] unlocks load failed:', e.message); }
     try { for (const [uid, s] of Object.entries(JSON.parse(await fsp.readFile(STREAMS_FILE, 'utf8')))) { streams.set(uid, s); streamKeys.set(s.key, uid); } }
     catch (e) { if (e.code !== 'ENOENT') console.error('[Puzzles] streams load failed:', e.message); }
+    try { for (const [uid, h] of Object.entries(JSON.parse(await fsp.readFile(HISTORY_FILE, 'utf8')))) { history.set(uid, h); for (const id of Object.keys(h)) inHistory.add(id); } }
+    catch (e) {
+        if (e.code !== 'ENOENT') console.error('[Puzzles] history load failed:', e.message);
+        else { // first run: fill history from the rooms that still exist
+            for (const room of rooms.values()) for (const m of room.members) {
+                if (!m.startsWith('u:')) continue;
+                const uid = m.slice(2);
+                const en = histEntry(room, uid);
+                Object.assign(en, { first: room.createdAt, last: room.lastActive, c: room.stats[m]?.c || 0, pct: progressOf(room), done: room.completedAt || null, solve: room.completedAt && room.startedAt ? room.completedAt - room.startedAt : null });
+            }
+            console.log(`[Puzzles] Built history for ${history.size} accounts`);
+        }
+    }
     console.log(`[Puzzles] Loaded ${rooms.size} rooms, ${groups.size} groups`);
 }
 
@@ -1348,10 +1462,10 @@ function attachPuzzles(server) {
 }
 
 async function flushPuzzles() {
-    for (const room of rooms.values()) room.dirty = true;
+    for (const room of rooms.values()) { room.dirty = true; for (const c of room.clients.values()) histLeave(c); }
     await saveAll();
 }
 
-function isPuzzlePath(p) { return p.startsWith('/api/puzzles') || p.startsWith('/api/puzzle-groups') || p === '/api/puzzle-unlock' || p === '/api/puzzle-stream' || p.startsWith('/api/puzzle-gallery') || p === '/api/puzzle-sounds' || p.startsWith('/api/puzzle-admin'); }
+function isPuzzlePath(p) { return p.startsWith('/api/puzzles') || p.startsWith('/api/puzzle-groups') || p === '/api/puzzle-unlock' || p === '/api/puzzle-me' || p === '/api/puzzle-stream' || p.startsWith('/api/puzzle-gallery') || p === '/api/puzzle-sounds' || p.startsWith('/api/puzzle-admin'); }
 
 module.exports = { attachPuzzles, handlePuzzleHttp: handleHttp, flushPuzzles, isPuzzlePath };

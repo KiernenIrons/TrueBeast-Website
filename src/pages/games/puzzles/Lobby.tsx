@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Plus, UsersRound, Search, Lock, BadgeCheck, RotateCw, HelpCircle, Users, Puzzle, Trophy, Loader2, Tv, MessageSquare, Sparkles, Radio } from 'lucide-react';
 import PageLayout from '@/components/layout/PageLayout';
 import { usePuzzleAccount } from '@/puzzle/account';
-import { api, apiUrl, recentRooms, ownedRoomIds, timeAgo, formatDuration, type RoomSummary } from '@/puzzle/api';
+import { api, apiUrl, ownedRoomIds, timeAgo, formatDuration, type RoomSummary } from '@/puzzle/api';
 
 type Filter = 'all' | 'live' | 'open' | 'done';
 
@@ -101,7 +101,6 @@ function LobbyRow({ r, mine }: { r: RoomSummary; mine?: boolean }) {
 export default function PuzzleLobby() {
   usePuzzleAccount();
   const [rooms, setRooms] = useState<RoomSummary[] | null>(null);
-  const [mine, setMine] = useState<RoomSummary[]>([]);
   const [online, setOnline] = useState(0);
   const [err, setErr] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
@@ -115,11 +114,6 @@ export default function PuzzleLobby() {
         const r = await api<{ rooms: RoomSummary[]; online: number }>('/api/puzzles');
         if (dead) return;
         setRooms(r.rooms); setOnline(r.online); setErr('');
-        const ids = [...new Set([...recentRooms(), ...ownedRoomIds()])].slice(0, 40);
-        if (ids.length) {
-          const m = await api<{ rooms: RoomSummary[] }>(`/api/puzzles?ids=${ids.join(',')}`);
-          if (!dead) setMine(m.rooms.sort((a, b) => b.lastActive - a.lastActive));
-        }
       } catch (e) { if (!dead) { setErr(e instanceof Error ? e.message : 'Couldn\'t load puzzles.'); setRooms(rs => rs || []); } }
     };
     load();
@@ -151,6 +145,7 @@ export default function PuzzleLobby() {
             </div>
           </div>
           <div className="flex flex-wrap gap-3">
+            <Link to="/account#puzzles" className="btn-secondary"><Sparkles size={18} /> Your puzzles</Link>
             <Link to="/games/puzzles/groups" className="btn-secondary"><UsersRound size={18} /> Groups</Link>
             <Link to="/games/puzzles/new" className="btn-primary"><Plus size={18} /> Create a puzzle</Link>
           </div>
@@ -178,15 +173,6 @@ export default function PuzzleLobby() {
           )}
           {err && <p className="text-sm text-red-400 mt-3">{err}</p>}
         </section>
-
-        {mine.length > 0 && (
-          <section className="mb-12">
-            <h2 className="font-display text-2xl font-bold text-white mb-4 flex items-center gap-2"><Sparkles size={20} className="text-orange-400" /> Your puzzles</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {mine.slice(0, 8).map(r => <RoomCard key={r.id} r={r} mine={owned.has(r.id)} />)}
-            </div>
-          </section>
-        )}
 
         <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-12">
           {[
