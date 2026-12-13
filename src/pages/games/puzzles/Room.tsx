@@ -826,7 +826,8 @@ function DoneModal({ engine, onClose, onDelete }: { engine: PuzzleEngine; onClos
   const total = top.reduce((a, s) => a + s.c, 0) || 1;
   return (
     <Modal title={<span className="flex items-center gap-2"><Trophy className="text-[#fb7c37]" size={22} /> Finished!</span>} onClose={onClose} width="max-w-md">
-      <img src={apiUrl(meta.thumb)} alt="" className="w-full rounded-xl mb-4 ring-1 ring-white/10 shadow-[0_10px_30px_-10px_rgba(251,124,55,0.5)]" />
+      {/* animated puzzles keep playing here (LivePicture follows the GIF); still ones show the full picture */}
+      <LivePicture engine={engine} src={apiUrl(meta.img)} className="block w-full h-auto rounded-xl mb-4 ring-1 ring-white/10 shadow-[0_10px_30px_-10px_rgba(251,124,55,0.5)]" />
       <div className="grid grid-cols-3 gap-2 text-center mb-4">
         <div className="rounded-xl bg-white/[0.04] border border-white/[0.07] py-2"><div className="tb-display text-2xl text-[#fb7c37]">{engine.pieceTotal}</div><div className="text-[11px] text-[#a6909f]">pieces</div></div>
         <div className="rounded-xl bg-white/[0.04] border border-white/[0.07] py-2"><div className="tb-display text-2xl text-[#fb7c37] tabular-nums">{formatDuration(time)}</div><div className="text-[11px] text-[#a6909f]">time</div></div>
