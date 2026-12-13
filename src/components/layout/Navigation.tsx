@@ -47,6 +47,7 @@ const navItems: NavItem[] = [
     dropdown: [
       { label: 'Submit Ticket', to: '/tech-support' },
       { label: 'My Tickets', to: '/my-tickets' },
+      { label: 'Reviews', to: '/reviews' },
     ],
   },
   { label: 'Games', to: '/games' },
@@ -94,7 +95,7 @@ export default function Navigation() {
 
   const isActive = (to: string) =>
     to === '/' ? location.pathname === '/' : location.pathname === to || location.pathname.startsWith(`${to}/`)
-      || (to === '/tech-support' && ['/my-tickets', '/ticket'].includes(location.pathname));
+      || (to === '/tech-support' && ['/my-tickets', '/ticket', '/reviews'].includes(location.pathname));
 
   // ---- Account ----
   const handleLogout = useCallback(async () => {

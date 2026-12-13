@@ -93,7 +93,8 @@ export interface Ticket {
 export interface Review {
   id: string;
   name: string;
-  rating: number;
+  /** 0 to 5 in half steps. Missing on some early reviews (left before the form asked for one). */
+  rating?: number | null;
   text: string;
   status: string;
   createdAt: string;

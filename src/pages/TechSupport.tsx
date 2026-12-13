@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, type FormEvent, type ReactNode } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import {
   Headset,
   CheckCircle,
@@ -10,9 +10,9 @@ import {
   Clock,
   Wrench,
   ChevronDown,
-  Star,
 } from 'lucide-react';
 import PageLayout from '@/components/layout/PageLayout';
+import SupportTabs from '@/components/support/SupportTabs';
 import { SITE_CONFIG } from '@/config';
 import { FirebaseDB } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -40,12 +40,6 @@ interface Ticket extends TicketFormData {
   createdAt: string;
   updatedAt: string;
   responses: never[];
-}
-
-interface ReviewData {
-  name: string;
-  rating: number;
-  text: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -94,19 +88,6 @@ const FAQ_ITEMS = [
     a: 'Anyone is welcome - though community members get bumped up the queue!',
   },
 ];
-
-/** Approved reviews from Firestore (Admin → Reviews), newest first. */
-function useApprovedReviews(max = 6) {
-  const [reviews, setReviews] = useState<(ReviewData & { id: string })[]>([]);
-  useEffect(() => {
-    let cancelled = false;
-    FirebaseDB.getApprovedReviews(max)
-      .then((list) => { if (!cancelled) setReviews(list); })
-      .catch((err) => console.warn('reviews:', (err as Error).message));
-    return () => { cancelled = true; };
-  }, [max]);
-  return reviews;
-}
 
 // ---------------------------------------------------------------------------
 // Reusable Form Components
@@ -230,25 +211,6 @@ function TextAreaInput({
     <FormField label={label} hint={hint} required={required}>
       <textarea className={`${INPUT_CLASSES} resize-none`} required={required} {...props} />
     </FormField>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Star Rating Display
-// ---------------------------------------------------------------------------
-
-function StarDisplay({ rating, max = 5 }: { rating: number; max?: number }) {
-  return (
-    <div className="flex items-center gap-0.5">
-      {Array.from({ length: max }, (_, i) => (
-        <Star
-          key={i}
-          className={`w-4 h-4 ${
-            i < rating ? 'fill-yellow-400 text-yellow-400' : 'text-gray-600'
-          }`}
-        />
-      ))}
-    </div>
   );
 }
 
@@ -555,133 +517,12 @@ function TicketForm() {
 }
 
 // ---------------------------------------------------------------------------
-// Review Form
-// ---------------------------------------------------------------------------
-
-function ReviewForm() {
-  const [name, setName] = useState('');
-  const [rating, setRating] = useState(0);
-  const [hoverRating, setHoverRating] = useState(0);
-  const [text, setText] = useState('');
-  const [submitted, setSubmitted] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
-
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    if (rating === 0 || submitting) return;
-    setSubmitting(true);
-    setError('');
-    try {
-      await FirebaseDB.saveReview({
-        id: `rev-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        name: name.trim(),
-        rating,
-        text: text.trim(),
-        status: 'pending',
-        createdAt: new Date().toISOString(),
-      });
-      track('review_submit', { value: rating });
-      setSubmitted(true);
-    } catch (err) {
-      console.error('Failed to submit review:', err);
-      setError("Your review didn't send. Check your connection and try again.");
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  if (submitted) {
-    return (
-      <div className="glass-strong rounded-2xl p-8 text-center space-y-3">
-        <CheckCircle className="w-10 h-10 text-green-400 mx-auto" />
-        <p className="text-white font-semibold text-lg">Thanks for the kind words!</p>
-        <p className="text-gray-400 text-sm">Your review will show here once it's approved.</p>
-      </div>
-    );
-  }
-
-  const displayRating = hoverRating || rating;
-
-  return (
-    <form onSubmit={handleSubmit} className="glass-strong rounded-2xl p-8 space-y-5">
-      <h3 className="text-lg font-semibold text-white">Leave a Review</h3>
-
-      {/* Name */}
-      <FormField label="Name" required>
-        <input
-          className={INPUT_CLASSES}
-          type="text"
-          required
-          placeholder="Your name"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-      </FormField>
-
-      {/* Star rating selector */}
-      <FormField label="Rating" required>
-        <div className="flex items-center gap-1">
-          {Array.from({ length: 5 }, (_, i) => {
-            const val = i + 1;
-            return (
-              <button
-                key={i}
-                type="button"
-                onClick={() => setRating(val)}
-                onMouseEnter={() => setHoverRating(val)}
-                onMouseLeave={() => setHoverRating(0)}
-                className="transition-transform hover:scale-110 focus:outline-none"
-                aria-label={`Rate ${val} star${val !== 1 ? 's' : ''}`}
-              >
-                <Star
-                  className={`w-7 h-7 transition-colors ${
-                    val <= displayRating
-                      ? 'fill-yellow-400 text-yellow-400'
-                      : 'text-gray-600 hover:text-yellow-400'
-                  }`}
-                />
-              </button>
-            );
-          })}
-        </div>
-      </FormField>
-
-      {/* Review text */}
-      <FormField label="Review" required>
-        <textarea
-          className={`${INPUT_CLASSES} resize-none`}
-          required
-          rows={4}
-          placeholder="Share your experience..."
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-        />
-      </FormField>
-
-      {error && <p className="text-sm text-red-400" role="alert">{error}</p>}
-      <button
-        type="submit"
-        disabled={rating === 0 || submitting}
-        className="glass-strong rounded-xl px-6 py-3 font-semibold text-green-400 flex items-center gap-2 hover:bg-white/10 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-      >
-        <Send className="w-4 h-4" />
-        {submitting ? 'Sending...' : 'Submit Review'}
-      </button>
-    </form>
-  );
-}
-
-// ---------------------------------------------------------------------------
 // Page
 // ---------------------------------------------------------------------------
 
 export default function TechSupport() {
-  const location = useLocation();
-  const isNewTicket = location.pathname === '/tech-support';
 
   const [openFaq, setOpenFaq] = useState<number | null>(null);
-  const reviews = useApprovedReviews();
 
   function toggleFaq(index: number) {
     setOpenFaq((prev) => (prev === index ? null : index));
@@ -711,28 +552,7 @@ export default function TechSupport() {
             </p>
 
             {/* Tab bar */}
-            <div className="flex items-center justify-center gap-3 pt-2">
-              <Link
-                to="/tech-support"
-                className={`px-5 py-2.5 rounded-xl text-sm font-medium transition-all ${
-                  isNewTicket
-                    ? 'glass-strong text-green-400'
-                    : 'glass text-gray-400 hover:text-gray-200'
-                }`}
-              >
-                New Ticket
-              </Link>
-              <Link
-                to="/my-tickets"
-                className={`px-5 py-2.5 rounded-xl text-sm font-medium transition-all ${
-                  !isNewTicket
-                    ? 'glass-strong text-green-400'
-                    : 'glass text-gray-400 hover:text-gray-200'
-                }`}
-              >
-                My Tickets
-              </Link>
-            </div>
+            <SupportTabs />
           </div>
 
           {/* ---------------------------------------------------------------- */}
@@ -774,28 +594,6 @@ export default function TechSupport() {
           {/* C. Ticket Form                                                    */}
           {/* ---------------------------------------------------------------- */}
           <TicketForm />
-
-          {/* ---------------------------------------------------------------- */}
-          {/* D. Reviews                                                        */}
-          {/* ---------------------------------------------------------------- */}
-          <div className="space-y-8">
-            <div className="space-y-2">
-              <h2 className="text-2xl font-bold font-display text-white">What people say</h2>
-              <p className="text-gray-400">Real feedback from people I've helped</p>
-            </div>
-
-            {reviews.length > 0 && <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {reviews.map((review) => (
-                <div key={review.id} className="glass rounded-2xl p-5 space-y-3">
-                  <StarDisplay rating={review.rating} />
-                  <p className="text-gray-300 text-sm leading-relaxed">"{review.text}"</p>
-                  <p className="text-white font-semibold text-sm">{review.name}</p>
-                </div>
-              ))}
-            </div>}
-
-            <ReviewForm />
-          </div>
 
           {/* ---------------------------------------------------------------- */}
           {/* E. FAQ Accordion                                                  */}

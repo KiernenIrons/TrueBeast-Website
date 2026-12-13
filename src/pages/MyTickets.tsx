@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import {
   FileText,
   Plus,
@@ -12,6 +12,7 @@ import {
   Search,
 } from 'lucide-react';
 import PageLayout from '@/components/layout/PageLayout';
+import SupportTabs from '@/components/support/SupportTabs';
 import { FirebaseDB } from '@/lib/firebase';
 
 // ---------------------------------------------------------------------------
@@ -220,8 +221,6 @@ function TicketCard({
 // ---------------------------------------------------------------------------
 
 export default function MyTickets() {
-  const location = useLocation();
-  const isNewTicket = location.pathname === '/tech-support';
   const [ticketIds, setTicketIds] = useState<string[]>([]);
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [loading, setLoading] = useState(true);
@@ -302,28 +301,7 @@ export default function MyTickets() {
             </p>
 
             {/* Tab bar */}
-            <div className="flex items-center justify-center gap-3 pt-2">
-              <Link
-                to="/tech-support"
-                className={`px-5 py-2.5 rounded-xl text-sm font-medium transition-all ${
-                  isNewTicket
-                    ? 'glass-strong text-green-400'
-                    : 'glass text-gray-400 hover:text-gray-200'
-                }`}
-              >
-                New Ticket
-              </Link>
-              <Link
-                to="/my-tickets"
-                className={`px-5 py-2.5 rounded-xl text-sm font-medium transition-all ${
-                  !isNewTicket
-                    ? 'glass-strong text-green-400'
-                    : 'glass text-gray-400 hover:text-gray-200'
-                }`}
-              >
-                My Tickets
-              </Link>
-            </div>
+<SupportTabs />
           </div>
 
           {/* ---- Add Ticket Form ---- */}

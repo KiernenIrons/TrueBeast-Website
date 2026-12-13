@@ -39,7 +39,8 @@ function titleCase(route) {
 export function appRoutes(root) {
   const src = fs.readFileSync(path.join(root, 'src', 'App.tsx'), 'utf8');
   const out = new Set();
-  for (const m of src.matchAll(/<Route\s+path="([^"]+)"/g)) {
+  for (const m of src.matchAll(/<Route\s+path="([^"]+)"(?:\s+element=\{<(\w+))?/g)) {
+    if (m[2] === 'Navigate') continue; // redirects (old addresses) get the app shell, no preview of their own
     const route = m[1].replace(/^\/+|\/+$/g, '');
     if (route.includes(':') || route.includes('*')) continue;
     if (SKIP.some((re) => re.test(route))) continue;

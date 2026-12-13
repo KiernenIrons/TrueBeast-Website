@@ -27,7 +27,7 @@ const YouTubeDownloader = lazyPage(() => import('./pages/tools/YouTubeDownloader
 const CreateMeet = lazyPage(() => import('./pages/tools/meet/CreateMeet'))
 const MeetEvent = lazyPage(() => import('./pages/tools/meet/MeetEvent'))
 const CloutClicker = lazyPage(() => import('./pages/games/CloutClicker'))
-const SubmitReview = lazyPage(() => import('./pages/SubmitReview'))
+const Reviews = lazyPage(() => import('./pages/Reviews'))
 const Schedule = lazyPage(() => import('./pages/Schedule'))
 const CardsLeaderboard = lazyPage(() => import('./pages/cards/Leaderboard'))
 const CardsProfile = lazyPage(() => import('./pages/cards/Profile'))
@@ -74,7 +74,8 @@ export default function App() {
         <Route path="/tech-support" element={<TechSupport />} />
         <Route path="/ticket" element={<Ticket />} />
         <Route path="/my-tickets" element={<MyTickets />} />
-        <Route path="/submit-review" element={<SubmitReview />} />
+        <Route path="/reviews" element={<Reviews />} />
+        <Route path="/submit-review" element={<Navigate to="/reviews" replace />} />
         <Route path="/merch" element={<Merch />} />
         <Route path="/merch/track" element={<MerchTrack />} />
         <Route path="/merch/:handle" element={<MerchProduct />} />

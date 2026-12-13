@@ -41,6 +41,7 @@ import { Settings as SettingsIcon, PanelLeftClose, PanelLeftOpen, ShoppingBag as
 import { Tabs, TabList, TabPanel, Tab } from '@/components/application/tabs/tabs';
 import { Button } from '@/components/base/buttons/button';
 import { GlassCard } from '@/components/shared/GlassCard';
+import { StarRow } from '@/components/reviews/Stars';
 import PageLayout from '@/components/layout/PageLayout';
 import { useAuth } from '@/contexts/AuthContext';
 import { FirebaseDB, type CardSaveRecord, type AnnouncementHistoryRecord, type AnnouncementTemplateRecord, type AnnouncementDraftRecord } from '@/lib/firebase';
@@ -1562,7 +1563,7 @@ function TicketsTab() {
           ticket: { id: ticket.id, subject: ticket.subject, category: ticket.category, priority: ticket.priority, createdAt: ticket.createdAt },
           stage: 3,
           blocks: [thread(ticket.responses || [], 5, 'Conversation')],
-          buttons: [{ label: 'View ticket', href: ticketUrl(ticket.id) }, { label: 'Leave a review', href: `${SITE_CONFIG.siteUrl}/submit-review`, secondary: true }],
+          buttons: [{ label: 'View ticket', href: ticketUrl(ticket.id) }, { label: 'Leave a review', href: `${SITE_CONFIG.siteUrl}/reviews`, secondary: true }],
         });
         sendTicketEmail(ticket.email, ticket.name, `[TrueBeast Support] Ticket ${ticket.id}`, html, ticket.id);
       }
@@ -1830,18 +1831,7 @@ const STATUS_COLORS: Record<string, { bg: string; text: string; border: string }
   rejected: { bg: 'bg-red-500/10', text: 'text-red-400', border: 'border-red-500/20' },
 };
 
-function Stars({ rating, size = 14 }: { rating: number; size?: number }) {
-  return (
-    <div className="flex gap-0.5">
-      {[1, 2, 3, 4, 5].map((i) => (
-        <svg key={i} width={size} height={size} viewBox="0 0 24 24" fill={i <= rating ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2"
-          className={i <= rating ? 'text-yellow-400' : 'text-gray-600'}>
-          <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
-        </svg>
-      ))}
-    </div>
-  );
-}
+const RATING_STEPS = [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
 
 type ReviewFilter = 'all' | 'pending' | 'approved' | 'rejected';
 
@@ -1868,7 +1858,14 @@ function ReviewsTab() {
   });
 
   const counts = { all: reviews.length, pending: reviews.filter((r) => r.status === 'pending').length, approved: reviews.filter((r) => r.status === 'approved').length, rejected: reviews.filter((r) => r.status === 'rejected').length };
-  const avgRating = reviews.length ? (reviews.reduce((s, r) => s + (r.rating || 0), 0) / reviews.length).toFixed(1) : '—';
+  const rated = reviews.filter((r) => typeof r.rating === 'number');
+  const avgRating = rated.length ? (rated.reduce((s, r) => s + r.rating, 0) / rated.length).toFixed(1) : '—';
+
+  const handleRating = async (id: string, value: string) => {
+    const rating = value === '' ? null : Number(value);
+    try { await FirebaseDB.updateReview(id, { rating }); setReviews((list) => list.map((r) => (r.id === id ? { ...r, rating } : r))); setFeedback({ type: 'success', message: 'Rating saved' }); }
+    catch { setFeedback({ type: 'error', message: 'Could not save the rating' }); }
+  };
 
   const handleAction = async (id: string, action: 'approved' | 'rejected') => {
     try { await FirebaseDB.updateReview(id, { status: action }); setFeedback({ type: 'success', message: `Review ${action}` }); fetchReviews(); }
@@ -1938,7 +1935,13 @@ function ReviewsTab() {
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-white font-semibold text-sm">{r.name}</span>
-                        <Stars rating={r.rating || 0} />
+                        {typeof r.rating === 'number' ? <StarRow value={r.rating} size={14} /> : <span className="text-[11px] text-gray-500">No rating</span>}
+                        <select value={typeof r.rating === 'number' ? String(r.rating) : ''} onChange={(e) => handleRating(r.id, e.target.value)}
+                          title="Change the rating" aria-label={`Rating for ${r.name}`}
+                          className="bg-white/5 border border-white/10 rounded-md px-1.5 py-0.5 text-[11px] text-gray-300 focus:outline-none focus:ring-2 focus:ring-green-500/50">
+                          <option value="" className="bg-[#1b1019]">None</option>
+                          {RATING_STEPS.map((v) => <option key={v} value={v} className="bg-[#1b1019]">{v} ★</option>)}
+                        </select>
                         <span className={`${sc.bg} ${sc.text} ${sc.border} border rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase`}>
                           {r.status}
                         </span>

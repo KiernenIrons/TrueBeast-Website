@@ -44,10 +44,10 @@
       "description": "Live countdown to RealTrueBeast's next Twitch stream. Sun, Tue, Thu at 7:00 PM Dublin time."
     },
     {
-      "route": "submit-review",
-      "slug": "submit-review",
-      "title": "Leave a Review | TrueBeast",
-      "description": "Got help from TrueBeast? Leave a review and let others know how it went."
+      "route": "reviews",
+      "slug": "reviews",
+      "title": "Reviews | TrueBeast",
+      "description": "Read what people say about TrueBeast's free tech support and community, and leave your own review."
     },
     {
       "route": "meet",
