@@ -9,34 +9,31 @@ export const VIVID_CSS = 'saturate(1.45) contrast(1.1)';
 
 export interface AnimInfo { url: string; crop: [number, number, number, number]; vivid: boolean }
 
-interface Frame { x: number; y: number; w: number; h: number; dispose: number; delay: number; data: ImageData }
+// Each frame's patch is turned into a GPU-friendly bitmap once, with the Vivid boost already applied (it's a
+// per-pixel filter, so boosting the patches is the same as boosting each composited frame), so playing it is
+// just drawImage calls: no per-frame putImageData uploads or canvas filters.
+interface Frame { x: number; y: number; w: number; h: number; dispose: number; delay: number; bmp: ImageBitmap | HTMLCanvasElement }
 
 export class GifPlayer {
   readonly out: HTMLCanvasElement;
   private full: HTMLCanvasElement;
   private fctx: CanvasRenderingContext2D;
   private octx: CanvasRenderingContext2D;
-  private patch: HTMLCanvasElement;
-  private pctx: CanvasRenderingContext2D;
   private frames: Frame[];
   private i = -1;
   private nextAt = 0;
   private saved: ImageData | null = null;
   private sx: number; private sy: number; private sw: number; private sh: number;
-  private filter: string;
 
-  private constructor(frames: Frame[], gw: number, gh: number, crop: AnimInfo['crop'], vivid: boolean) {
+  private constructor(frames: Frame[], gw: number, gh: number, crop: AnimInfo['crop']) {
     this.frames = frames;
     this.full = document.createElement('canvas'); this.full.width = gw; this.full.height = gh;
     this.fctx = this.full.getContext('2d', { willReadFrequently: frames.some(f => f.dispose === 3) })!;
-    this.patch = document.createElement('canvas');
-    this.pctx = this.patch.getContext('2d')!;
     this.sx = crop[0] * gw; this.sy = crop[1] * gh;
     this.sw = Math.max(1, crop[2] * gw); this.sh = Math.max(1, crop[3] * gh);
     this.out = document.createElement('canvas');
     this.out.width = Math.max(1, Math.round(this.sw)); this.out.height = Math.max(1, Math.round(this.sh));
     this.octx = this.out.getContext('2d')!;
-    this.filter = vivid ? VIVID_CSS : 'none';
     this.step();
   }
 
@@ -46,14 +43,23 @@ export class GifPlayer {
     const gif = parseGIF(await res.arrayBuffer());
     const raw: ParsedFrame[] = decompressFrames(gif, true);
     if (raw.length < 2) return null; // not animated: the still picture is all there is
-    const frames = raw.map(f => ({
-      x: f.dims.left, y: f.dims.top, w: f.dims.width, h: f.dims.height,
-      dispose: f.disposalType,
+    const tmp = document.createElement('canvas'), tx = tmp.getContext('2d')!;
+    const boost = info.vivid ? document.createElement('canvas') : null, bx = boost?.getContext('2d') || null;
+    const frames: Frame[] = [];
+    for (let i = 0; i < raw.length; i++) {
+      const f = raw[i], w = f.dims.width, h = f.dims.height;
+      tmp.width = w; tmp.height = h;
+      tx.putImageData(new ImageData(new Uint8ClampedArray(f.patch), w, h), 0, 0);
+      let srcCv: HTMLCanvasElement = tmp;
+      if (boost && bx) { boost.width = w; boost.height = h; bx.filter = VIVID_CSS; bx.drawImage(tmp, 0, 0); bx.filter = 'none'; srcCv = boost; }
+      let bmp: ImageBitmap | HTMLCanvasElement;
+      try { bmp = await createImageBitmap(srcCv); }
+      catch { const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d')!.drawImage(srcCv, 0, 0); bmp = c; }
       // browsers treat 0-10ms delays as 100ms; do the same so "as fast as possible" GIFs look normal
-      delay: !f.delay || f.delay < 20 ? 100 : f.delay,
-      data: new ImageData(new Uint8ClampedArray(f.patch), f.dims.width, f.dims.height),
-    }));
-    return new GifPlayer(frames, gif.lsd.width, gif.lsd.height, info.crop, info.vivid);
+      frames.push({ x: f.dims.left, y: f.dims.top, w, h, dispose: f.disposalType, delay: !f.delay || f.delay < 20 ? 100 : f.delay, bmp });
+      if (i % 8 === 7) await new Promise(r => setTimeout(r, 0)); // keep the page responsive while big GIFs load
+    }
+    return new GifPlayer(frames, gif.lsd.width, gif.lsd.height, info.crop);
   }
 
   get frameCount() { return this.frames.length; }
@@ -82,17 +88,13 @@ export class GifPlayer {
     else if (prev?.dispose === 3 && this.saved) this.fctx.putImageData(this.saved, 0, 0);
     const f = this.frames[this.i];
     this.saved = f.dispose === 3 ? this.fctx.getImageData(0, 0, this.full.width, this.full.height) : null;
-    if (this.patch.width !== f.w || this.patch.height !== f.h) { this.patch.width = f.w; this.patch.height = f.h; }
-    this.pctx.putImageData(f.data, 0, 0);
-    this.fctx.drawImage(this.patch, f.x, f.y); // drawImage (not putImageData) so transparent pixels keep what's under them
+    this.fctx.drawImage(f.bmp, f.x, f.y); // drawImage (not putImageData) so transparent pixels keep what's under them
     if (!skipRender || this.i === 0) this.render();
   }
 
   private render() {
     const o = this.octx;
-    o.filter = this.filter;
     o.clearRect(0, 0, this.out.width, this.out.height);
     o.drawImage(this.full, this.sx, this.sy, this.sw, this.sh, 0, 0, this.out.width, this.out.height);
-    o.filter = 'none';
   }
 }

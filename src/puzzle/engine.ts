@@ -84,8 +84,11 @@ export class PuzzleEngine {
   // Animated (GIF) puzzles: the player's current frame replaces the still picture, and pieces are repainted
   // from it a few at a time (animTodo = pieces still showing an older frame, animAt = round-robin position)
   private anim: GifPlayer | null = null;
-  private animTodo = 0; private animAt = 0;
   private spriteGeom: { scale: number; k: number } | null = null;
+  // Animated puzzles draw pieces from ONE atlas canvas instead of per-piece sprites: each GIF frame is copied into
+  // every piece's cell (plain rect copies), then the piece shapes are cut with one 'destination-in' pass of
+  // atlasMask and the bevels laid on with one pass of atlasBevel. One texture, a few cheap GPU ops per frame.
+  private atlas: { cv: HTMLCanvasElement; x: CanvasRenderingContext2D; mask: HTMLCanvasElement; bevel: HTMLCanvasElement; perRow: number; cw: number; ch: number; stride: number; scale: number } | null = null;
   private pw = 1; private ph = 1; private pad = 1; private n = 0;
 
   private ws: WebSocket | null = null;
@@ -427,7 +430,9 @@ export class PuzzleEngine {
     if (!a || this.anim) return;
     GifPlayer.load({ ...a, url: apiUrl(a.url) }).then(p => {
       if (!p || this.meta?.anim?.url !== a.url) return;
-      this.anim = p; this.animTodo = this.sprites.length; this.dirty = true;
+      this.anim = p;
+      if (this.status === 'ready') this.buildAtlas();
+      this.dirty = true;
     }).catch(() => { /* the still picture keeps working */ });
   }
 
@@ -490,7 +495,7 @@ export class PuzzleEngine {
       }
     }
     this.sprites = sprites; this.shadows = shadows;
-    if (this.anim) this.animTodo = n;
+    if (this.anim) this.buildAtlas();
     this.loadProgress = 1;
     const first = this.status !== 'ready';
     this.status = 'ready';
@@ -525,19 +530,78 @@ export class PuzzleEngine {
     x.lineWidth = Math.max(0.5, k * 0.5); x.strokeStyle = 'rgba(0,0,0,0.2)'; x.stroke(path);
   }
 
-  /** Animated puzzles: move the GIF on and repaint pieces from the new frame, within a small time budget per
-   *  screen frame so big puzzles stay smooth (pieces then catch up over the next few frames). */
+  /** Lays out the atlas for an animated puzzle and draws its fixed layers (shape masks + bevels). Cells follow
+   *  the GIF's own resolution (with a floor for crisp edges) and the atlas is kept under 4000px a side. */
+  private buildAtlas() {
+    const a = this.anim, meta = this.meta, g = this.spriteGeom;
+    if (!a || !meta || !g || !this.paths.length) { this.atlas = null; return; }
+    const { pw, ph, pad } = this, n = this.paths.length, k = g.k;
+    const sw = pw + 2 * pad, sh = ph + 2 * pad;
+    const density = a.out.width / meta.w;                // GIF pixels per puzzle unit
+    // at least ~150px a cell so piece edges stay crisp when zoomed in, even for small GIFs
+    let scale = Math.min(g.scale, Math.max(density * 2, 150 / Math.max(sw, sh)));
+    scale = Math.min(scale, Math.sqrt((4000 * 4000 * 0.85) / (n * sw * sh)));
+    const cw = Math.max(1, Math.ceil(sw * scale)), ch = Math.max(1, Math.ceil(sh * scale)), stride = 2; // gap so cells never bleed
+    const perRow = Math.max(1, Math.min(Math.floor(4000 / (cw + stride)), Math.ceil(Math.sqrt(n * (ch + stride) / (cw + stride)))));
+    const W = perRow * (cw + stride), H = Math.ceil(n / perRow) * (ch + stride);
+    const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; };
+    const mask = mk(), bevel = mk(), cv = mk();
+    const mx = mask.getContext('2d')!, bx = bevel.getContext('2d')!;
+    mx.fillStyle = '#fff';
+    bx.lineJoin = 'round';
+    for (let i = 0; i < n; i++) {
+      const ox = (i % perRow) * (cw + stride), oy = Math.floor(i / perRow) * (ch + stride);
+      const path = this.paths[i];
+      mx.setTransform(scale, 0, 0, scale, ox + pad * scale, oy + pad * scale);
+      mx.fill(path);
+      bx.setTransform(scale, 0, 0, scale, ox + pad * scale, oy + pad * scale);
+      bx.save(); bx.clip(path);
+      bx.save(); bx.translate(k, k); bx.lineWidth = k * 2; bx.strokeStyle = 'rgba(255,255,255,0.24)'; bx.stroke(path); bx.restore();
+      bx.save(); bx.translate(-k, -k); bx.lineWidth = k * 2; bx.strokeStyle = 'rgba(0,0,0,0.26)'; bx.stroke(path); bx.restore();
+      bx.restore();
+      bx.lineWidth = Math.max(0.5, k * 0.5); bx.strokeStyle = 'rgba(0,0,0,0.2)'; bx.stroke(path);
+    }
+    this.atlas = { cv, x: cv.getContext('2d')!, mask, bevel, perRow, cw, ch, stride, scale };
+    this.paintAtlas();
+  }
+
+  /** Copies the GIF's current frame into every piece's cell, then cuts the shapes and adds the bevels. */
+  private paintAtlas() {
+    const A = this.atlas, a = this.anim, meta = this.meta;
+    if (!A || !a || !meta) return;
+    const src = a.out, x = A.x, { pw, ph, pad } = this, { scale, perRow, cw, ch, stride } = A;
+    const iw = src.width / meta.w, ih = src.height / meta.h, Wd = meta.w, Hd = meta.h, cols = meta.cols;
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    x.globalCompositeOperation = 'source-over';
+    x.clearRect(0, 0, A.cv.width, A.cv.height);
+    x.imageSmoothingEnabled = true;
+    for (let i = 0, n = this.paths.length; i < n; i++) {
+      const c = i % cols, r = (i / cols) | 0;
+      const ox = (i % perRow) * (cw + stride), oy = ((i / perRow) | 0) * (ch + stride);
+      const sx0 = Math.max(0, c * pw - pad), sy0 = Math.max(0, r * ph - pad);
+      const sx1 = Math.min(Wd, (c + 1) * pw + pad), sy1 = Math.min(Hd, (r + 1) * ph + pad);
+      x.drawImage(src, sx0 * iw, sy0 * ih, (sx1 - sx0) * iw, (sy1 - sy0) * ih,
+        ox + (sx0 - c * pw + pad) * scale, oy + (sy0 - r * ph + pad) * scale, (sx1 - sx0) * scale, (sy1 - sy0) * scale);
+    }
+    x.globalCompositeOperation = 'destination-in';
+    x.drawImage(A.mask, 0, 0);
+    x.globalCompositeOperation = 'source-over';
+    x.drawImage(A.bevel, 0, 0);
+  }
+
+  /** Draws piece p: from the atlas for animated puzzles, otherwise from its own sprite. */
+  private blit(ctx: CanvasRenderingContext2D, p: number, dx: number, dy: number, dw: number, dh: number) {
+    const A = this.atlas;
+    if (A) ctx.drawImage(A.cv, (p % A.perRow) * (A.cw + A.stride), ((p / A.perRow) | 0) * (A.ch + A.stride), A.cw, A.ch, dx, dy, dw, dh);
+    else ctx.drawImage(this.sprites[p], dx, dy, dw, dh);
+  }
+
+  /** Animated puzzles: move the GIF on; when its frame changes, repaint the atlas. True = redraw the table. */
   private stepAnim(t: number): boolean {
     const a = this.anim;
-    if (!a || this.status !== 'ready' || !this.sprites.length || !this.spriteGeom) return false;
-    if (a.tick(t)) this.animTodo = this.sprites.length;
-    if (!this.animTodo) return false;
-    const n = this.sprites.length, t0 = performance.now();
-    while (this.animTodo > 0) {
-      this.paintPiece(this.animAt, this.sprites[this.animAt]);
-      this.animAt = (this.animAt + 1) % n; this.animTodo--;
-      if (performance.now() - t0 > 5) break;
-    }
+    if (!a || this.status !== 'ready' || !this.atlas) return false;
+    if (!a.tick(t)) return false;
+    this.paintAtlas();
     return true;
   }
 
@@ -1102,7 +1166,7 @@ export class PuzzleEngine {
     if (t - this.fpsAt > 1000) { this.fps = Math.round(this.frames * 1000 / (t - this.fpsAt)); this.frames = 0; this.fpsAt = t; }
 
     let active = false;
-    if (this.anim) { this.stepAnim(t); active = true; }
+    if (this.anim && this.stepAnim(t)) active = true;
     // keyboard pan/zoom
     if (this.keys.size) {
       const sp = (this.fast ? 1500 : 600) * dt / this.cam.zoom;
@@ -1256,8 +1320,8 @@ export class PuzzleEngine {
           const pc = p % cols, pr = (p / cols) | 0;
           if (enlarge) {
             const cx = (pc + 0.5) * pw, cy = (pr + 0.5) * ph, e = 1.08;
-            ctx.drawImage(this.sprites[p], cx - (pw / 2 + pad) * e, cy - (ph / 2 + pad) * e, sw * e, sh * e);
-          } else ctx.drawImage(this.sprites[p], pc * pw - pad, pr * ph - pad, sw, sh);
+            this.blit(ctx, p, cx - (pw / 2 + pad) * e, cy - (ph / 2 + pad) * e, sw * e, sh * e);
+          } else this.blit(ctx, p, pc * pw - pad, pr * ph - pad, sw, sh);
         }
         if (hl && single) {
           const p = g.pieces[0], pc = p % cols, pr = (p / cols) | 0;
@@ -1338,7 +1402,7 @@ export class PuzzleEngine {
       ctx.rotate(top.r * Math.PI / 2);
       const sc = thumb / L;
       ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 2;
-      ctx.drawImage(this.sprites[top.pieces[0]], -(pw / 2 + pad) * sc, -(ph / 2 + pad) * sc, sw * sc, sh * sc);
+      this.blit(ctx, top.pieces[0], -(pw / 2 + pad) * sc, -(ph / 2 + pad) * sc, sw * sc, sh * sc);
       ctx.restore();
       if (k > 1) {
         const bx = cx + thumb * 0.42 + 4, by = cy - thumb * 0.42 - 4, rad = 11;
