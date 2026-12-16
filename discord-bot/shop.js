@@ -158,7 +158,7 @@ function publicView() {
             // handle in the public mirror, so it can't be read from devtools or
             // the URL either. The site shows blurred placeholders instead.
             if (d.status === 'scheduled' && !d.releaseAt) {
-                const key = crypto.createHash('sha256').update(`tb-soon:${d.handle}`).digest('hex').slice(0, 10);
+                const key = crypto.createHash('sha256').update(`tb-soon:${d.productId}`).digest('hex').slice(0, 10);
                 // Shopify's CDN can resize: send a 40px copy so the full photo
                 // isn't sitting one right-click away. Blurred, it looks the same.
                 let image = d.image || null;
@@ -298,7 +298,11 @@ async function productSnapshot(productId) {
         variants(first: 1) { nodes { price compareAtPrice } }
     } shop { currencyCode } }`, { id: productId });
     const p = d.product;
-    if (!p) throw new Error('That product doesn\'t exist anymore.');
+    if (!p || p.status === 'ARCHIVED') {
+        const e = new Error(p ? 'That product is archived.' : 'That product doesn\'t exist anymore.');
+        e.gone = true; // deleted/archived in Shopify, not a hiccup: its drop must go
+        throw e;
+    }
     const v = p.variants.nodes[0] || {};
     return {
         productId, handle: p.handle, title: p.title, image: p.featuredMedia?.preview?.image?.url || null,
@@ -386,7 +390,16 @@ async function tick() {
                     for (const k of ['handle', 'title', 'image', 'price', 'compareAt', 'currency']) {
                         if ((drop[k] ?? null) !== (snap[k] ?? null)) { drop[k] = snap[k]; changed = true; }
                     }
-                } catch { /* product gone or Shopify hiccup: keep the old copy */ }
+                } catch (e) {
+                    // Deleted or archived in Shopify: take its teaser off the site.
+                    // Any other error is a Shopify hiccup: keep the old copy.
+                    if (e.gone) {
+                        drop.status = 'cancelled';
+                        drop.cancelledWhy = 'product deleted or archived in Shopify';
+                        changed = true;
+                        console.log(`[Shop] Removed drop for ${drop.title || drop.productId}: ${e.message}`);
+                    }
+                }
             }
             if (changed) { await saveState(); syncPublic(); }
         }

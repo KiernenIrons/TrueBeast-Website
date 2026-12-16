@@ -1,5 +1,9 @@
 # Beast Bot Changelog
 
+## [2026-12-16] - Deleted merch no longer leaves "coming soon" panels
+- The 2-minute drop refresh now cancels a drop whose product was deleted or archived in Shopify (`productSnapshot` throws with `gone: true`); before, it kept the old copy forever, so deleted products stayed on /merch as blurred teasers. Runs on boot too.
+- Secret drop handles (`soon-<hash>`) are hashed from the product ID instead of the handle, so a re-created product reusing a handle can't collide with an old one.
+
 ## [2026-12-13] - Update notes: puzzle Home button
 - UPDATE_NOTES only (site change: the puzzle header's TB menu button is now a Home button + a ⋮ menu).
 
