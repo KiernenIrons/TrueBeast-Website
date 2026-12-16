@@ -6,9 +6,13 @@
 //   GET  /api/formats                      -> { targets: { ext: { group, targets:[{label, formats}] } } }
 //   POST /api/convert?name=&to=&opts=      -> raw file body; { id }
 //   POST /api/yt/info      { url }         -> { title, author, duration, thumbnail, heights }
-//   POST /api/yt/prepare   { url, kind, quality, format, sound? } -> { id, name, expected }  (sound:false = no audio track)
-//   GET  /api/yt/stream/:id                -> the file, streamed while it's fetched from YouTube (204 if it can't start)
-//   GET  /api/yt/ticket/:id                -> { status: ready|sending|done|error, error, sent, size, name }
+//   POST /api/yt/prepare   { url, kind, quality, format, sound? } -> { id, name, mime, expected, size, parallel }  (sound:false = no audio track)
+//   GET  /api/yt/stream/:id                -> the file on one connection, streamed while it's made (204 if it can't start)
+//   POST /api/yt/fill/:id                  -> start making the file into /tmp at full speed (the fast path) ...
+//   GET  /api/yt/part/:id?start=&len=      -> ... and read it in pieces over several connections (204 = past the end)
+//   POST /api/yt/finish/:id                -> drop the buffered file
+//   GET  /api/yt/ticket/:id                -> { status: ready|sending|done|error, error, sent, size, name, written, final }
+// IDs start with the Fly machine's ID; requests that land on another machine get fly-replay'd.
 //   GET  /api/jobs/:id                     -> { status, progress, stage, error, name, size }
 //   GET  /api/jobs/:id/file                -> the result
 //   DELETE /api/jobs/:id                   -> cancel + delete
@@ -45,6 +49,20 @@ fs.mkdirSync(ROOT, { recursive: true });
 // Jobs + queue
 // ---------------------------------------------------------------------------
 
+// Jobs and downloads live in one machine's memory and /tmp, and the app can run on
+// more than one machine (London + Chicago). IDs start with the machine's ID; a request
+// for an ID that landed on the other machine is sent there with fly-replay.
+const MACHINE = String(process.env.FLY_MACHINE_ID || 'local').toLowerCase();
+const newId = () => `${MACHINE}x${crypto.randomBytes(12).toString('hex')}`;
+const ID_RE = '([a-z0-9]{1,20}x[a-f0-9]{24})';
+function replayElsewhere(res, id) {
+  const owner = id.slice(0, id.indexOf('x'));
+  if (owner === MACHINE || !/^[a-f0-9]{6,20}$/.test(owner)) return false;
+  res.writeHead(200, { 'fly-replay': `instance=${owner}`, 'Content-Length': 0 });
+  res.end();
+  return true;
+}
+
 const jobs = new Map();
 const queue = [];
 let running = 0;
@@ -67,7 +85,7 @@ function activeFor(ip) {
 }
 
 function newJob(ip, kind) {
-  const id = crypto.randomBytes(12).toString('hex');
+  const id = newId();
   const dir = path.join(ROOT, id);
   fs.mkdirSync(dir, { recursive: true });
   const job = {
@@ -791,19 +809,38 @@ async function sourceSize(fmt, signal) {
 }
 
 function ticketView(t) {
-  return { status: t.status, error: t.error, sent: t.sent, size: t.size, name: t.name };
+  return {
+    status: t.status, error: t.error, sent: t.sent, size: t.size, name: t.name,
+    written: t.written || 0, final: t.final ?? null,
+  };
+}
+
+// Buffered (fast) downloads keep a moving window of the file in memory: at most
+// YT_WINDOW bytes ahead of what the page has fetched. (Not disk: Fly throttles rootfs
+// writes to ~20 MB/s after a short burst.) 2 GB machine, so few at once.
+const YT_WINDOW = 192 << 20;
+const MAX_BUFFERED = 5;
+
+function dropTicket(t) {
+  tickets.delete(t.id);
+  if (t.ac) t.ac.abort();
+  if (t.buf) { t.buf.chunks = []; t.buf.waiters.splice(0).forEach((w) => w()); }
 }
 
 setInterval(() => {
   const now = Date.now();
-  for (const [id, t] of tickets) if (now - t.created > 2 * 3600e3 && t.status !== 'sending') tickets.delete(id);
-}, 60e3).unref();
+  for (const t of tickets.values()) {
+    // A buffered download nobody is fetching any more (tab closed) holds memory: drop it.
+    if (t.buf && now - (t.buf.lastPart || t.created) > 90e3) dropTicket(t);
+    else if (now - t.created > 2 * 3600e3 && t.status !== 'sending') dropTicket(t);
+  }
+}, 15e3).unref();
 
 async function ytPrepare(url, kind, quality, format, sound) {
   const entry = await ytRaw(url);
   if (entry.data.duration > MAX_YT_SECONDS) throw userError('That video is over 4 hours long, which is the limit here.');
   const plan = ytPlan(entry.raw, kind, quality, format, sound);
-  const id = crypto.randomBytes(12).toString('hex');
+  const id = newId();
   const name = `${safeName(entry.data.title, kind === 'audio' ? 'audio' : 'video')}.${plan.ext}`;
   const t = { id, url, plan, name, created: Date.now(), status: 'ready', error: null, sent: 0, size: null, expected: null };
   // Rough size for the progress bar (exact when the file is sent as-is).
@@ -816,19 +853,88 @@ async function ytPrepare(url, kind, quality, format, sound) {
   return t;
 }
 
+// Room for another fast (buffered, multi-connection) download right now?
+async function canBuffer() {
+  let n = 0;
+  for (const x of tickets.values()) if (x.buf && x.status === 'sending') n++;
+  return n < MAX_BUFFERED;
+}
+
+/**
+ * Starts fetching + packaging a ticket's file. Calls fail(msg, err) on any error.
+ * Returns { out, exited } where out is a Readable of the finished file's bytes and
+ * exited resolves to ffmpeg's exit code (0 when no ffmpeg is needed).
+ */
+async function ytProduce(t, signal, fail) {
+  const opened = await Promise.all(t.plan.inputs.map((f) => openSource(f, signal)));
+  const sources = opened.map((o) => o.stream);
+  if (!t.plan.ffmpeg) {
+    t.size = opened[0].size;
+    sources[0].on('error', (e) => fail('YouTube stopped sending the video. Try again.', e));
+    return { out: sources[0], exited: Promise.resolve(0), kill: () => {} };
+  }
+  t.size = null;
+  const inputArgs = opened.flatMap((o, i) => [...(o.ts ? ['-f', 'mpegts'] : []), '-i', `pipe:${3 + i}`]);
+  const ff = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', ...inputArgs, ...t.plan.ffmpeg, 'pipe:1'],
+    { stdio: ['ignore', 'pipe', 'pipe', ...sources.map(() => 'pipe')] });
+  let errTail = '';
+  ff.stderr.on('data', (d) => { errTail = (errTail + d).slice(-1500); });
+  sources.forEach((s, i) => {
+    const sink = ff.stdio[3 + i];
+    sink.on('error', () => {}); // ffmpeg exiting early closes these
+    s.on('error', (e) => fail('YouTube stopped sending the video. Try again.', e));
+    s.pipe(sink);
+  });
+  const exited = new Promise((resolve) => ff.on('close', resolve));
+  exited.then((code) => {
+    if (code !== 0) fail('Couldn\'t package that video. Try another format.', new Error(`ffmpeg ${code}: ${errTail}`));
+  });
+  ff.stdout.on('error', (e) => fail('YouTube stopped sending the video. Try again.', e));
+  return { out: ff.stdout, exited, kill: () => { try { ff.kill('SIGKILL'); } catch {} } };
+}
+
+function useSlot(ip) {
+  if (streaming >= MAX_STREAMS || (streamsByIp.get(ip) || 0) >= MAX_STREAMS_PER_IP) return null;
+  streaming++;
+  streamsByIp.set(ip, (streamsByIp.get(ip) || 0) + 1);
+  let freed = false;
+  return () => {
+    if (freed) return;
+    freed = true;
+    streaming--;
+    const n = (streamsByIp.get(ip) || 1) - 1;
+    if (n > 0) streamsByIp.set(ip, n); else streamsByIp.delete(ip);
+  };
+}
+
+function attachmentHeaders(t) {
+  const encoded = encodeURIComponent(t.name).replace(/['()]/g, escape);
+  const ascii = t.name.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '');
+  const h = {
+    'Content-Type': t.plan.mime,
+    'Content-Disposition': `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`,
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  };
+  if (t.size) h['Content-Length'] = t.size;
+  return h;
+}
+
+// Direct mode: one connection, bytes go out as they're made. Fly's proxy caps a single
+// connection at ~9 MB/s, so the page prefers the buffered mode below when it can.
 async function ytStream(req, res, t, ip) {
-  if (streaming >= MAX_STREAMS || (streamsByIp.get(ip) || 0) >= MAX_STREAMS_PER_IP) {
+  const free = useSlot(ip);
+  if (!free) {
     t.status = 'error';
     t.error = 'Too many downloads going right now. Try again in a minute.';
     res.writeHead(204); return res.end();
   }
-  streaming++;
-  streamsByIp.set(ip, (streamsByIp.get(ip) || 0) + 1);
+  res.on('close', free);
   t.status = 'sending';
   t.sent = 0;
   t.error = null;
   const ac = new AbortController();
-  let ff = null;
+  let prod = null;
   let finished = false;
   const fail = (msg, e) => {
     if (finished) return;
@@ -837,53 +943,15 @@ async function ytStream(req, res, t, ip) {
     t.status = 'error';
     t.error = msg;
     ac.abort();
-    if (ff) try { ff.kill('SIGKILL'); } catch {}
+    if (prod) prod.kill();
     if (!res.headersSent) { res.writeHead(204); res.end(); } else res.destroy();
   };
   res.on('close', () => { if (!finished) fail('The download was cancelled.'); });
 
-  const headers = () => {
-    const encoded = encodeURIComponent(t.name).replace(/['()]/g, escape);
-    const ascii = t.name.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '');
-    const h = {
-      'Content-Type': t.plan.mime,
-      'Content-Disposition': `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`,
-      'Cache-Control': 'no-store',
-      'X-Content-Type-Options': 'nosniff',
-    };
-    if (t.size) h['Content-Length'] = t.size;
-    return h;
-  };
-
   try {
-    const opened = await Promise.all(t.plan.inputs.map((f) => openSource(f, ac.signal)));
-    const sources = opened.map((o) => o.stream);
-    let out;
-    let exited = Promise.resolve(0); // ffmpeg's exit code (0 when there's no ffmpeg)
-    if (!t.plan.ffmpeg) {
-      t.size = opened[0].size;
-      out = sources[0];
-    } else {
-      t.size = null;
-      const inputArgs = opened.flatMap((o, i) => [...(o.ts ? ['-f', 'mpegts'] : []), '-i', `pipe:${3 + i}`]);
-      ff = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', ...inputArgs, ...t.plan.ffmpeg, 'pipe:1'],
-        { stdio: ['ignore', 'pipe', 'pipe', ...sources.map(() => 'pipe')] });
-      let errTail = '';
-      ff.stderr.on('data', (d) => { errTail = (errTail + d).slice(-1500); });
-      sources.forEach((s, i) => {
-        const sink = ff.stdio[3 + i];
-        sink.on('error', () => {}); // ffmpeg exiting early closes these
-        s.on('error', (e) => fail('YouTube stopped sending the video. Try again.', e));
-        s.pipe(sink);
-      });
-      exited = new Promise((resolve) => ff.on('close', resolve));
-      exited.then((code) => {
-        if (code !== 0) fail('Couldn\'t package that video. Try another format.', new Error(`ffmpeg ${code}: ${errTail}`));
-      });
-      out = ff.stdout;
-    }
-    out.on('error', (e) => fail('YouTube stopped sending the video. Try again.', e));
-
+    prod = await ytProduce(t, ac.signal, fail);
+    if (finished) return prod.kill();
+    const { out, exited } = prod;
     // Hold the first 64 KB back: ffmpeg writes a few header bytes before it can fail,
     // and failing before anything is sent lets the page show a clear error (204)
     // instead of the browser saving a broken tiny file.
@@ -894,7 +962,7 @@ async function ytStream(req, res, t, ip) {
     const startSending = () => {
       if (flowing || finished) return;
       flowing = true;
-      res.writeHead(200, headers());
+      res.writeHead(200, attachmentHeaders(t));
       for (const b of held) res.write(b);
       held = null;
       out.pipe(res, { end: false });
@@ -921,10 +989,124 @@ async function ytStream(req, res, t, ip) {
   } catch (e) {
     fail('Couldn\'t start that download. Try again.', e);
   }
-  res.on('close', () => {
-    streaming--;
-    const n = (streamsByIp.get(ip) || 1) - 1;
-    if (n > 0) streamsByIp.set(ip, n); else streamsByIp.delete(ip);
+}
+
+// Buffered mode: the file is made at full speed (~100 MB/s) into a moving window in
+// memory and the page pulls it in 8 MB pieces over several connections at once
+// (GET /api/yt/part), which gets past Fly's per-connection cap (~9 MB/s; six
+// connections reached 39 MB/s, the test line's limit). The page hands the pieces to a
+// service worker that saves them as a normal browser download (public/yt-sw.js).
+//
+// t.buf = { chunks: [{ start, data }], base, served: Map(start -> end), waiters, lastPart }
+//   base   = first byte still held; everything before it has been sent.
+//   served = finished part responses not yet merged into base.
+async function ytFill(t, ip) {
+  if (t.buf) return; // already started
+  const free = useSlot(ip);
+  if (!free) throw userError('Too many downloads going right now. Try again in a minute.');
+  const buf = { chunks: [], base: 0, served: new Map(), waiters: [], lastPart: Date.now() };
+  t.buf = buf;
+  t.status = 'sending';
+  t.written = 0;
+  t.final = null;
+  t.ac = new AbortController();
+  const wake = () => buf.waiters.splice(0).forEach((w) => w());
+  let prod = null;
+  let finished = false;
+  const fail = (msg, e) => {
+    if (finished) return;
+    finished = true;
+    free();
+    if (e) console.error('[yt fill]', t.id, e && e.message);
+    t.status = 'error';
+    t.error = msg;
+    t.ac.abort();
+    if (prod) prod.kill();
+    wake();
+  };
+  t.bufFail = fail;
+  try {
+    prod = await ytProduce(t, t.ac.signal, fail);
+    if (finished) return prod.kill();
+    const { out, exited } = prod;
+    out.on('data', (d) => {
+      buf.chunks.push({ start: t.written, data: d });
+      t.written += d.length;
+      wake();
+      // Too far ahead of the page: wait until it catches up.
+      if (t.written - buf.base > YT_WINDOW) out.pause();
+    });
+    buf.resume = () => { if (!finished && out.isPaused() && t.written - buf.base <= YT_WINDOW) out.resume(); };
+    out.on('end', async () => {
+      const code = await exited;
+      if (finished || code !== 0) return;
+      if (!t.written) return fail('Couldn\'t get that video. Try again.');
+      finished = true;
+      free();
+      t.final = t.written;
+      t.status = 'done';
+      wake();
+    });
+  } catch (e) {
+    fail('Couldn\'t start that download. Try again.', e);
+  }
+}
+
+// Copies [start, end) out of the window.
+function bufSlice(buf, start, end) {
+  const parts = [];
+  for (const c of buf.chunks) {
+    const cEnd = c.start + c.data.length;
+    if (cEnd <= start) continue;
+    if (c.start >= end) break;
+    parts.push(c.data.subarray(Math.max(0, start - c.start), Math.min(c.data.length, end - c.start)));
+  }
+  return Buffer.concat(parts);
+}
+
+// A part was fully sent: move base past every contiguous sent part and free memory.
+function bufServed(t, start, end) {
+  const buf = t.buf;
+  if (!buf) return;
+  buf.served.set(start, end);
+  while (buf.served.has(buf.base)) {
+    const e = buf.served.get(buf.base);
+    buf.served.delete(buf.base);
+    buf.base = e;
+  }
+  while (buf.chunks.length && buf.chunks[0].start + buf.chunks[0].data.length <= buf.base) buf.chunks.shift();
+  if (buf.resume) buf.resume();
+}
+
+// GET /api/yt/part/<id>?start=&len= : waits until those bytes exist, then sends them.
+// 204 = past the end of the finished file. A piece already sent can't be fetched again.
+async function ytPart(req, res, t, url) {
+  const buf = t.buf;
+  const start = Math.max(0, parseInt(url.searchParams.get('start') || '0', 10) || 0);
+  const len = Math.min(32 << 20, Math.max(1, parseInt(url.searchParams.get('len') || '0', 10) || (8 << 20)));
+  buf.lastPart = Date.now();
+  if (start < buf.base) return send(res, 410, { error: 'That piece was already sent.' });
+  if (start - buf.base > YT_WINDOW + (64 << 20)) return send(res, 400, { error: 'Too far ahead.' });
+  let gone = false;
+  req.on('close', () => { gone = true; });
+  const until = Date.now() + 90e3;
+  while (!gone && tickets.has(t.id) && t.status !== 'error' && t.final == null && t.written < start + len) {
+    if (Date.now() > until) return send(res, 504, { error: 'Still waiting for YouTube. Try again.' });
+    await new Promise((r) => { buf.waiters.push(r); setTimeout(r, 1000); });
+    buf.lastPart = Date.now();
+  }
+  if (gone) return;
+  if (!tickets.has(t.id)) return send(res, 410, { error: 'That download was stopped.' });
+  if (t.status === 'error') return send(res, 502, { error: t.error || 'Download failed.' });
+  const end = Math.min(start + len, t.final ?? (start + len));
+  if (start >= end) { res.writeHead(204, { 'Cache-Control': 'no-store' }); return res.end(); }
+  const data = bufSlice(buf, start, end);
+  const h = { 'Content-Type': 'application/octet-stream', 'Content-Length': data.length, 'Cache-Control': 'no-store' };
+  if (t.final != null) h['X-Final-Size'] = t.final;
+  res.writeHead(200, h);
+  res.end(data, () => {
+    t.sent = Math.max(t.sent, end);
+    bufServed(t, start, end);
   });
 }
 
@@ -943,7 +1125,7 @@ function cors(req, res) {
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, Content-Length');
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, Content-Length, X-Final-Size');
     res.setHeader('Access-Control-Max-Age', '86400');
   }
 }
@@ -1053,20 +1235,38 @@ const server = http.createServer(async (req, res) => {
       if ((streamsByIp.get(ip) || 0) >= MAX_STREAMS_PER_IP) return send(res, 429, { error: 'You already have a few downloads going. Wait for those to finish.' });
       if (!rateOk(ip, 'job:', MAX_JOBS_PER_HOUR)) return send(res, 429, { error: 'You\'ve downloaded a lot this hour. Try again later.' });
       const t = await ytPrepare(u, kind, String(body.quality || ''), String(body.format || ''), body.sound !== false);
-      return send(res, 200, { id: t.id, name: t.name, expected: t.expected });
+      return send(res, 200, {
+        id: t.id, name: t.name, mime: t.plan.mime, expected: t.expected,
+        // Known size up front only when the file is sent as-is.
+        size: t.plan.ffmpeg ? null : (t.plan.inputs[0].filesize || null),
+        parallel: await canBuffer(),
+      });
     }
 
-    const ym = p.match(/^\/api\/yt\/(stream|ticket)\/([a-f0-9]{24})$/);
-    if (ym && req.method === 'GET') {
+    const ym = p.match(new RegExp(`^/api/yt/(stream|ticket|fill|part|finish)/${ID_RE}$`));
+    if (ym) {
+      if (replayElsewhere(res, ym[2])) return;
       const t = tickets.get(ym[2]);
-      if (ym[1] === 'ticket') return t ? send(res, 200, ticketView(t)) : send(res, 404, { error: 'That download has expired.' });
-      // A dead link opened from the page: 204 keeps the browser on the page.
-      if (!t || t.status === 'sending' || Date.now() - t.created > 2 * 3600e3) { res.writeHead(204); return res.end(); }
-      return await ytStream(req, res, t, ip);
+      const what = ym[1];
+      if (what === 'ticket') return t ? send(res, 200, ticketView(t)) : send(res, 404, { error: 'That download has expired.' });
+      if (what === 'stream' && req.method === 'GET') {
+        // A dead link opened from the page: 204 keeps the browser on the page.
+        if (!t || t.status === 'sending' || t.buf || Date.now() - t.created > 2 * 3600e3) { res.writeHead(204); return res.end(); }
+        return await ytStream(req, res, t, ip);
+      }
+      if (!t) return send(res, 404, { error: 'That download has expired. Start it again.' });
+      if (what === 'fill' && req.method === 'POST') { await ytFill(t, ip); return send(res, 200, ticketView(t)); }
+      if (what === 'part' && req.method === 'GET') { if (!t.buf) return send(res, 409, { error: 'Not started.' }); return await ytPart(req, res, t, url); }
+      if (what === 'finish' && req.method === 'POST') {
+        // The page has everything (or gave up): drop the buffered file now.
+        dropTicket(t); // also stops a fill that's still running
+        return send(res, 200, { ok: true });
+      }
     }
 
-    const m = p.match(/^\/api\/jobs\/([a-f0-9]{24})(\/file)?$/);
+    const m = p.match(new RegExp(`^/api/jobs/${ID_RE}(/file)?$`));
     if (m) {
+      if (replayElsewhere(res, m[1])) return;
       const job = jobs.get(m[1]);
       if (!job) return send(res, 404, { error: 'That file has expired. Convert it again.' });
       if (req.method === 'DELETE') { await removeJob(job); return send(res, 200, { ok: true }); }

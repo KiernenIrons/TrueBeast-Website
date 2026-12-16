@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import PageLayout from '@/components/layout/PageLayout';
 import {
-  ytInfo, ytPrepare, ytStartDownload, watchTicket, formatBytes, formatDuration,
+  ytInfo, ytPrepare, ytStartDownload, ytFastDownload, canFastDownload, watchTicket, formatBytes, formatDuration,
   type YtInfo, type YtTicket,
 } from '@/lib/convertApi';
 
@@ -20,6 +20,8 @@ interface Dl {
   expected: number | null;
   ticket: YtTicket | null;
   error: string | null;
+  /** Downloading through the page (fast path): closing the tab stops it. */
+  fast?: boolean;
 }
 
 const YT_RE = /(?:youtube\.com|youtu\.be|youtube-nocookie\.com)\//i;
@@ -87,8 +89,26 @@ export default function YouTubeDownloader() {
         kind === 'audio' || sound,
       );
       patch(key, { ticketId: t.id, expected: t.expected });
-      // The server streams the file while it fetches it from YouTube, so the
-      // browser's download starts right away; we just follow along.
+      // Fast path: pieces over several connections, saved through the service worker.
+      if (t.parallel && canFastDownload()) {
+        try {
+          const dl = await ytFastDownload(t, (saved, final) => patch(key, {
+            fast: true,
+            ticket: { status: 'sending', error: null, sent: saved, size: final, name: t.name },
+          }));
+          stops.current.set(key, dl.cancel);
+          patch(key, { fast: true });
+          dl.done.then(
+            () => setDownloads((list) => list.map((d) => (d.key === key && d.ticket ? { ...d, ticket: { ...d.ticket, status: 'done' } } : d))),
+            (e) => patch(key, { error: (e as Error).message }),
+          );
+          return;
+        } catch (e) {
+          console.warn('[ytdl] fast download unavailable, using one connection:', e);
+        }
+      }
+      // One connection: the server streams the file while it fetches it from YouTube,
+      // so the browser's download starts right away; we just follow along.
       ytStartDownload(t.id);
       const stop = watchTicket(t.id, (tk) => patch(key, { ticket: tk, error: tk.status === 'error' ? tk.error : null }));
       stops.current.set(key, stop);
@@ -343,6 +363,7 @@ function DownloadRow({ d, onRemove }: { d: Dl; onRemove: () => void }) {
               <span>{stage}</span>
               {pct != null && <span>{pct}%</span>}
             </div>
+            {d.fast && <p className="text-[11px] text-gray-500 mt-1">Keep this tab open until it finishes.</p>}
             <div className="h-1.5 rounded-full bg-white/5 overflow-hidden">
               {pct != null
                 ? <div className="h-full rounded-full bg-green-500 transition-all duration-500" style={{ width: `${pct}%` }} />
