@@ -5,19 +5,20 @@ import {
 } from 'lucide-react';
 import PageLayout from '@/components/layout/PageLayout';
 import {
-  ytInfo, ytDownload, watchJob, downloadJob, cancelJob, formatBytes, formatDuration,
-  type YtInfo, type JobState,
+  ytInfo, ytPrepare, ytStartDownload, watchTicket, formatBytes, formatDuration,
+  type YtInfo, type YtTicket,
 } from '@/lib/convertApi';
 
 type Kind = 'video' | 'audio';
 
 interface Dl {
   key: string;
-  jobId: string | null;
+  ticketId: string | null;
   title: string;
   thumb: string;
   label: string;
-  job: JobState | null;
+  expected: number | null;
+  ticket: YtTicket | null;
   error: string | null;
 }
 
@@ -76,21 +77,20 @@ export default function YouTubeDownloader() {
     if (!info) return;
     const label = kind === 'video' ? `${height}p ${vFormat.toUpperCase()}${sound ? '' : ' · no sound'}` :`${aFormat.toUpperCase()}${aFormat === 'mp3' ? ` ${bitrate} kbps` : ''}`;
     const key = `d${++seq}`;
-    setDownloads((list) => [{ key, jobId: null, title: info.title, thumb: info.thumbnail, label, job: null, error: null }, ...list]);
+    setDownloads((list) => [{ key, ticketId: null, title: info.title, thumb: info.thumbnail, label, expected: null, ticket: null, error: null }, ...list]);
     setStarting(true);
     try {
-      const id = await ytDownload(
+      const t = await ytPrepare(
         infoUrl, kind,
         kind === 'video' ? String(height) : bitrate,
         kind === 'video' ? vFormat : aFormat,
         kind === 'audio' || sound,
       );
-      patch(key, { jobId: id });
-      let saved = false;
-      const stop = watchJob(id, (j) => {
-        patch(key, { job: j, error: j.status === 'error' ? j.error : null });
-        if (j.status === 'done' && !saved) { saved = true; downloadJob(id); }
-      });
+      patch(key, { ticketId: t.id, expected: t.expected });
+      // The server streams the file while it fetches it from YouTube, so the
+      // browser's download starts right away; we just follow along.
+      ytStartDownload(t.id);
+      const stop = watchTicket(t.id, (tk) => patch(key, { ticket: tk, error: tk.status === 'error' ? tk.error : null }));
       stops.current.set(key, stop);
     } catch (e) {
       patch(key, { error: (e as Error).message });
@@ -102,7 +102,6 @@ export default function YouTubeDownloader() {
   const removeDl = (d: Dl) => {
     stops.current.get(d.key)?.();
     stops.current.delete(d.key);
-    if (d.jobId && d.job?.status !== 'done') cancelJob(d.jobId);
     setDownloads((list) => list.filter((x) => x.key !== d.key));
   };
 
@@ -299,7 +298,7 @@ export default function YouTubeDownloader() {
             <p className="text-gray-400 text-sm leading-relaxed">
               Only download videos you made yourself or have permission to use. Private, members-only and
               age-restricted videos can't be downloaded, and live streams work once they've finished.
-              Videos up to 4 hours long. Files are deleted from our server after an hour.
+              Videos up to 4 hours long. Nothing is saved on our server: the video streams straight to your device.
             </p>
           </div>
         </div>
@@ -324,20 +323,24 @@ function Chip({ active, onClick, children }: { active: boolean; onClick: () => v
 }
 
 function DownloadRow({ d, onRemove }: { d: Dl; onRemove: () => void }) {
-  const j = d.job;
-  const done = j?.status === 'done';
+  const t = d.ticket;
+  const done = t?.status === 'done';
   const failed = !!d.error;
-  const pct = j?.progress != null ? Math.round(j.progress * 100) : null;
+  const total = t?.size || d.expected;
+  const sent = t?.sent || 0;
+  // Estimated sizes can be a little off, so never show 100% until it's really done.
+  const pct = total && sent ? Math.min(99, Math.round((sent / total) * 100)) : null;
+  const stage = !t || t.status === 'ready' ? 'Starting your download…' : `Downloading · ${formatBytes(sent)}${total ? ` of ${t?.size ? '' : '~'}${formatBytes(total)}` : ''}`;
   return (
     <div className="glass rounded-2xl p-3 flex items-center gap-4">
       <img src={d.thumb} alt="" className="w-24 aspect-video object-cover rounded-lg shrink-0 bg-black/40" />
       <div className="min-w-0 flex-1">
         <p className="text-white text-sm font-medium truncate">{d.title}</p>
-        <p className="text-xs text-gray-500">{d.label}{done && j?.size ? ` · ${formatBytes(j.size)}` : ''}</p>
+        <p className="text-xs text-gray-500">{d.label}{done && sent ? ` · ${formatBytes(sent)}` : ''}</p>
         {!done && !failed && (
           <div className="mt-2">
             <div className="flex justify-between text-[11px] text-gray-400 mb-1">
-              <span>{j?.status === 'queued' && j.position > 0 ? `Waiting in line (#${j.position})` : j?.stage || 'Starting'}</span>
+              <span>{stage}</span>
               {pct != null && <span>{pct}%</span>}
             </div>
             <div className="h-1.5 rounded-full bg-white/5 overflow-hidden">
@@ -349,18 +352,13 @@ function DownloadRow({ d, onRemove }: { d: Dl; onRemove: () => void }) {
         )}
         {done && (
           <p className="text-xs text-gray-400 mt-1 inline-flex items-center gap-1.5">
-            <CircleCheck size={12} className="text-green-400" /> Saved. Didn't start? Use the button.
+            <CircleCheck size={12} className="text-green-400" /> Done. It's in your downloads folder.
           </p>
         )}
         {failed && (
           <p className="text-xs text-red-400 mt-1 inline-flex items-center gap-1.5"><CircleAlert size={12} /> {d.error}</p>
         )}
       </div>
-      {done && d.jobId && (
-        <button onClick={() => downloadJob(d.jobId!)} className="btn-primary !py-2 !px-3.5 text-sm shrink-0">
-          <Download size={15} /> Save
-        </button>
-      )}
       <button onClick={onRemove} aria-label="Remove" className="w-9 h-9 rounded-xl flex items-center justify-center text-gray-500 hover:text-white hover:bg-white/5 shrink-0">
         <X size={16} />
       </button>

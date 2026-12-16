@@ -6,7 +6,9 @@
 //   GET  /api/formats                      -> { targets: { ext: { group, targets:[{label, formats}] } } }
 //   POST /api/convert?name=&to=&opts=      -> raw file body; { id }
 //   POST /api/yt/info      { url }         -> { title, author, duration, thumbnail, heights }
-//   POST /api/yt/download  { url, kind, quality, format, sound? } -> { id }  (sound:false = video with no audio track)
+//   POST /api/yt/prepare   { url, kind, quality, format, sound? } -> { id, name, expected }  (sound:false = no audio track)
+//   GET  /api/yt/stream/:id                -> the file, streamed while it's fetched from YouTube (204 if it can't start)
+//   GET  /api/yt/ticket/:id                -> { status: ready|sending|done|error, error, sent, size, name }
 //   GET  /api/jobs/:id                     -> { status, progress, stage, error, name, size }
 //   GET  /api/jobs/:id/file                -> the result
 //   DELETE /api/jobs/:id                   -> cancel + delete
@@ -17,6 +19,7 @@ const fsp = fs.promises;
 const path = require('path');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
+const { Readable } = require('stream');
 const F = require('./formats');
 
 const PORT = 8080;
@@ -492,13 +495,22 @@ function ytUrl(raw) {
   return `https://www.youtube.com/watch?v=${id}`;
 }
 
-// YouTube answers "Sign in to confirm you're not a bot" to the default clients from
-// Fly's datacenter IPs. These player clients still get through (tested Dec 2026);
-// yt-dlp skips any that are blocked and uses the rest.
-const YT_BASE = ['--no-playlist', '--no-warnings', '--ignore-config', '--no-cache-dir',
-  '--extractor-args', 'youtube:player_client=default,tv_simply,mweb,web_embedded'];
-const infoCache = new Map();
-let ytReady = Promise.resolve(); // replaced by the boot-time yt-dlp update below
+// YouTube answers "Sign in to confirm you're not a bot" to most player clients from
+// Fly's datacenter IPs. web_embedded still got through in Dec 2026 (it can't do videos
+// whose owner turned embedding off); the others are fallbacks for when the block
+// shifts. yt-dlp skips clients that fail. Don't add 'default': it tries several more
+// clients and made a lookup take ~40s.
+// Tried in turn: yt-dlp asks every listed client one after another, so asking the
+// blocked ones too doubled lookup time. The fallbacks only run if the first fails.
+const YT_CLIENT_TRIES = ['web_embedded', 'mweb,tv_simply'];
+const YT_BASE = ['--no-playlist', '--no-warnings', '--ignore-config', '--no-cache-dir'];
+const infoCache = new Map(); // watch url -> { at, data, raw }
+const INFO_TTL = 15 * 60e3;  // stream URLs in the info last ~6h; keep it well under
+
+// yt-dlp is kept current by updating a copy in /tmp at boot (see bottom of file) and
+// switching to it once that's done, so requests never wait for the update and never
+// run the binary mid-swap.
+let YTDLP = 'yt-dlp';
 
 function ytError(err) {
   const s = String(err && (err.stderr || err.message) || '');
@@ -511,37 +523,55 @@ function ytError(err) {
   return 'Couldn\'t get that video. Check the link and try again.';
 }
 
-async function ytInfo(url) {
+// Snap odd heights (e.g. 1012 on cinema-wide videos) to the usual labels.
+const STD_HEIGHTS = [4320, 2160, 1440, 1080, 720, 480, 360, 240, 144];
+const heightLabel = (h) => STD_HEIGHTS.find((s) => h >= s * 0.9) || h;
+
+// Formats we can fetch: plain HTTPS files (range requests) or HLS playlists of
+// MPEG-TS pieces (web_embedded only offers HLS above 360p from Fly's IPs, Dec 2026).
+const isHls = (f) => f.protocol === 'm3u8_native' || f.protocol === 'm3u8';
+const usable = (f) => f.url && (f.protocol === 'https' || isHls(f)) && !f.has_drm && f.ext !== 'mhtml';
+const isVideo = (f) => usable(f) && f.vcodec && f.vcodec !== 'none' && f.height;
+const isAudioOnly = (f) => usable(f) && f.acodec && f.acodec !== 'none' && (!f.vcodec || f.vcodec === 'none');
+
+async function ytRaw(url) {
   const hit = infoCache.get(url);
-  if (hit && Date.now() - hit.at < 10 * 60e3) return hit.data;
-  await ytReady;
-  let raw;
-  try {
-    raw = await run(null, 'yt-dlp', [...YT_BASE, '-J', '--', url], { timeout: 60e3 });
-  } catch (e) {
-    console.error('[yt info]', String(e.stderr || e.message).slice(-500));
-    throw userError(ytError(e));
+  if (hit && Date.now() - hit.at < INFO_TTL) return hit;
+  let out;
+  for (let i = 0; i < YT_CLIENT_TRIES.length; i++) {
+    try {
+      out = await run(null, YTDLP, [...YT_BASE, '--extractor-args', `youtube:player_client=${YT_CLIENT_TRIES[i]}`, '-J', '--', url], { timeout: 60e3 });
+      // Embedded client on a video with embedding off can "succeed" with nothing usable.
+      if (i < YT_CLIENT_TRIES.length - 1 && !(JSON.parse(out).formats || []).some(isVideo)) continue;
+      break;
+    } catch (e) {
+      const s = String(e.stderr || e.message);
+      console.error(`[yt info ${YT_CLIENT_TRIES[i]}]`, s.slice(-300));
+      // Private, members-only and live won't change with another client.
+      const final = /Private video|members-only|Join this channel|live event|is live|premiere/i.test(s);
+      if (final || i === YT_CLIENT_TRIES.length - 1) throw userError(ytError(e));
+    }
   }
-  const j = JSON.parse(raw);
+  const j = JSON.parse(out);
   if (j.is_live) throw userError('Live streams can\'t be downloaded until they\'ve finished.');
-  const heights = [...new Set((j.formats || [])
-    .filter((f) => f.vcodec && f.vcodec !== 'none' && f.height)
-    .map((f) => f.height))]
-    .filter((h) => h >= 144)
-    .sort((a, b) => b - a);
-  // Snap odd heights (e.g. 1012 on cinema-wide videos) to the usual labels.
-  const STD = [4320, 2160, 1440, 1080, 720, 480, 360, 240, 144];
-  const labels = [...new Set(heights.map((h) => STD.find((s) => h >= s * 0.9) || h))];
+  const heights = [...new Set((j.formats || []).filter(isVideo).map((f) => f.height))]
+    .filter((h) => h >= 144).sort((a, b) => b - a);
   const data = {
     id: j.id,
     title: j.title,
     author: j.uploader || j.channel || '',
     duration: j.duration || 0,
     thumbnail: j.thumbnail || `https://i.ytimg.com/vi/${j.id}/hqdefault.jpg`,
-    heights: labels,
+    heights: [...new Set(heights.map(heightLabel))],
   };
-  infoCache.set(url, { at: Date.now(), data });
-  return data;
+  const entry = { at: Date.now(), data, raw: j };
+  infoCache.set(url, entry);
+  for (const [k, v] of infoCache) if (Date.now() - v.at > INFO_TTL) infoCache.delete(k);
+  return entry;
+}
+
+async function ytInfo(url) {
+  return (await ytRaw(url)).data;
 }
 
 function safeName(s, fallback = 'file') {
@@ -549,74 +579,353 @@ function safeName(s, fallback = 'file') {
   return n || fallback;
 }
 
-async function ytDownload(job, url, kind, quality, format, sound = true) {
-  const info = await ytInfo(url);
-  if (info.duration > MAX_YT_SECONDS) throw userError('That video is over 4 hours long, which is the limit here.');
-  const outDir = path.join(job.dir, 'yt');
-  await fsp.mkdir(outDir, { recursive: true });
-  const args = [...YT_BASE, '--newline', '--no-part', '--max-filesize', '4G',
-    '--progress-template', 'download:PROG %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s',
-    '-o', path.join(outDir, 'media.%(ext)s')];
-  let ext;
-  if (kind === 'audio') {
-    ext = format === 'm4a' ? 'm4a' : 'mp3';
-    if (ext === 'm4a') args.push('-f', 'ba[ext=m4a]/ba', '-x', '--audio-format', 'm4a');
-    else args.push('-f', 'ba', '-x', '--audio-format', 'mp3', '--audio-quality', quality === '320' ? '320K' : quality === '128' ? '128K' : '192K');
-    args.push('--embed-thumbnail', '--embed-metadata');
-  } else {
-    const h = parseInt(quality, 10) || 1080;
-    ext = format === 'webm' ? 'webm' : format === 'mkv' ? 'mkv' : 'mp4';
-    if (!sound) {
-      // Video stream only, no audio track. Remux into the chosen container.
-      const pref = ext === 'mp4' ? `res:${h},vcodec:avc1` : `res:${h}`;
-      const f = ext === 'webm' ? 'bv*[ext=webm]/bv*' : 'bv*';
-      args.push('-f', f, '-S', pref, '--remux-video', ext);
-    } else if (ext === 'mp4') {
-      args.push('-f', 'bv*+ba/b', '-S', `res:${h},vcodec:avc1,acodec:m4a`, '--merge-output-format', 'mp4');
-    } else if (ext === 'webm') {
-      args.push('-f', 'bv*[ext=webm]+ba[ext=webm]/bv*+ba/b', '-S', `res:${h}`, '--merge-output-format', 'webm');
-    } else {
-      args.push('-f', 'bv*+ba/b', '-S', `res:${h}`, '--merge-output-format', 'mkv');
-    }
-    args.push('--embed-metadata');
-  }
-  args.push('--', url);
+// Separate video/audio files are best (one range-fetched file each). HLS comes next.
+// The old single-file video+audio format (18) comes last: from Fly's IPs it 403'd
+// part of the time while HLS kept working (Dec 2026).
+function sourcePenalty(f) {
+  if (isHls(f)) return 1;
+  const muxed = f.vcodec && f.vcodec !== 'none' && f.acodec && f.acodec !== 'none';
+  return muxed ? 2 : 0;
+}
 
-  let part = 0;
-  let lastPct = 0;
-  const parts = kind === 'audio' || !sound ? 1 : 2;
-  job.stage = 'Downloading';
-  job.progress = 0;
+// Highest first, by: original-language audio, source type, preferred codec, then bitrate.
+function rank(list, codecOrder, codecOf) {
+  const ci = (f) => {
+    const c = String(codecOf(f) || '');
+    const i = codecOrder.findIndex((p) => c.startsWith(p));
+    return i < 0 ? codecOrder.length : i;
+  };
+  return [...list].sort((a, b) =>
+    ((b.language_preference ?? -1) - (a.language_preference ?? -1))
+    || (sourcePenalty(a) - sourcePenalty(b))
+    || (ci(a) - ci(b))
+    || ((b.fps || 0) - (a.fps || 0))
+    || ((b.tbr || b.abr || 0) - (a.tbr || a.abr || 0)));
+}
+
+/**
+ * Works out what to fetch and how to package it. Returns
+ *   { inputs: [format...], ext, mime, ffmpeg: [args] | null }
+ * ffmpeg null = send the single input as-is (exact size known up front).
+ */
+function ytPlan(raw, kind, quality, format, sound) {
+  const formats = raw.formats || [];
+  const meta = ['-metadata', `title=${raw.title || ''}`, '-metadata', `artist=${raw.uploader || raw.channel || ''}`];
+  const FRAG = ['-movflags', 'frag_keyframe+empty_moov+default_base_moof'];
+
+  if (kind === 'audio') {
+    let audios = formats.filter(isAudioOnly);
+    let order = format === 'm4a' ? ['mp4a', 'opus'] : ['opus', 'mp4a'];
+    if (!audios.length) {
+      // No audio-only stream offered: take the audio from the smallest video that has
+      // full-quality AAC (HLS 144p/240p carry low-bitrate HE-AAC, mp4a.40.5).
+      const muxed = formats.filter((f) => isVideo(f) && f.acodec && f.acodec !== 'none');
+      const good = muxed.filter((f) => !String(f.acodec).startsWith('mp4a.40.5'));
+      audios = [...(good.length ? good : muxed)].sort((a, b) =>
+        (sourcePenalty(a) - sourcePenalty(b)) || ((a.tbr || 1e9) - (b.tbr || 1e9))).slice(0, 1);
+      order = [];
+    }
+    if (!audios.length) throw userError('No audio track found for that video.');
+    if (format === 'm4a') {
+      const a = rank(audios, order, (f) => f.acodec)[0];
+      const copy = String(a.acodec).startsWith('mp4a');
+      return {
+        inputs: [a], ext: 'm4a', mime: 'audio/mp4',
+        // Audio-only: fragment every second. frag_keyframe here built one giant first
+        // fragment (20s before any byte was sent) that Chrome couldn't decode.
+        ffmpeg: ['-map', '0:a:0', ...(copy ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-b:a', '192k']), ...(copy && isHls(a) ? ['-bsf:a', 'aac_adtstoasc'] : []), ...meta,
+          '-movflags', 'empty_moov+default_base_moof', '-frag_duration', '1000000', '-f', 'ipod'],      };
+    }
+    const br = quality === '320' ? '320k' : quality === '128' ? '128k' : '192k';
+    const a = rank(audios, order, (f) => f.acodec)[0];
+    return {
+      inputs: [a], ext: 'mp3', mime: 'audio/mpeg',
+      ffmpeg: ['-map', '0:a:0', '-c:a', 'libmp3lame', '-b:a', br, '-id3v2_version', '3', ...meta, '-f', 'mp3'],
+    };
+  }
+
+  // Video: closest height at or below the one picked.
+  const want = parseInt(quality, 10) || 1080;
+  const pool = formats.filter(isVideo);
+  if (!pool.length) throw userError('No downloadable video found for that link.');
+  const labels = [...new Set(pool.map((f) => heightLabel(f.height)))].sort((a, b) => b - a);
+  const label = labels.find((h) => h <= want) || labels[labels.length - 1];
+  const atHeight = pool.filter((f) => heightLabel(f.height) === label);
+
+  const container = format === 'webm' ? 'webm' : format === 'mkv' ? 'mkv' : 'mp4';
+  const vOrder = container === 'mp4' ? ['avc1', 'vp09', 'vp9', 'av01'] : ['vp09', 'vp9', 'av01', 'avc1'];
+  let v = rank(atHeight, vOrder, (f) => f.vcodec)[0];
+  if (container === 'webm') v = rank(atHeight.filter((f) => f.ext === 'webm'), vOrder, (f) => f.vcodec)[0] || v;
+  // WebM only holds VP8/VP9/AV1 + Opus/Vorbis; anything else goes out as MKV.
+  let ext = container;
+  if (ext === 'webm' && !/^(vp0?[89]|av01)/.test(String(v.vcodec))) ext = 'mkv';
+
+  const MIME = { mp4: 'video/mp4', webm: 'video/webm', mkv: 'video/x-matroska' };
+  const MUX = { mp4: ['-f', 'mp4', ...FRAG], webm: ['-f', 'webm'], mkv: ['-f', 'matroska'] };
+  const hasOwnAudio = v.acodec && v.acodec !== 'none';
+  // AAC from MPEG-TS (HLS): MP4 takes it copied with the ADTS headers converted;
+  // MKV needs the AAC details before the first packet, which a pipe can't give
+  // ("Error parsing AAC extradata"), so the audio is re-encoded there (cheap).
+  const tsAac = isHls(v) && String(v.acodec).startsWith('mp4a');
+  const adts = !tsAac ? [] : ext === 'mp4' ? ['-bsf:a', 'aac_adtstoasc'] : ['-c:a', 'aac', '-b:a', '192k'];
+
+  if (!sound) {
+    if (!hasOwnAudio && !isHls(v) && v.ext === ext) return { inputs: [v], ext, mime: MIME[ext], ffmpeg: null };
+    return { inputs: [v], ext, mime: MIME[ext], ffmpeg: ['-map', '0:v:0', '-c', 'copy', ...meta, ...MUX[ext]] };
+  }
+  if (hasOwnAudio) return { inputs: [v], ext, mime: MIME[ext], ffmpeg: ['-map', '0:v:0', '-map', '0:a:0?', '-c', 'copy', ...adts, ...meta, ...MUX[ext]] };
+
+  const audios = formats.filter(isAudioOnly);
+  if (!audios.length) return { inputs: [v], ext, mime: MIME[ext], ffmpeg: ['-map', '0:v:0', '-c', 'copy', ...meta, ...MUX[ext]] };
+  const aOrder = ext === 'mp4' ? ['mp4a', 'opus'] : ['opus', 'vorbis', 'mp4a'];
+  let a = rank(audios, aOrder, (f) => f.acodec)[0];
+  let aCodec = ['-c:a', 'copy'];
+  if (ext === 'webm' && !/^(opus|vorbis)/.test(String(a.acodec))) aCodec = ['-c:a', 'libopus', '-b:a', '160k'];
+  return {
+    inputs: [v, a], ext, mime: MIME[ext],
+    ffmpeg: ['-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', ...aCodec, ...meta, ...MUX[ext]],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// YouTube streaming: bytes go YouTube -> here -> the visitor's browser as they
+// arrive, so the browser's download starts in a second or two instead of after
+// the whole file has been fetched and rewritten on our disk.
+// Each source is fetched in parallel 4 MB range requests (YouTube throttles a
+// single long request), handed on in order.
+// ---------------------------------------------------------------------------
+
+const YT_CHUNK = 4 << 20;
+const YT_PARALLEL = 6;
+const MAX_STREAMS = 10;
+const MAX_STREAMS_PER_IP = 3;
+const tickets = new Map(); // id -> ticket
+let streaming = 0;
+const streamsByIp = new Map();
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// One piece (a byte range, or a whole HLS segment), retried a few times.
+// YouTube sometimes answers 200/206 with an empty or short body; that's retried too,
+// since passing it on would silently corrupt the file.
+async function fetchPiece(url, headers, signal, range, expectLen = 0) {
+  for (let i = 0; ; i++) {
+    try {
+      const r = await fetch(url, { headers: range ? { ...headers, Range: range } : headers, signal });
+      if (r.status !== (range ? 206 : 200)) throw new Error(`HTTP ${r.status}`);
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (!buf.length || (expectLen && buf.length !== expectLen)) throw new Error(`got ${buf.length} bytes, wanted ${expectLen || 'some'}`);
+      return buf;
+    } catch (e) {
+      if (signal.aborted || i >= 3) throw e;
+      await sleep(400 * (i + 1));
+    }
+  }
+}
+
+// Runs piece fetches YT_PARALLEL at a time and yields the results in order.
+async function* inOrder(tasks) {
+  const pending = [];
+  let i = 0;
+  const launch = () => {
+    const p = tasks[i++]();
+    p.catch(() => {}); // awaited below; stops an unhandled rejection if we bail early
+    pending.push(p);
+  };
+  while (i < tasks.length && pending.length < YT_PARALLEL) launch();
+  while (pending.length) {
+    const buf = await pending.shift();
+    if (i < tasks.length) launch();
+    yield buf;
+  }
+}
+
+// HLS playlist -> segment URLs (plus the init piece for fragmented-MP4 playlists).
+async function hlsPieces(fmt, signal) {
+  let text = '';
+  for (let i = 0; i < 4 && !/#EXTINF/.test(text); i++) { // empty answers happen; retry
+    if (i) await sleep(400 * i);
+    const r = await fetch(fmt.url, { headers: fmt.http_headers || {}, signal });
+    if (!r.ok) throw new Error(`playlist HTTP ${r.status}`);
+    text = await r.text();
+  }
+  const urls = [];
+  let init = null;
+  for (const line of text.split('\n')) {
+    const l = line.trim();
+    if (!l) continue;
+    if (l.startsWith('#EXT-X-MAP:')) { const m = /URI="([^"]+)"/.exec(l); if (m) init = new URL(m[1], fmt.url).href; }
+    else if (l.startsWith('#EXT-X-KEY') && !/METHOD=NONE/.test(l)) throw new Error('encrypted HLS');
+    else if (l.startsWith('#EXT-X-STREAM-INF')) throw new Error('master playlist');
+    else if (!l.startsWith('#')) urls.push(new URL(l, fmt.url).href);
+  }
+  if (!urls.length) throw new Error('empty playlist');
+  return { urls: init ? [init, ...urls] : urls, ts: !init };
+}
+
+// A Readable of one source's bytes. size is null for HLS (not known up front).
+async function openSource(fmt, signal) {
+  const headers = fmt.http_headers || {};
+  if (isHls(fmt)) {
+    const { urls, ts } = await hlsPieces(fmt, signal);
+    return { size: null, ts, stream: Readable.from(inOrder(urls.map((u) => () => fetchPiece(u, headers, signal)))) };
+  }
+  const size = await sourceSize(fmt, signal);
+  const tasks = [];
+  for (let s = 0; s < size; s += YT_CHUNK) {
+    const e = Math.min(size, s + YT_CHUNK) - 1;
+    tasks.push(() => fetchPiece(fmt.url, headers, signal, `bytes=${s}-${e}`, e - s + 1));
+  }
+  return { size, ts: false, stream: Readable.from(inOrder(tasks)) };
+}
+
+async function sourceSize(fmt, signal) {
+  if (fmt.filesize) return fmt.filesize;
+  const clen = /[?&]clen=(\d+)/.exec(fmt.url);
+  if (clen) return +clen[1];
+  const r = await fetch(fmt.url, { headers: { ...(fmt.http_headers || {}), Range: 'bytes=0-0' }, signal });
+  const m = /\/(\d+)$/.exec(r.headers.get('content-range') || '');
+  await r.arrayBuffer().catch(() => {});
+  if (!m) throw new Error(`no size (HTTP ${r.status})`);
+  return +m[1];
+}
+
+function ticketView(t) {
+  return { status: t.status, error: t.error, sent: t.sent, size: t.size, name: t.name };
+}
+
+setInterval(() => {
+  const now = Date.now();
+  for (const [id, t] of tickets) if (now - t.created > 2 * 3600e3 && t.status !== 'sending') tickets.delete(id);
+}, 60e3).unref();
+
+async function ytPrepare(url, kind, quality, format, sound) {
+  const entry = await ytRaw(url);
+  if (entry.data.duration > MAX_YT_SECONDS) throw userError('That video is over 4 hours long, which is the limit here.');
+  const plan = ytPlan(entry.raw, kind, quality, format, sound);
+  const id = crypto.randomBytes(12).toString('hex');
+  const name = `${safeName(entry.data.title, kind === 'audio' ? 'audio' : 'video')}.${plan.ext}`;
+  const t = { id, url, plan, name, created: Date.now(), status: 'ready', error: null, sent: 0, size: null, expected: null };
+  // Rough size for the progress bar (exact when the file is sent as-is).
+  const dur = entry.data.duration || 0;
+  const est = Math.round(plan.inputs.reduce((n, f) => n + (f.filesize || f.filesize_approx || (f.tbr || 0) * dur * 125), 0));
+  t.expected = kind === 'audio' && plan.ext === 'mp3'
+    ? Math.round((entry.data.duration || 0) * (parseInt(quality, 10) || 192) * 125)
+    : (est || null);
+  tickets.set(id, t);
+  return t;
+}
+
+async function ytStream(req, res, t, ip) {
+  if (streaming >= MAX_STREAMS || (streamsByIp.get(ip) || 0) >= MAX_STREAMS_PER_IP) {
+    t.status = 'error';
+    t.error = 'Too many downloads going right now. Try again in a minute.';
+    res.writeHead(204); return res.end();
+  }
+  streaming++;
+  streamsByIp.set(ip, (streamsByIp.get(ip) || 0) + 1);
+  t.status = 'sending';
+  t.sent = 0;
+  t.error = null;
+  const ac = new AbortController();
+  let ff = null;
+  let finished = false;
+  const fail = (msg, e) => {
+    if (finished) return;
+    finished = true;
+    if (e) console.error('[yt stream]', t.id, e && e.message);
+    t.status = 'error';
+    t.error = msg;
+    ac.abort();
+    if (ff) try { ff.kill('SIGKILL'); } catch {}
+    if (!res.headersSent) { res.writeHead(204); res.end(); } else res.destroy();
+  };
+  res.on('close', () => { if (!finished) fail('The download was cancelled.'); });
+
+  const headers = () => {
+    const encoded = encodeURIComponent(t.name).replace(/['()]/g, escape);
+    const ascii = t.name.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '');
+    const h = {
+      'Content-Type': t.plan.mime,
+      'Content-Disposition': `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`,
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    };
+    if (t.size) h['Content-Length'] = t.size;
+    return h;
+  };
+
   try {
-    await run(job, 'yt-dlp', args, {
-      timeout: 60 * 60e3,
-      onStdout: (s) => {
-        for (const line of s.split('\n')) {
-          const m = line.match(/^PROG (\d+) (\S+) (\S+)/);
-          if (m) {
-            const done = +m[1];
-            const total = +m[2] || +m[3] || 0;
-            if (!total) continue;
-            const pct = done / total;
-            if (pct + 0.2 < lastPct) part = Math.min(part + 1, parts - 1); // a new stream started
-            lastPct = pct;
-            job.progress = Math.min(0.95, (part + pct) / parts * 0.95);
-          } else if (/\[(Merger|ExtractAudio|EmbedThumbnail|Metadata|VideoConvertor)\]/.test(line)) {
-            job.stage = 'Finishing up';
-            job.progress = 0.96;
-          }
-        }
-      },
+    const opened = await Promise.all(t.plan.inputs.map((f) => openSource(f, ac.signal)));
+    const sources = opened.map((o) => o.stream);
+    let out;
+    let exited = Promise.resolve(0); // ffmpeg's exit code (0 when there's no ffmpeg)
+    if (!t.plan.ffmpeg) {
+      t.size = opened[0].size;
+      out = sources[0];
+    } else {
+      t.size = null;
+      const inputArgs = opened.flatMap((o, i) => [...(o.ts ? ['-f', 'mpegts'] : []), '-i', `pipe:${3 + i}`]);
+      ff = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', ...inputArgs, ...t.plan.ffmpeg, 'pipe:1'],
+        { stdio: ['ignore', 'pipe', 'pipe', ...sources.map(() => 'pipe')] });
+      let errTail = '';
+      ff.stderr.on('data', (d) => { errTail = (errTail + d).slice(-1500); });
+      sources.forEach((s, i) => {
+        const sink = ff.stdio[3 + i];
+        sink.on('error', () => {}); // ffmpeg exiting early closes these
+        s.on('error', (e) => fail('YouTube stopped sending the video. Try again.', e));
+        s.pipe(sink);
+      });
+      exited = new Promise((resolve) => ff.on('close', resolve));
+      exited.then((code) => {
+        if (code !== 0) fail('Couldn\'t package that video. Try another format.', new Error(`ffmpeg ${code}: ${errTail}`));
+      });
+      out = ff.stdout;
+    }
+    out.on('error', (e) => fail('YouTube stopped sending the video. Try again.', e));
+
+    // Hold the first 64 KB back: ffmpeg writes a few header bytes before it can fail,
+    // and failing before anything is sent lets the page show a clear error (204)
+    // instead of the browser saving a broken tiny file.
+    const HOLD = 64 * 1024;
+    let held = [];
+    let heldBytes = 0;
+    let flowing = false;
+    const startSending = () => {
+      if (flowing || finished) return;
+      flowing = true;
+      res.writeHead(200, headers());
+      for (const b of held) res.write(b);
+      held = null;
+      out.pipe(res, { end: false });
+    };
+    out.on('data', (d) => {
+      t.sent += d.length;
+      if (!flowing) {
+        held.push(d);
+        heldBytes += d.length;
+        if (heldBytes >= HOLD) startSending();
+      }
+    });
+    out.on('end', async () => {
+      const code = await exited;
+      if (finished || code !== 0) return; // a failed ffmpeg is handled above
+      if (!flowing) {
+        if (!heldBytes) return fail('Couldn\'t get that video. Try again.');
+        startSending();
+      }
+      finished = true;
+      t.status = 'done';
+      res.end();
     });
   } catch (e) {
-    console.error('[yt dl]', String(e.stderr || e.message).slice(-500));
-    if (/File is larger than max-filesize/i.test(String(e.stderr))) throw userError('That video is too big to download here.');
-    throw userError(ytError(e));
+    fail('Couldn\'t start that download. Try again.', e);
   }
-  const files = (await fsp.readdir(outDir)).filter((f) => f.startsWith('media.') && !/\.(webp|jpg|png|part|ytdl)$/i.test(f));
-  if (!files.length) throw new Error('yt-dlp produced no file');
-  const file = path.join(outDir, files[0]);
-  return { file, name: `${safeName(info.title, 'video')}.${path.extname(file).slice(1) || ext}` };
+  res.on('close', () => {
+    streaming--;
+    const n = (streamsByIp.get(ip) || 1) - 1;
+    if (n > 0) streamsByIp.set(ip, n); else streamsByIp.delete(ip);
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -736,17 +1045,24 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, await ytInfo(u));
     }
 
-    if (p === '/api/yt/download' && req.method === 'POST') {
+    if (p === '/api/yt/prepare' && req.method === 'POST') {
       const body = await readJson(req);
       const u = ytUrl(body.url);
       if (!u) return send(res, 400, { error: 'That doesn\'t look like a YouTube video link.' });
       const kind = body.kind === 'audio' ? 'audio' : 'video';
-      if (activeFor(ip) >= MAX_ACTIVE_PER_IP) return send(res, 429, { error: 'You already have a few downloads going. Wait for those to finish.' });
+      if ((streamsByIp.get(ip) || 0) >= MAX_STREAMS_PER_IP) return send(res, 429, { error: 'You already have a few downloads going. Wait for those to finish.' });
       if (!rateOk(ip, 'job:', MAX_JOBS_PER_HOUR)) return send(res, 429, { error: 'You\'ve downloaded a lot this hour. Try again later.' });
-      const job = newJob(ip, 'yt');
-      const sound = body.sound !== false;
-      enqueue(job, (j) => ytDownload(j, u, kind, String(body.quality || ''), String(body.format || ''), sound));
-      return send(res, 200, { id: job.id });
+      const t = await ytPrepare(u, kind, String(body.quality || ''), String(body.format || ''), body.sound !== false);
+      return send(res, 200, { id: t.id, name: t.name, expected: t.expected });
+    }
+
+    const ym = p.match(/^\/api\/yt\/(stream|ticket)\/([a-f0-9]{24})$/);
+    if (ym && req.method === 'GET') {
+      const t = tickets.get(ym[2]);
+      if (ym[1] === 'ticket') return t ? send(res, 200, ticketView(t)) : send(res, 404, { error: 'That download has expired.' });
+      // A dead link opened from the page: 204 keeps the browser on the page.
+      if (!t || t.status === 'sending' || Date.now() - t.created > 2 * 3600e3) { res.writeHead(204); return res.end(); }
+      return await ytStream(req, res, t, ip);
     }
 
     const m = p.match(/^\/api\/jobs\/([a-f0-9]{24})(\/file)?$/);
@@ -778,10 +1094,17 @@ server.requestTimeout = 0; // big uploads on slow connections
 server.headersTimeout = 60e3;
 server.listen(PORT, () => console.log(`convert server on :${PORT} (${IM}, ${SEVEN})`));
 
-// YouTube changes often; keep yt-dlp current on every boot. YouTube requests wait
-// for this (ytReady): running yt-dlp while -U swaps the binary fails with ENOENT.
-ytReady = run(null, 'yt-dlp', ['-U'], { timeout: 120e3 })
-  .then((o) => console.log('[yt-dlp]', o.trim().split('\n').pop()))
-  .catch((e) => console.error('[yt-dlp update]', e.message.slice(0, 200)));
+// YouTube changes often; keep yt-dlp current on every boot. The update runs on a copy
+// in /tmp and requests switch to it once it's done, so nobody waits for it (the
+// machine sleeps when idle, so every first visitor would) and nothing runs the binary
+// while -U swaps it (that failed with ENOENT).
+(async () => {
+  const fresh = '/tmp/yt-dlp-fresh';
+  await fsp.copyFile('/usr/local/bin/yt-dlp', fresh);
+  await fsp.chmod(fresh, 0o755);
+  const o = await run(null, fresh, ['-U'], { timeout: 120e3 });
+  YTDLP = fresh;
+  console.log('[yt-dlp]', o.trim().split('\n').pop());
+})().catch((e) => console.error('[yt-dlp update]', String(e.message).slice(0, 200)));
 
 process.on('SIGTERM', () => { server.close(); process.exit(0); });

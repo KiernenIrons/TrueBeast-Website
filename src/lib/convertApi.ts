@@ -126,12 +126,53 @@ export async function ytInfo(url: string): Promise<YtInfo> {
   }));
 }
 
-export async function ytDownload(url: string, kind: 'video' | 'audio', quality: string, format: string, sound = true): Promise<string> {
-  const b = await json<{ id: string }>(await fetch(`${CONVERT_API}/api/yt/download`, {
+export interface YtTicket {
+  status: 'ready' | 'sending' | 'done' | 'error';
+  error: string | null;
+  sent: number;
+  size: number | null;
+  name: string;
+}
+
+/**
+ * Picks the streams for a YouTube download. The file itself is then streamed
+ * straight to the browser by ytStartDownload (it starts in about a second).
+ */
+export async function ytPrepare(url: string, kind: 'video' | 'audio', quality: string, format: string, sound = true) {
+  return json<{ id: string; name: string; expected: number | null }>(await fetch(`${CONVERT_API}/api/yt/prepare`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ url, kind, quality, format, sound }),
   }));
-  return b.id;
+}
+
+/** Hands the stream to the browser's own downloader. */
+export function ytStartDownload(id: string) {
+  const a = document.createElement('a');
+  a.href = `${CONVERT_API}/api/yt/stream/${id}`;
+  a.rel = 'noopener';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+/** Polls how far the server has got sending a download. */
+export function watchTicket(id: string, onUpdate: (t: YtTicket) => void): () => void {
+  let stopped = false;
+  let fails = 0;
+  const tick = async () => {
+    if (stopped) return;
+    try {
+      const t = await json<YtTicket>(await fetch(`${CONVERT_API}/api/yt/ticket/${id}`, { cache: 'no-store' }));
+      fails = 0;
+      onUpdate(t);
+      if (t.status === 'done' || t.status === 'error') return;
+    } catch {
+      if (++fails >= 10) return; // the browser's own download bar still shows progress
+    }
+    setTimeout(tick, 1000);
+  };
+  tick();
+  return () => { stopped = true; };
 }
 
 export function formatBytes(n: number | null | undefined): string {
