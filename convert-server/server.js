@@ -6,7 +6,7 @@
 //   GET  /api/formats                      -> { targets: { ext: { group, targets:[{label, formats}] } } }
 //   POST /api/convert?name=&to=&opts=      -> raw file body; { id }
 //   POST /api/yt/info      { url }         -> { title, author, duration, thumbnail, heights }
-//   POST /api/yt/download  { url, kind, quality, format } -> { id }
+//   POST /api/yt/download  { url, kind, quality, format, sound? } -> { id }  (sound:false = video with no audio track)
 //   GET  /api/jobs/:id                     -> { status, progress, stage, error, name, size }
 //   GET  /api/jobs/:id/file                -> the result
 //   DELETE /api/jobs/:id                   -> cancel + delete
@@ -492,8 +492,13 @@ function ytUrl(raw) {
   return `https://www.youtube.com/watch?v=${id}`;
 }
 
-const YT_BASE = ['--no-playlist', '--no-warnings', '--ignore-config', '--no-cache-dir'];
+// YouTube answers "Sign in to confirm you're not a bot" to the default clients from
+// Fly's datacenter IPs. These player clients still get through (tested Dec 2026);
+// yt-dlp skips any that are blocked and uses the rest.
+const YT_BASE = ['--no-playlist', '--no-warnings', '--ignore-config', '--no-cache-dir',
+  '--extractor-args', 'youtube:player_client=default,tv_simply,mweb,web_embedded'];
 const infoCache = new Map();
+let ytReady = Promise.resolve(); // replaced by the boot-time yt-dlp update below
 
 function ytError(err) {
   const s = String(err && (err.stderr || err.message) || '');
@@ -509,6 +514,7 @@ function ytError(err) {
 async function ytInfo(url) {
   const hit = infoCache.get(url);
   if (hit && Date.now() - hit.at < 10 * 60e3) return hit.data;
+  await ytReady;
   let raw;
   try {
     raw = await run(null, 'yt-dlp', [...YT_BASE, '-J', '--', url], { timeout: 60e3 });
@@ -543,7 +549,7 @@ function safeName(s, fallback = 'file') {
   return n || fallback;
 }
 
-async function ytDownload(job, url, kind, quality, format) {
+async function ytDownload(job, url, kind, quality, format, sound = true) {
   const info = await ytInfo(url);
   if (info.duration > MAX_YT_SECONDS) throw userError('That video is over 4 hours long, which is the limit here.');
   const outDir = path.join(job.dir, 'yt');
@@ -560,7 +566,12 @@ async function ytDownload(job, url, kind, quality, format) {
   } else {
     const h = parseInt(quality, 10) || 1080;
     ext = format === 'webm' ? 'webm' : format === 'mkv' ? 'mkv' : 'mp4';
-    if (ext === 'mp4') {
+    if (!sound) {
+      // Video stream only, no audio track. Remux into the chosen container.
+      const pref = ext === 'mp4' ? `res:${h},vcodec:avc1` : `res:${h}`;
+      const f = ext === 'webm' ? 'bv*[ext=webm]/bv*' : 'bv*';
+      args.push('-f', f, '-S', pref, '--remux-video', ext);
+    } else if (ext === 'mp4') {
       args.push('-f', 'bv*+ba/b', '-S', `res:${h},vcodec:avc1,acodec:m4a`, '--merge-output-format', 'mp4');
     } else if (ext === 'webm') {
       args.push('-f', 'bv*[ext=webm]+ba[ext=webm]/bv*+ba/b', '-S', `res:${h}`, '--merge-output-format', 'webm');
@@ -573,7 +584,7 @@ async function ytDownload(job, url, kind, quality, format) {
 
   let part = 0;
   let lastPct = 0;
-  const parts = kind === 'audio' ? 1 : 2;
+  const parts = kind === 'audio' || !sound ? 1 : 2;
   job.stage = 'Downloading';
   job.progress = 0;
   try {
@@ -733,7 +744,8 @@ const server = http.createServer(async (req, res) => {
       if (activeFor(ip) >= MAX_ACTIVE_PER_IP) return send(res, 429, { error: 'You already have a few downloads going. Wait for those to finish.' });
       if (!rateOk(ip, 'job:', MAX_JOBS_PER_HOUR)) return send(res, 429, { error: 'You\'ve downloaded a lot this hour. Try again later.' });
       const job = newJob(ip, 'yt');
-      enqueue(job, (j) => ytDownload(j, u, kind, String(body.quality || ''), String(body.format || '')));
+      const sound = body.sound !== false;
+      enqueue(job, (j) => ytDownload(j, u, kind, String(body.quality || ''), String(body.format || ''), sound));
       return send(res, 200, { id: job.id });
     }
 
@@ -766,8 +778,9 @@ server.requestTimeout = 0; // big uploads on slow connections
 server.headersTimeout = 60e3;
 server.listen(PORT, () => console.log(`convert server on :${PORT} (${IM}, ${SEVEN})`));
 
-// YouTube changes often; keep yt-dlp current on every boot.
-run(null, 'yt-dlp', ['-U'], { timeout: 120e3 })
+// YouTube changes often; keep yt-dlp current on every boot. YouTube requests wait
+// for this (ytReady): running yt-dlp while -U swaps the binary fails with ENOENT.
+ytReady = run(null, 'yt-dlp', ['-U'], { timeout: 120e3 })
   .then((o) => console.log('[yt-dlp]', o.trim().split('\n').pop()))
   .catch((e) => console.error('[yt-dlp update]', e.message.slice(0, 200)));
 

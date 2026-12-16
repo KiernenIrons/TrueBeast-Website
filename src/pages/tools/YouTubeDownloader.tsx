@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  ArrowLeft, Download, LoaderCircle, CircleAlert, CircleCheck, Film, Music, Search, ClipboardPaste, X, Info,
+  ArrowLeft, Download, LoaderCircle, CircleAlert, CircleCheck, Film, Music, Search, ClipboardPaste, X, Info, Volume2, VolumeX,
 } from 'lucide-react';
 import PageLayout from '@/components/layout/PageLayout';
 import {
@@ -33,6 +33,7 @@ export default function YouTubeDownloader() {
   const [kind, setKind] = useState<Kind>('video');
   const [height, setHeight] = useState<number>(1080);
   const [vFormat, setVFormat] = useState('mp4');
+  const [sound, setSound] = useState(true);
   const [aFormat, setAFormat] = useState('mp3');
   const [bitrate, setBitrate] = useState('192');
   const [downloads, setDownloads] = useState<Dl[]>([]);
@@ -73,7 +74,7 @@ export default function YouTubeDownloader() {
 
   const start = async () => {
     if (!info) return;
-    const label = kind === 'video' ? `${height}p ${vFormat.toUpperCase()}` : `${aFormat.toUpperCase()}${aFormat === 'mp3' ? ` ${bitrate} kbps` : ''}`;
+    const label = kind === 'video' ? `${height}p ${vFormat.toUpperCase()}${sound ? '' : ' · no sound'}` :`${aFormat.toUpperCase()}${aFormat === 'mp3' ? ` ${bitrate} kbps` : ''}`;
     const key = `d${++seq}`;
     setDownloads((list) => [{ key, jobId: null, title: info.title, thumb: info.thumbnail, label, job: null, error: null }, ...list]);
     setStarting(true);
@@ -82,6 +83,7 @@ export default function YouTubeDownloader() {
         infoUrl, kind,
         kind === 'video' ? String(height) : bitrate,
         kind === 'video' ? vFormat : aFormat,
+        kind === 'audio' || sound,
       );
       patch(key, { jobId: id });
       let saved = false;
@@ -241,6 +243,17 @@ export default function YouTubeDownloader() {
                           Above 1080p YouTube only has newer codecs (VP9/AV1). Most players handle them; very old ones may not.
                         </p>
                       )}
+                    </div>
+                    <div>
+                      <p className="text-xs text-gray-400 mb-2">Sound</p>
+                      <div className="flex flex-wrap gap-2">
+                        <Chip active={sound} onClick={() => setSound(true)}>
+                          <span className="inline-flex items-center gap-1.5"><Volume2 size={14} /> With sound</span>
+                        </Chip>
+                        <Chip active={!sound} onClick={() => setSound(false)}>
+                          <span className="inline-flex items-center gap-1.5"><VolumeX size={14} /> No sound</span>
+                        </Chip>
+                      </div>
                     </div>
                   </>
                 ) : (

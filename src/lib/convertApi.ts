@@ -126,10 +126,10 @@ export async function ytInfo(url: string): Promise<YtInfo> {
   }));
 }
 
-export async function ytDownload(url: string, kind: 'video' | 'audio', quality: string, format: string): Promise<string> {
+export async function ytDownload(url: string, kind: 'video' | 'audio', quality: string, format: string, sound = true): Promise<string> {
   const b = await json<{ id: string }>(await fetch(`${CONVERT_API}/api/yt/download`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url, kind, quality, format }),
+    body: JSON.stringify({ url, kind, quality, format, sound }),
   }));
   return b.id;
 }
