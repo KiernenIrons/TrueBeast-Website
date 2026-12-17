@@ -46,9 +46,12 @@ export default function OwnCursor({ engine }: { engine: PuzzleEngine | null }) {
       if (key !== lastKey) { lastKey = key; dirty = true; }
       if (!dirty && !(def.animated && !hidden)) return;
       dirty = false;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      // clear in raw canvas pixels: clearing after the dpr transform missed the right/bottom
+      // when the browser is zoomed out (dpr < 1) and left a trail of old cursors there
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, cv.width, cv.height);
       if (hidden) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       drawCursor(ctx, def, pos.x, pos.y, 1, t, p.color, trail);
     };
     resize();
