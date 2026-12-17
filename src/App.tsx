@@ -67,6 +67,8 @@ export default function App() {
         <Route path="/tools/ripple" element={<Ripple />} />
         <Route path="/tools/socials-rotator" element={<SocialsRotator />} />
         <Route path="/tools/file-converter" element={<FileConverter />} />
+        {/* Search landing pages: /tools/file-converter/jpg-to-png etc. (list in src/data/seo.json, prebuilt by scripts/og-routes.mjs) */}
+        <Route path="/tools/file-converter/:pair" element={<FileConverter />} />
         <Route path="/tools/youtube-downloader" element={<YouTubeDownloader />} />
         <Route path="/meet" element={<CreateMeet />} />
         <Route path="/meet/:id" element={<MeetEvent />} />

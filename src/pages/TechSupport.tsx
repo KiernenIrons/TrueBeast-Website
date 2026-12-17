@@ -14,6 +14,7 @@ import {
 import PageLayout from '@/components/layout/PageLayout';
 import SupportTabs from '@/components/support/SupportTabs';
 import { SITE_CONFIG } from '@/config';
+import { seoFor } from '@/lib/seo';
 import { FirebaseDB } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { track } from '@/lib/analytics';
@@ -66,28 +67,8 @@ const CATEGORY_OPTIONS = [
 const INPUT_CLASSES =
   'w-full glass rounded-xl px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-green-500/50 bg-transparent';
 
-const FAQ_ITEMS = [
-  {
-    q: 'How do I check my ticket status?',
-    a: 'Head to My Tickets and enter your ticket ID, or click the link in your confirmation.',
-  },
-  {
-    q: 'What info should I include?',
-    a: 'The more detail the better - your OS, hardware specs, what you\'ve already tried, and any error messages you\'ve seen.',
-  },
-  {
-    q: 'Can I get help with non-PC issues?',
-    a: 'Mostly focused on PC, streaming and gaming tech - but reach out anyway, worst case I can point you in the right direction.',
-  },
-  {
-    q: 'How will you contact me?',
-    a: 'By email, or Discord if you provide your username. Replies also appear on your ticket page.',
-  },
-  {
-    q: 'Is this just for TrueBeast community members?',
-    a: 'Anyone is welcome - though community members get bumped up the queue!',
-  },
-];
+// Shared with what search engines see: edit them in src/data/seo.json.
+const FAQ_ITEMS = seoFor('/tech-support')?.faq ?? [];
 
 // ---------------------------------------------------------------------------
 // Reusable Form Components
@@ -529,7 +510,7 @@ export default function TechSupport() {
   }
 
   return (
-    <PageLayout title="Tech Support | TrueBeast" gradientVariant="green">
+    <PageLayout title="Free Tech Support | TrueBeast" gradientVariant="green" faq={false}>
       <section className="py-10 sm:py-16 lg:py-24">
         <div className="max-w-[72rem] mx-auto px-4 sm:px-6 space-y-12 sm:space-y-16">
 
@@ -539,16 +520,16 @@ export default function TechSupport() {
           <div className="text-center space-y-6">
             <span className="inline-flex items-center gap-2 glass rounded-full px-4 py-1.5 text-sm text-green-400">
               <Headset className="w-4 h-4" />
-              Free Tech Support
+              100% free · No catch
             </span>
 
             <h1 className="text-4xl sm:text-5xl font-bold font-display text-white">
-              Need <span className="text-gradient">Help?</span>
+              Free Tech <span className="text-gradient">Support</span>
             </h1>
 
             <p className="text-gray-400 max-w-[36rem] mx-auto leading-relaxed">
               Submit a ticket and I'll get back to you within 24 - 48 hours. PC builds, networking,
-              streaming, gaming performance - you name it.
+              streaming, gaming performance - you name it. It's free, with no hidden fees.
             </p>
 
             {/* Tab bar */}
@@ -622,7 +603,7 @@ export default function TechSupport() {
                     </button>
                     <div
                       className={`transition-all duration-300 overflow-hidden ${
-                        isOpen ? 'max-h-[200px]' : 'max-h-0'
+                        isOpen ? 'max-h-[400px]' : 'max-h-0'
                       }`}
                     >
                       <p className="px-6 pb-5 text-gray-400 text-sm leading-relaxed">{item.a}</p>

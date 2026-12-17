@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
 import fs from 'fs'
-import { allPages, writeOgHtml, buildVersion } from './scripts/og-routes.mjs'
+import { allPages, writeOgHtml, buildVersion, sitemapXml } from './scripts/og-routes.mjs'
 
 /**
  * Link previews: GitHub Pages only serves real files, and crawlers (Discord,
@@ -26,6 +26,8 @@ function ogPages() {
       const pages = await allPages(__dirname)
       const version = buildVersion()
       for (const p of pages) writeOgHtml(out, base, p, version)
+      // For Google Search Console / Bing (public/robots.txt points here).
+      fs.writeFileSync(path.join(out, 'sitemap.xml'), sitemapXml(pages))
       // Handed to the screenshot step so both use the same list and version.
       fs.writeFileSync(path.join(__dirname, '.og-build.json'), JSON.stringify({ version, base, pages }))
     },

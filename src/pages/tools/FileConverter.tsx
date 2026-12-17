@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
+import { CONVERSIONS, conversion, seoFor, shortName } from '@/lib/seo';
 import {
   ArrowLeft, ArrowRightLeft, Upload, X, Download, Settings2, LoaderCircle, CircleCheck, CircleAlert,
   RotateCcw, Image as ImageIcon, Film, Music, FileText, FileSpreadsheet, Presentation, BookOpen,
@@ -87,8 +88,10 @@ function defaultOpts(kind: OptKind): Record<string, any> {
 const allTargets = (formats: FormatMap | null, ext: string) =>
   (formats?.[ext]?.targets || []).flatMap((t) => t.formats);
 
-function pickTarget(formats: FormatMap | null, ext: string, group: string | null): string {
+function pickTarget(formats: FormatMap | null, ext: string, group: string | null, want?: string): string {
   const list = allTargets(formats, ext);
+  // On a landing page like /tools/file-converter/jpg-to-png, use its format when this file can become it.
+  if (want && list.includes(want)) return want;
   const pref = (group && PREFERRED[group]) || [];
   return pref.find((f) => list.includes(f) && f !== ext) || list[0] || '';
 }
@@ -100,6 +103,9 @@ let keySeq = 0;
 // ---------------------------------------------------------------------------
 
 export default function FileConverter() {
+  const { pair: pairSlug } = useParams();
+  const pair = conversion(pairSlug);
+  const pairSeo = pair ? seoFor(`/tools/file-converter/${pair.slug}`) : null;
   const [formats, setFormats] = useState<FormatMap | null>(null);
   const [formatsError, setFormatsError] = useState<string | null>(null);
   const [items, setItems] = useState<Item[]>([]);
@@ -122,7 +128,7 @@ export default function FileConverter() {
     setItems((list) => list.map((it) => {
       if (it.to) return it;
       const group = formats[it.ext]?.group ?? null;
-      const to = pickTarget(formats, it.ext, group);
+      const to = pickTarget(formats, it.ext, group, pair?.to);
       return { ...it, group, to, opts: defaultOpts(optKind(group, it.ext, to)) };
     }));
   }, [formats]);
@@ -138,7 +144,7 @@ export default function FileConverter() {
     const added: Item[] = [...files].map((file) => {
       const ext = extOf(file.name);
       const group = formats?.[ext]?.group ?? null;
-      const to = formats ? pickTarget(formats, ext, group) : '';
+      const to = formats ? pickTarget(formats, ext, group, pair?.to) : '';
       return {
         key: `f${++keySeq}`, file, ext, group, to, opts: defaultOpts(optKind(group, ext, to)),
         status: 'idle', progress: null, stage: '', error: null, jobId: null, outName: null, size: null,
@@ -271,13 +277,25 @@ export default function FileConverter() {
               <ArrowRightLeft size={16} className="text-green-400" />
               <span className="text-sm text-gray-300 font-medium">Free Tool</span>
             </div>
-            <h1 className="font-display text-4xl sm:text-5xl font-bold">
-              <span className="text-gradient">File Converter</span>
-            </h1>
-            <p className="text-gray-400 max-w-[38rem] mx-auto leading-relaxed">
-              Video, audio, images, documents, spreadsheets, slides, ebooks, archives and fonts.
-              Drop your files in, pick a format, done. Free, no account needed.
-            </p>
+            {pair && pairSeo ? (
+              <>
+                <h1 className="font-display text-4xl sm:text-5xl font-bold">
+                  {shortName(pair.fromName)} to <span className="text-gradient">{shortName(pair.toName)}</span> Converter
+                </h1>
+                <p className="text-gray-400 max-w-[38rem] mx-auto leading-relaxed">{pairSeo.intro}</p>
+                {pairSeo.note && <p className="text-gray-400 max-w-[38rem] mx-auto leading-relaxed text-sm">{pairSeo.note}</p>}
+              </>
+            ) : (
+              <>
+                <h1 className="font-display text-4xl sm:text-5xl font-bold">
+                  Free <span className="text-gradient">File Converter</span>
+                </h1>
+                <p className="text-gray-400 max-w-[38rem] mx-auto leading-relaxed">
+                  Video, audio, images, documents, spreadsheets, slides, ebooks, archives and fonts.
+                  Drop your files in, pick a format, done. Free, no account needed.
+                </p>
+              </>
+            )}
           </div>
 
           {/* Drop zone */}
@@ -420,6 +438,29 @@ export default function FileConverter() {
               </div>
             </div>
           )}
+
+          {/* Popular conversions: one page each, so searches like "jpg to png" can find them */}
+          <div className="mt-14">
+            <div className="flex items-center gap-3 mb-6">
+              <div className="h-px flex-1 bg-white/5" />
+              <h2 className="text-xs font-bold tracking-widest text-purple-400 uppercase font-sans">Popular conversions</h2>
+              <div className="h-px flex-1 bg-white/5" />
+            </div>
+            <div className="flex flex-wrap justify-center gap-2">
+              {CONVERSIONS.map((c) => (
+                <Link
+                  key={c.slug}
+                  to={`/tools/file-converter/${c.slug}`}
+                  aria-current={c.slug === pair?.slug ? 'page' : undefined}
+                  className={`glass rounded-full px-3.5 py-1.5 text-sm transition-colors ${
+                    c.slug === pair?.slug ? 'text-white border-green-400/60' : 'text-gray-400 hover:text-white'
+                  }`}
+                >
+                  {shortName(c.fromName)} to {shortName(c.toName)}
+                </Link>
+              ))}
+            </div>
+          </div>
         </div>
       </section>
     </PageLayout>

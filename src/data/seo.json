@@ -1,0 +1,266 @@
+{
+  "_about": "What Google (and other search engines) see for each page: title, description, heading, intro text, questions and what kind of thing the page is (schema). Read by PageLayout (live site) and scripts/og-routes.mjs (the prebuilt HTML, sitemap.xml). Titles: lead with what people search for, keep under ~60 characters. Descriptions: under ~160. Everything here must be true. Never call the community a pack/squad.",
+  "site": {
+    "name": "TrueBeast",
+    "url": "https://truebeast.io",
+    "logo": "https://truebeast.io/assets/logos/tb.png",
+    "founder": "Kiernen Irons",
+    "sameAs": [
+      "https://www.youtube.com/@RealTrueBeast",
+      "https://discord.gg/Nk8vekY",
+      "https://x.com/TrueBeast_YT",
+      "https://www.instagram.com/truebeasttv/",
+      "https://www.tiktok.com/@realtruebeast",
+      "https://www.twitch.tv/realtruebeast"
+    ]
+  },
+  "noindex": ["account", "my-tickets", "ticket", "merch/track", "admin", "overlay", "rec", "meet/*", "games/puzzles/*", "cards/u/*"],
+  "noindexExcept": ["games/puzzles/new", "games/puzzles/groups"],
+  "pages": {
+    "": {
+      "title": "TrueBeast | Free Tools, Free Tech Support & Games",
+      "description": "Free file converter, YouTube downloader, meeting scheduler, QR code generator, multiplayer jigsaw puzzles and free tech support. No hidden fees, by Kiernen Irons.",
+      "h1": "TrueBeast",
+      "intro": "Free tools, free tech support and free games by Kiernen Irons (TrueBeast). Everything on this site is free to use: no hidden fees, no trials, no catch.",
+      "schema": "home"
+    },
+    "tools": {
+      "title": "Free Online Tools: File Converter, QR Codes & More | TrueBeast",
+      "description": "Free online tools with no sign-up: file converter, YouTube downloader, group meeting scheduler, QR code generator, resume builder and stream tools for OBS.",
+      "h1": "Free Online Tools",
+      "intro": "A toolkit of free web tools. No account, no subscription, no hidden fees. Convert files, save YouTube videos, find a meeting time, make QR codes, build a resume and set up your stream.",
+      "schema": "collection"
+    },
+    "tools/file-converter": {
+      "title": "Free File Converter: Images, Video, Audio, PDF | TrueBeast",
+      "description": "Convert JPG to PNG, HEIC to JPG, MP4 to MP3, Word to PDF and hundreds more formats online for free. No sign-up, no watermark, files up to 500 MB.",
+      "h1": "Free File Converter",
+      "intro": "Convert video, audio, images, documents, PDFs, spreadsheets, slides, ebooks, archives and fonts online. Drop your files in, pick a format and download. Free, no account, no watermark.",
+      "schema": "app",
+      "category": "MultimediaApplication",
+      "faq": [
+        { "q": "Is the file converter really free?", "a": "Yes. There's no paid version, no daily limit to unlock and no watermark. You can convert up to 500 MB per file." },
+        { "q": "Do I need to make an account?", "a": "No. Open the page, drop your files in and download the result." },
+        { "q": "What happens to my files?", "a": "They're converted on our server and deleted automatically after one hour. Nobody looks at them and they're never shared." },
+        { "q": "Can I convert lots of files at once?", "a": "Yes. Drop in as many as you like, pick a format for all of them and download them one by one or together as a .zip." },
+        { "q": "What formats are supported?", "a": "Images (JPG, PNG, WEBP, HEIC, AVIF, GIF, SVG, PSD and more), video (MP4, MOV, MKV, WEBM, AVI), audio (MP3, WAV, FLAC, M4A, OGG), Word, PDF, Excel, PowerPoint, EPUB, ZIP, RAR, 7Z and fonts." }
+      ]
+    },
+    "tools/youtube-downloader": {
+      "title": "Free YouTube Downloader: Save as MP4 or MP3 | TrueBeast",
+      "description": "Paste a YouTube link and save the video as MP4 or just the audio as MP3. Free, fast and no sign-up.",
+      "h1": "YouTube Downloader",
+      "intro": "Paste a YouTube link, pick MP4 video or MP3 audio, and download. Free, fast, no account needed. Only download videos you have the right to save.",
+      "schema": "app",
+      "category": "MultimediaApplication",
+      "faq": [
+        { "q": "Is it free?", "a": "Yes, completely. No sign-up and no paid tier." },
+        { "q": "Can I download just the audio?", "a": "Yes. Pick MP3 (or M4A) to save only the sound." },
+        { "q": "What quality can I get?", "a": "Up to 1080p video, depending on what the video was uploaded in." },
+        { "q": "Does it work on phones?", "a": "Yes, it runs in the browser on phones, tablets and computers. Nothing to install." }
+      ]
+    },
+    "meet": {
+      "title": "Free Group Meeting Scheduler: Find a Time That Works | TrueBeast",
+      "description": "Find the best time for a group meeting. Pick dates, share one link, everyone drags over when they're free and the best time shows up instantly. Free, no sign-up.",
+      "h1": "Find a time that works",
+      "intro": "A free group scheduling tool. Pick the days that might work, share the link, and everyone marks when they're free. The times that suit the most people light up. Works across time zones, no accounts needed.",
+      "schema": "app",
+      "category": "BusinessApplication",
+      "faq": [
+        { "q": "Do people need an account to answer?", "a": "No. They open the link, type their name and drag over the times they're free." },
+        { "q": "Does it handle different time zones?", "a": "Yes. Everyone sees the times in their own time zone, so friends in other countries can answer without doing maths." },
+        { "q": "Is it free?", "a": "Yes. No paid plan, no limits on how many people can answer." },
+        { "q": "Can I use it for specific dates or a normal week?", "a": "Both: pick exact dates (like a trip or an event) or days of the week (like a weekly game night)." }
+      ]
+    },
+    "tools/qr-generator": {
+      "title": "Free QR Code Generator with Logo & Colours | TrueBeast",
+      "description": "Make a custom QR code for free: your own colours, dot shapes and logo in the middle. Download as PNG or SVG. No sign-up, no watermark, codes never expire.",
+      "h1": "QR Code Generator",
+      "intro": "Create a QR code for a link, text, Wi-Fi, email and more. Change the colours and shapes, put your logo in the middle, and download it. Free, no account, no watermark.",
+      "schema": "app",
+      "category": "DesignApplication",
+      "faq": [
+        { "q": "Do the QR codes expire?", "a": "No. The code holds your link directly, so it keeps working forever. It doesn't go through our server." },
+        { "q": "Can I add my logo?", "a": "Yes. Upload an image and it's placed in the middle of the code." },
+        { "q": "Is it free for business use?", "a": "Yes. Use the codes on flyers, menus, cards, anything." }
+      ]
+    },
+    "tools/resume-builder": {
+      "title": "Free Resume Builder: Make a CV & Download PDF | TrueBeast",
+      "description": "Build a clean, professional resume or CV in minutes and download it as a PDF. Free templates, no sign-up, no watermark.",
+      "h1": "Resume Builder",
+      "intro": "Fill in your details, pick a template and download your resume as a PDF. Free, no account, no watermark.",
+      "schema": "app",
+      "category": "BusinessApplication"
+    },
+    "tools/multichat": {
+      "title": "MultiChat: Twitch, Kick & YouTube Chat in One OBS Overlay | TrueBeast",
+      "description": "Combine Twitch, Kick and YouTube live chat into one chat overlay or OBS dock. Free for streamers.",
+      "h1": "MultiChat",
+      "intro": "Merge Twitch, Kick and YouTube chat into one feed you can add to OBS as an overlay or a dock. Free.",
+      "schema": "app",
+      "category": "MultimediaApplication"
+    },
+    "tools/buttonboard": {
+      "title": "ButtonBoard: Free Stream Deck Alternative in Your Browser | TrueBeast",
+      "description": "Build your own stream control panel with buttons and hotkeys, right in the browser. A free alternative to a Stream Deck.",
+      "h1": "ButtonBoard",
+      "intro": "Build a customisable stream control panel with hotkey-triggered actions. Free, runs in your browser.",
+      "schema": "app",
+      "category": "MultimediaApplication"
+    },
+    "tools/socials-rotator": {
+      "title": "Socials Rotator: Animated Social Media Overlay for OBS | TrueBeast",
+      "description": "A free animated OBS overlay that cycles through your social media handles. Pick your style, copy the link into OBS.",
+      "h1": "Socials Rotator",
+      "intro": "An animated overlay for OBS that cycles through your social media handles. Free for streamers.",
+      "schema": "app",
+      "category": "MultimediaApplication"
+    },
+    "tools/ripple": {
+      "title": "Ripple: Post to Discord, Telegram & Bluesky at Once | TrueBeast",
+      "description": "Write one post and send it to Discord, Telegram and Bluesky at the same time. Free.",
+      "h1": "Ripple",
+      "intro": "Write once, post everywhere: Discord, Telegram and Bluesky at the same time. Free.",
+      "schema": "app",
+      "category": "SocialNetworkingApplication"
+    },
+    "tech-support": {
+      "title": "Free Tech Support: Get Help With Your PC, Free | TrueBeast",
+      "description": "Free tech support from a real person. Help with PC problems, slow computers, Wi-Fi, PC builds, gaming and streaming setups. Send a ticket, no fees, no catch.",
+      "h1": "Free Tech Support",
+      "intro": "Free computer help from a real person, not a bot and not a sales pitch. PC problems, slow computers, Wi-Fi and networking, PC builds, gaming performance and streaming setups. Send a ticket and get a reply within 24 to 48 hours. It's free, with no hidden fees.",
+      "schema": "service",
+      "faq": [
+        { "q": "Is the tech support really free?", "a": "Yes, 100%. No fees, no subscription, no \"first visit free\". I help people because I like helping people." },
+        { "q": "What can you help with?", "a": "Mostly PC, streaming and gaming tech: slow or crashing computers, Windows problems, Wi-Fi and networking, PC builds and upgrades, gaming performance, OBS and streaming setups, peripherals. If it's something else, reach out anyway: worst case I can point you in the right direction." },
+        { "q": "How do I check my ticket status?", "a": "Head to My Tickets and enter your ticket ID, or click the link in your confirmation." },
+        { "q": "What info should I include?", "a": "The more detail the better: your OS, hardware specs, what you've already tried, and any error messages you've seen." },
+        { "q": "How will you contact me?", "a": "By email, or Discord if you provide your username. Replies also appear on your ticket page." },
+        { "q": "Is this just for TrueBeast community members?", "a": "Anyone is welcome, though community members get bumped up the queue!" }
+      ]
+    },
+    "reviews": {
+      "title": "Free Tech Support Reviews | TrueBeast",
+      "description": "Read what people say about TrueBeast's free tech support, and leave your own review.",
+      "h1": "Reviews",
+      "intro": "Real reviews from people who got free tech support from TrueBeast.",
+      "schema": "page"
+    },
+    "games": {
+      "title": "Free Browser Games: Multiplayer Jigsaw Puzzles & More | TrueBeast",
+      "description": "Free games you can play in your browser: live multiplayer jigsaw puzzles with friends, Clout Clicker and live trading cards. Nothing to download.",
+      "h1": "Games",
+      "intro": "Free games that run in your browser. Nothing to download, nothing to pay.",
+      "schema": "collection"
+    },
+    "games/puzzles": {
+      "title": "Free Online Jigsaw Puzzles: Multiplayer With Friends | TrueBeast",
+      "description": "Play free online jigsaw puzzles with friends in real time. Turn any picture into a puzzle, share the link and solve it together. 50 to 1500 pieces, no download.",
+      "h1": "Jigsaw Puzzles",
+      "intro": "Free multiplayer jigsaw puzzles in your browser. Pick a picture or upload your own, choose 50 to 1500 pieces, share the link, and solve it together live with up to 30 people. Join a public lobby or play solo.",
+      "schema": "game",
+      "faq": [
+        { "q": "Is it free?", "a": "Yes. Making and playing puzzles is free. A free account unlocks extras like custom cursors, but you can play as a guest." },
+        { "q": "Can I make a puzzle from my own photo?", "a": "Yes. Upload any picture (or paste a link to one), crop it, pick the number of pieces and start." },
+        { "q": "How many people can play together?", "a": "Up to 30 players in one puzzle, all moving pieces at the same time." },
+        { "q": "Do I need to download anything?", "a": "No. It runs in your browser on computers, tablets and phones." },
+        { "q": "Can I play animated GIF puzzles?", "a": "Yes. Upload a GIF and the pieces keep moving while you solve it." }
+      ]
+    },
+    "games/puzzles/new": {
+      "title": "Make a Jigsaw Puzzle From Any Picture, Free | TrueBeast",
+      "description": "Turn your own photo or any picture into an online jigsaw puzzle in seconds. Pick the pieces, share the link, play with friends. Free.",
+      "h1": "Create a puzzle",
+      "intro": "Upload a photo or pick one from the gallery, choose how many pieces, and get a link to share. Free.",
+      "schema": "game"
+    },
+    "games/puzzles/groups": {
+      "title": "Jigsaw Puzzle Groups for Friends & Discord Servers | TrueBeast",
+      "description": "Make a puzzle group for your friends, Discord server or stream community and keep all your puzzles in one place. Free.",
+      "h1": "Puzzle groups",
+      "intro": "Puzzle together with your friends, Discord server or community.",
+      "schema": "page"
+    },
+    "games/clout-clicker": {
+      "title": "Clout Clicker: Free Idle Clicker Game | TrueBeast",
+      "description": "A free idle clicker game in your browser. Click, upgrade and grow your clout.",
+      "h1": "Clout Clicker",
+      "intro": "A free idle clicker game you can play right in your browser.",
+      "schema": "game"
+    },
+    "giveaways": {
+      "title": "Free Giveaways: Win Gaming Gear & Games | TrueBeast",
+      "description": "Free TrueBeast giveaways: gaming keyboards, microphones, Game Pass and more. See what's up for grabs and enter in seconds. Free to enter.",
+      "h1": "Giveaways",
+      "intro": "Free giveaways from TrueBeast. Past prizes include a mechanical gaming keyboard, a Blue Yeti microphone, Xbox Game Pass Ultimate and Steam games. Free to enter.",
+      "schema": "page"
+    },
+    "merch": {
+      "title": "TrueBeast Merch: Official Hoodies & Apparel",
+      "description": "Official TrueBeast merch: hoodies and more, made to order and shipped to your door. Track your order without an account.",
+      "h1": "TrueBeast Merch",
+      "intro": "Official TrueBeast merch, made to order and shipped to your door.",
+      "schema": "page"
+    },
+    "schedule": {
+      "title": "RealTrueBeast Twitch Stream Schedule | TrueBeast",
+      "description": "Live countdown to RealTrueBeast's next Twitch stream. Sun, Tue, Thu at 7:00 PM Dublin time.",
+      "h1": "Stream Schedule",
+      "intro": "When RealTrueBeast goes live on Twitch next.",
+      "schema": "page"
+    },
+    "cards": {
+      "title": "Live Trading Cards Leaderboard | TrueBeast",
+      "description": "Collect trading cards while watching RealTrueBeast live on Twitch. See the top collectors.",
+      "h1": "Card Leaderboard",
+      "intro": "The top trading card collectors from RealTrueBeast's streams.",
+      "schema": "page"
+    }
+  },
+  "converter": {
+    "_about": "Landing pages /tools/file-converter/<from>-to-<to>, one per popular search. {A}/{B} = the format names below. The build checks each against convert-server/formats.js and drops any the converter can't do.",
+    "title": "{A} to {B} Converter: Free, Online, No Sign-Up | TrueBeast",
+    "description": "Convert {A} to {B} online for free. Drop your {A} files in and download {B} in seconds. No sign-up, no watermark, up to 500 MB, files deleted after an hour.",
+    "h1": "{A} to {B} Converter",
+    "intro": "Convert {A} files to {B} online, free. Drop your files in, check the format says {B}, and hit Convert. No account, no watermark, and your files are deleted from our server after one hour.",
+    "names": {
+      "jpg": "JPG", "png": "PNG", "webp": "WEBP", "heic": "HEIC", "avif": "AVIF", "gif": "GIF", "svg": "SVG", "ico": "ICO", "bmp": "BMP", "tiff": "TIFF", "psd": "PSD",
+      "mp4": "MP4", "mov": "MOV", "mkv": "MKV", "webm": "WEBM", "avi": "AVI", "wmv": "WMV",
+      "mp3": "MP3", "wav": "WAV", "m4a": "M4A", "flac": "FLAC", "ogg": "OGG", "aac": "AAC", "opus": "OPUS", "m4r": "M4R (iPhone ringtone)",
+      "pdf": "PDF", "docx": "Word (DOCX)", "doc": "DOC", "odt": "ODT", "txt": "TXT", "html": "HTML", "md": "Markdown", "epub": "EPUB",
+      "xlsx": "Excel (XLSX)", "csv": "CSV", "pptx": "PowerPoint (PPTX)",
+      "zip": "ZIP", "rar": "RAR", "7z": "7Z",
+      "ttf": "TTF", "otf": "OTF", "woff2": "WOFF2"
+    },
+    "notes": {
+      "heic-to-jpg": "HEIC is the format iPhones save photos in. Many websites and Windows apps can't open it, so converting to JPG makes your photos work everywhere.",
+      "heic-to-png": "HEIC is the format iPhones save photos in. PNG keeps every detail and opens anywhere.",
+      "webp-to-jpg": "Saved an image from a website and got a .webp file? Convert it to JPG so it opens in every app.",
+      "webp-to-png": "Saved an image from a website and got a .webp file? Convert it to PNG to keep transparency and open it anywhere.",
+      "jpg-to-png": "PNG is lossless, so the converted image won't lose any more quality, and it's what many editors and upload forms ask for.",
+      "png-to-jpg": "JPG files are much smaller than PNG, which makes them better for sharing, email and upload size limits.",
+      "mp4-to-mp3": "Pull just the audio out of a video: music, a podcast, a voice memo. Choose the bitrate under Options.",
+      "mp4-to-gif": "Turn a short clip into a GIF. Pick the width and frames per second under Options to keep the file small.",
+      "mov-to-mp4": "iPhones and Macs record MOV files. MP4 plays on everything, including Windows, Android and most websites.",
+      "docx-to-pdf": "Turn a Word document into a PDF that looks the same on every device, ready to email or print.",
+      "pdf-to-docx": "Turn a PDF into a Word document you can edit.",
+      "pdf-to-jpg": "Each page of the PDF becomes its own JPG image. Several pages download together as a .zip.",
+      "pdf-to-png": "Each page of the PDF becomes its own PNG image. Several pages download together as a .zip.",
+      "png-to-ico": "Make a favicon or a Windows icon from any PNG.",
+      "mp3-to-m4r": "M4R is the iPhone ringtone format. Convert a song, then add it to your iPhone as a ringtone."
+    },
+    "pairs": [
+      "jpg-to-png", "png-to-jpg", "webp-to-png", "webp-to-jpg", "heic-to-jpg", "heic-to-png", "png-to-webp", "jpg-to-webp",
+      "avif-to-jpg", "avif-to-png", "png-to-ico", "jpg-to-pdf", "png-to-pdf", "svg-to-png", "svg-to-jpg", "gif-to-mp4", "psd-to-png",
+      "bmp-to-jpg", "tiff-to-jpg",
+      "mp4-to-mp3", "mp4-to-gif", "mov-to-mp4", "mkv-to-mp4", "webm-to-mp4", "avi-to-mp4", "wmv-to-mp4", "mp4-to-wav", "webm-to-mp3",
+      "wav-to-mp3", "m4a-to-mp3", "flac-to-mp3", "ogg-to-mp3", "aac-to-mp3", "opus-to-mp3", "mp3-to-wav", "mp3-to-m4r",
+      "docx-to-pdf", "pdf-to-docx", "pdf-to-jpg", "pdf-to-png", "pdf-to-txt", "doc-to-docx", "doc-to-pdf", "odt-to-docx", "md-to-pdf", "html-to-pdf", "epub-to-pdf",
+      "xlsx-to-pdf", "xlsx-to-csv", "csv-to-xlsx", "pptx-to-pdf",
+      "rar-to-zip", "7z-to-zip", "ttf-to-woff2", "otf-to-ttf"
+    ]
+  }
+}

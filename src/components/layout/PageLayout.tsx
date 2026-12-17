@@ -9,6 +9,9 @@ import { useSiteSettings } from '@/lib/siteSettings';
 import { usePrefs } from '@/lib/prefs';
 import Footer from '@/components/layout/Footer';
 import Navigation from '@/components/layout/Navigation';
+import { useLocation } from 'react-router-dom';
+import SeoFaq from '@/components/seo/SeoFaq';
+import { seoFor, isNoindex, SITE_URL } from '@/lib/seo';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -21,6 +24,25 @@ interface PageLayoutProps {
   description?: string;
   /** Set to false to hide the footer (e.g. on full-screen tool pages). */
   showFooter?: boolean;
+  /** Set to false when the page shows its own questions list (src/data/seo.json `faq`). */
+  faq?: boolean;
+}
+
+/** Sets <link rel=canonical> and <meta name=robots> on the tags the prebuilt HTML already has (or adds them), so there's never two. */
+function useSearchTags(pathname: string) {
+  useEffect(() => {
+    const path = pathname.replace(/\/+$/, '');
+    let link = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (!link) { link = document.createElement('link'); link.rel = 'canonical'; document.head.appendChild(link); }
+    link.href = `${SITE_URL}${path}/`;
+    // The prebuilt HTML's description; Helmet adds the live one (data-rh), so keep just that.
+    document.head.querySelectorAll('meta[name="description"]:not([data-rh])').forEach((m) => m.remove());
+    let robots = document.head.querySelector<HTMLMetaElement>('meta[name="robots"]');
+    if (isNoindex(pathname)) {
+      if (!robots) { robots = document.createElement('meta'); robots.name = 'robots'; document.head.appendChild(robots); }
+      robots.content = 'noindex';
+    } else robots?.remove();
+  }, [pathname]);
 }
 
 // ---------------------------------------------------------------------------
@@ -34,7 +56,14 @@ export default function PageLayout({
   title = 'TrueBeast',
   description = 'Gaming, content creation, and community - TrueBeast by Kiernen Irons.',
   showFooter = true,
+  faq = true,
 }: PageLayoutProps) {
+  // Search text from src/data/seo.json wins over the page's own title/description.
+  const { pathname } = useLocation();
+  const seo = seoFor(pathname);
+  if (seo) { title = seo.title; description = seo.description; }
+  useSearchTags(pathname);
+
   // Big-screen UI scaling (see "Big-screen scaling" in globals.css).
   useLayoutEffect(() => {
     document.documentElement.classList.add('site-scale');
@@ -76,6 +105,7 @@ export default function PageLayout({
       <main className="flex-1 pt-16">
         {newYearCountdown && <NewYearCountdown />}
         {children}
+        {faq && seo?.faq && <SeoFaq items={seo.faq} />}
       </main>
 
       {showFooter && <Footer />}

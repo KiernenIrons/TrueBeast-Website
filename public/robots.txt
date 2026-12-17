@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /overlay/
+Disallow: /rec/
+Disallow: /account
+Disallow: /my-tickets
+Disallow: /__ytdl/
+
+Sitemap: https://truebeast.io/sitemap.xml
