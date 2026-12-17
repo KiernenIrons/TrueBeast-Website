@@ -47,6 +47,8 @@ export type EngineEvent =
 
 const ROT: [number, number, number, number][] = [[1, 0, 0, 1], [0, 1, -1, 0], [-1, 0, 0, -1], [0, -1, 1, 0]];
 const BTN: MouseButton[] = ['left', 'middle', 'right'];
+/** touch edge panning: dead oval in the middle (fraction of the way from centre to edge), full speed from TOUCH_PAN_FULL out */
+const TOUCH_PAN_DEAD = 0.35, TOUCH_PAN_FULL = 0.85;
 
 function modHeld(m: Modifier, e: { shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey?: boolean }) {
   return m === 'shift' ? e.shiftKey : m === 'ctrl' ? (e.ctrlKey || !!e.metaKey) : m === 'alt' ? e.altKey : false;
@@ -1180,19 +1182,27 @@ export class PuzzleEngine {
       if (this.drag) this.dragTo(...this.screenToWorld(this.pointer.x, this.pointer.y));
       active = true;
     }
-    // carrying a piece towards the screen edge slides the table along with it.
-    // Touch: on by default (s.touch.edgePan), wide zone since a finger covers the piece, and
-    // only once the piece has actually been moved, so picking one up near the edge doesn't scroll.
-    // Mouse: the "Edge scrolling" setting, narrow zone. Speed ramps up the closer to the edge.
+    // carrying a piece away from the middle slides the table along with it.
+    // Touch (on by default, s.touch.edgePan; only once the piece has actually moved, so picking one
+    // up doesn't scroll): 360°. A dead oval in the middle of the screen (TOUCH_PAN_DEAD of the way
+    // to each edge); outside it the table moves in the exact direction of the finger from the
+    // centre, easing in (k^1.5) and reaching full speed at TOUCH_PAN_FULL, a bit before the edge.
+    // Mouse: the "Edge scrolling" setting, a 40px band along each edge.
     const touchDrag = !!this.drag && this.touches.has(this.drag.pointerId);
     if (this.drag && (touchDrag ? s.touch.edgePan && this.drag.moved : s.controls.moveOnEdge)) {
       const { x, y } = this.pointer;
-      const m = touchDrag ? Math.max(60, Math.min(130, Math.min(this.cssW, this.cssH) * 0.2)) : 40;
-      const maxSp = touchDrag ? 1000 : 900; // screen px per second at the very edge
-      // touch eases in (k^1.5): gentle just inside the zone, full speed at the edge
-      const ramp = (d: number) => { const k = Math.min(1, Math.max(0, (m - d) / m)); return touchDrag ? k * Math.sqrt(k) : k; };
-      const ex = x < m ? -ramp(x) : x > this.cssW - m ? ramp(this.cssW - x) : 0;
-      const ey = y < m ? -ramp(y) : y > this.cssH - m ? ramp(this.cssH - y) : 0;
+      let ex = 0, ey = 0;
+      if (touchDrag) {
+        const hx = this.cssW / 2, hy = this.cssH / 2, dx = x - hx, dy = y - hy;
+        const r = Math.hypot(dx / hx, dy / hy), len = Math.hypot(dx, dy);
+        const k = Math.min(1, Math.max(0, (r - TOUCH_PAN_DEAD) / (TOUCH_PAN_FULL - TOUCH_PAN_DEAD)));
+        if (k > 0 && len > 0) { const sp = k * Math.sqrt(k); ex = dx / len * sp; ey = dy / len * sp; }
+      } else {
+        const m = 40, ramp = (d: number) => Math.min(1, Math.max(0, (m - d) / m));
+        ex = x < m ? -ramp(x) : x > this.cssW - m ? ramp(this.cssW - x) : 0;
+        ey = y < m ? -ramp(y) : y > this.cssH - m ? ramp(this.cssH - y) : 0;
+      }
+      const maxSp = touchDrag ? 1000 : 900; // screen px per second at full speed
       if (ex || ey) {
         this.cam.x += ex * maxSp * dt / this.cam.zoom; this.cam.y += ey * maxSp * dt / this.cam.zoom;
         this.camAnim = null; this.wheelZoom = null;
