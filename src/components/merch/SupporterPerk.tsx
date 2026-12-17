@@ -7,7 +7,7 @@ import { useSupporterOffers, useSupporterMe, connectTwitch, bestPct } from '@/li
 const BACK_MSG: Record<string, [boolean, string]> = {
   ok: [true, 'Twitch connected and your sub is verified. Your supporter discount is applied in your cart.'],
   notsub: [false, 'Twitch connected, but we couldn\'t find a sub to TrueBeast on that account.'],
-  taken: [false, 'That Twitch account is already connected to a different TrueBeast account.'],
+  taken: [false, 'That Twitch account belongs to a different TrueBeast account. Each Twitch account can only be used on one.'],
   cancelled: [false, 'Twitch connection cancelled.'],
   expired: [false, 'That took too long. Try connecting again.'],
   error: [false, 'Something went wrong connecting Twitch. Try again.'],

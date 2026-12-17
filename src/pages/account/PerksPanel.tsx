@@ -9,14 +9,15 @@ const API = import.meta.env.VITE_RECORDER_API || 'https://truebeast-beast-bot.fl
 
 interface PerkCode { productId: string; title: string; handle: string; image: string | null; pct: number; code: string; price: string; after: string; currency: string }
 interface Me {
-  ready: boolean; email: string; connected: boolean;
+  ready: boolean; canConnect?: boolean; email: string; connected: boolean;
   twitchLogin?: string; active?: boolean; tier?: number; checkedAt?: string; codes?: PerkCode[];
 }
 
 const BACK_MSG: Record<string, [boolean, string]> = {
   ok: [true, 'Twitch connected and your sub is verified. Your codes are below.'],
   notsub: [false, 'Twitch connected, but we couldn\'t find a sub to TrueBeast on that account. Subscribe on Twitch, then press Check again.'],
-  taken: [false, 'That Twitch account is already connected to a different TrueBeast account.'],
+  linked: [true, 'Twitch connected. Supporter discounts aren\'t switched on yet; your sub gets checked automatically as soon as they are.'],
+  taken: [false, 'That Twitch account belongs to a different TrueBeast account. Each Twitch account can only be used on one TrueBeast account. If you moved accounts, open a support ticket.'],
   cancelled: [false, 'Twitch connection cancelled.'],
   expired: [false, 'That took too long. Press Connect Twitch again.'],
   error: [false, 'Something went wrong connecting Twitch. Try again.'],
@@ -47,7 +48,7 @@ function CodeRow({ c }: { c: PerkCode }) {
 }
 
 export default function PerksPanel() {
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const [me, setMe] = useState<Me | null>(null);
   const [err, setErr] = useState('');
   const [note, setNote] = useState<[boolean, string] | null>(null);
@@ -81,7 +82,7 @@ export default function PerksPanel() {
   };
   const connect = () => act(async () => { const { url } = await call<{ url: string }>('/connect', true); window.location.href = url; });
   const recheck = () => act(async () => { const m = await call<Me>('/recheck', true); setMe(m); setNote(m.active ? [true, 'Sub verified.'] : [false, 'Still no sub found on that Twitch account.']); });
-  const disconnect = () => { if (window.confirm('Disconnect Twitch? Your supporter codes stop working.')) act(async () => setMe(await call<Me>('/disconnect', true))); };
+  const disconnect = () => { if (window.confirm('Disconnect Twitch? Your supporter codes stop working. That Twitch account stays tied to this TrueBeast account, so you can reconnect it here later but not on another account.')) act(async () => setMe(await call<Me>('/disconnect', true))); };
 
   if (!user) return <p className="text-sm text-gray-400">Sign in to see your supporter perks.</p>;
 
@@ -105,25 +106,31 @@ export default function PerksPanel() {
       {!me ? (
         !err && <p className="text-sm text-gray-400 flex gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Loading…</p>
       ) : !me.connected ? (
-        me.ready ? (
-          <div>
-            <button type="button" onClick={connect} disabled={busy} className="btn-primary rounded-xl"><Twitch className="w-4 h-4" /> Connect Twitch</button>
-            <p className="text-xs text-gray-500 mt-2">We only see your Twitch name and whether you&apos;re subscribed to TrueBeast.</p>
-          </div>
-        ) : <p className="text-sm text-gray-400">Supporter perks are coming soon. Check back shortly!</p>
+        <div>
+          <button type="button" onClick={connect} disabled={busy || !me.canConnect} className="btn-primary rounded-xl disabled:opacity-50"><Twitch className="w-4 h-4" /> Connect Twitch</button>
+          <p className="text-xs text-gray-500 mt-2">
+            {me.canConnect
+              ? <>We only see your Twitch name and whether you&apos;re subscribed to TrueBeast. A Twitch account can only be connected to one TrueBeast account.</>
+              : <>Connecting Twitch opens soon. Check back shortly!</>}
+          </p>
+          {!me.canConnect && isAdmin && (
+            <p className="text-xs text-orange-200 mt-2">Admin: this turns on once the Twitch app is saved in <Link to="/admin#store" className="underline">Admin → Store → Supporters</Link>.</p>
+          )}
+        </div>
       ) : (
         <>
           <div className="glass rounded-2xl p-4 flex flex-wrap items-center gap-3 text-sm">
             <Twitch className="w-4 h-4 text-violet-300" />
             <span className="text-white font-semibold">{me.twitchLogin}</span>
-            <span className={me.active ? 'text-orange-300' : 'text-gray-400'}>{me.active ? `Tier ${me.tier} subscriber` : 'Not subscribed right now'}</span>
+            <span className={me.active ? 'text-orange-300' : 'text-gray-400'}>{!me.ready ? 'Connected' : me.active ? `Tier ${me.tier} subscriber` : 'Not subscribed right now'}</span>
             <div className="ml-auto flex gap-2">
-              <button type="button" onClick={recheck} disabled={busy} className="btn-secondary rounded-xl !py-1.5 text-sm"><RefreshCw className={`w-4 h-4 ${busy ? 'animate-spin' : ''}`} /> Check again</button>
+              {me.ready && <button type="button" onClick={recheck} disabled={busy} className="btn-secondary rounded-xl !py-1.5 text-sm"><RefreshCw className={`w-4 h-4 ${busy ? 'animate-spin' : ''}`} /> Check again</button>}
               <button type="button" onClick={disconnect} disabled={busy} className="btn-secondary rounded-xl !py-1.5 text-sm">Disconnect</button>
             </div>
           </div>
 
-          {me.active && (me.codes?.length ? (
+          {!me.ready && <p className="text-sm text-gray-400">Supporter discounts aren&apos;t switched on yet. Your sub gets checked automatically as soon as they are, and your codes show up here.</p>}
+          {me.ready && me.active && (me.codes?.length ? (
             <>
               <div className="flex flex-col gap-3">{me.codes.map((c) => <CodeRow key={c.productId} c={c} />)}</div>
               <div className="glass rounded-2xl p-4 text-sm text-gray-300">
@@ -133,7 +140,7 @@ export default function PerksPanel() {
               </div>
             </>
           ) : <p className="text-sm text-gray-400">No supporter discounts on merch right now. Check back soon!</p>)}
-          {!me.active && <p className="text-sm text-gray-400">Subscribe to TrueBeast on Twitch, then press Check again to get your codes.</p>}
+          {me.ready && !me.active && <p className="text-sm text-gray-400">Subscribe to TrueBeast on Twitch, then press Check again to get your codes.</p>}
         </>
       )}
     </div>

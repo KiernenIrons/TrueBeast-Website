@@ -14,7 +14,8 @@ interface AdminView {
   storeConnected: boolean; error: string; missingScopes: string[];
   twitch: { appSet: boolean; clientId: string; channel: string; connected: boolean; redirectUri: string };
   shipping: string; currency: string; items: Item[];
-  supporters: { twitchLogin: string; active: boolean; tier: number; codes: number; checkedAt?: string }[];
+  supporters: { twitchId: string; twitchLogin: string; active: boolean; tier: number; codes: number; checkedAt?: string }[];
+  locked?: { twitchId: string; twitchLogin: string }[];
 }
 
 const TIERS: { k: Tier; label: string }[] = [{ k: 't1', label: 'Tier 1' }, { k: 't2', label: 'Tier 2' }, { k: 't3', label: 'Tier 3' }];
@@ -68,6 +69,12 @@ export default function SupportersSection({ canConnect }: { canConnect: boolean 
     try { const v = await fn(); if (v) take(v); setMsg(ok); }
     catch (e) { setErr(e instanceof Error ? e.message : 'Something went wrong.'); }
     finally { setBusy(false); }
+  };
+  const unlock = (twitchId: string, login: string, connected: boolean) => {
+    const q = connected
+      ? `Disconnect ${login} and unlock it? Their codes stop working, and any TrueBeast account can connect that Twitch account afterwards.`
+      : `Unlock ${login}? Any TrueBeast account can connect it afterwards.`;
+    if (window.confirm(q)) run(() => call<AdminView>('/admin/unlock', { twitchId }), `${login} unlocked.`);
   };
 
   if (!view) {
@@ -212,8 +219,26 @@ export default function SupportersSection({ canConnect }: { canConnect: boolean 
                 <span className="text-white font-medium">{s.twitchLogin}</span>
                 <span className={s.active ? 'text-orange-300' : 'text-gray-500'}>{s.active ? `Tier ${s.tier} sub` : 'Not subscribed'}</span>
                 <span className="text-gray-500">{s.codes} code{s.codes === 1 ? '' : 's'}</span>
+                <button type="button" disabled={busy} onClick={() => unlock(s.twitchId, s.twitchLogin, true)} className="ml-auto text-xs text-gray-400 hover:text-white">Disconnect &amp; unlock</button>
               </div>
             ))}
+          </div>
+        )}
+        <p className="text-xs text-gray-500 mt-3">
+          Each Twitch account is locked to the first TrueBeast account that connects it, even after it disconnects, so one sub can&apos;t be shared
+          between accounts. Unlock one only if someone genuinely moved accounts.
+        </p>
+        {!!view.locked?.length && (
+          <div className="mt-3">
+            <p className="text-sm text-gray-300 mb-1">Disconnected but still locked</p>
+            <div className="divide-y divide-white/10">
+              {view.locked.map((l) => (
+                <div key={l.twitchId} className="py-2 flex items-center gap-3 text-sm">
+                  <span className="text-white">{l.twitchLogin}</span>
+                  <button type="button" disabled={busy} onClick={() => unlock(l.twitchId, l.twitchLogin, false)} className="ml-auto text-xs text-gray-400 hover:text-white">Unlock</button>
+                </div>
+              ))}
+            </div>
           </div>
         )}
       </section>

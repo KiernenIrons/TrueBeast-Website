@@ -44,12 +44,22 @@ let st = {
     shipping: '0',
     items: {},  // productId -> { t1, t2, t3 } percentages
     users: {},  // uid -> { email, twitchId, twitchLogin, tier, active, checkedAt, customerId, codes: { productId: { code, id, pct } } }
+    // twitchId -> { uid, login }. A Twitch account stays locked to the first TrueBeast account that
+    // connected it, even after Disconnect, so one sub can't be passed around several accounts.
+    // Only an admin can unlock one (Admin → Store → Supporters).
+    claims: {},
 };
 
 // ── State ────────────────────────────────────────────────────────────────────
 async function load() {
     try { st = { ...st, ...JSON.parse(await fsp.readFile(FILE, 'utf8')) }; } catch { /* first run */ }
     if (!st.secret) { st.secret = crypto.randomBytes(32).toString('hex'); await save(); }
+    st.claims = st.claims || {};
+    let added = false;
+    for (const [uid, u] of Object.entries(st.users)) {
+        if (u.twitchId && !st.claims[u.twitchId]) { st.claims[u.twitchId] = { uid, login: u.twitchLogin }; added = true; }
+    }
+    if (added) await save();
 }
 let saving = Promise.resolve();
 function save() {
@@ -290,7 +300,7 @@ async function syncEveryone(alsoRecheck) {
 // ── What each side sees ──────────────────────────────────────────────────────
 async function meView(who) {
     const u = st.users[who.uid];
-    const base = { ready: broadcasterReady() && isConnected(), email: who.email };
+    const base = { ready: broadcasterReady() && isConnected(), canConnect: twitchReady(), email: who.email };
     if (!u) return { ...base, connected: false };
     let codes = [];
     try {
@@ -314,7 +324,9 @@ async function adminView() {
         twitch: { appSet: twitchReady(), clientId: st.twitch.clientId, channel: st.twitch.broadcasterLogin || '', connected: broadcasterReady(), redirectUri: REDIRECT_URI },
         shipping: st.shipping, currency: info?.currency || 'EUR',
         items: (info?.items || []).map(i => ({ ...i, price: money(i.price), cost: i.cost === null ? null : money(i.cost), pcts: st.items[i.productId] || {} })),
-        supporters: Object.values(st.users).map(u => ({ twitchLogin: u.twitchLogin, active: !!u.active, tier: u.tier || 0, codes: Object.keys(u.codes || {}).length, checkedAt: u.checkedAt })),
+        supporters: Object.values(st.users).map(u => ({ twitchId: u.twitchId, twitchLogin: u.twitchLogin, active: !!u.active, tier: u.tier || 0, codes: Object.keys(u.codes || {}).length, checkedAt: u.checkedAt })),
+        // Locked to an account that has since disconnected them.
+        locked: Object.entries(st.claims).filter(([tid, c]) => st.users[c.uid]?.twitchId !== tid).map(([tid, c]) => ({ twitchId: tid, twitchLogin: c.login })),
     };
 }
 
@@ -360,14 +372,23 @@ async function handleSupportersHttp(req, res, url) {
                 syncEveryone(true).catch(() => {});
                 return back('channel');
             }
-            const taken = Object.entries(st.users).find(([uid, u]) => u.twitchId === me.id && uid !== s.u);
-            if (taken) return back('taken');
+            // One Twitch account per TrueBeast account, for good (see st.claims).
+            const claim = st.claims[me.id];
+            const usedNow = Object.entries(st.users).find(([uid, u]) => u.twitchId === me.id && uid !== s.u);
+            if ((claim && claim.uid !== s.u) || usedNow) return back('taken');
             const prev = st.users[s.u];
             const email = pendingEmail.get(s.u) || prev?.email;
             if (!email) return back('expired');
             pendingEmail.delete(s.u);
+            // Switching to a different Twitch account: drop the old one's codes first.
+            if (prev?.twitchId && prev.twitchId !== me.id) {
+                for (const c of Object.values(prev.codes || {})) await deleteCode(c).catch(() => {});
+                prev.codes = {}; prev.active = false; prev.tier = 0;
+            }
+            st.claims[me.id] = { uid: s.u, login: me.name };
             st.users[s.u] = { ...(prev || {}), email, twitchId: me.id, twitchLogin: me.name, codes: prev?.codes || {} };
             await save();
+            if (!broadcasterReady()) return back('linked'); // checked automatically once Kiernen connects the channel
             try { await recheck(s.u); } catch (e) { console.error('[Supporters] first check failed:', e.message); }
             return back(st.users[s.u].active ? 'ok' : 'notsub');
         }
@@ -443,6 +464,19 @@ async function handleSupportersHttp(req, res, url) {
                 const q = new URLSearchParams({ client_id: st.twitch.clientId, redirect_uri: REDIRECT_URI, response_type: 'code', scope: 'channel:read:subscriptions', state: makeState({ k: 'b' }), force_verify: 'true' });
                 return send(res, 200, { url: `https://id.twitch.tv/oauth2/authorize?${q}` });
             }
+            if (p === '/admin/unlock' && req.method === 'POST') {
+                // Frees a Twitch account so a different TrueBeast account can connect it (disconnects it if connected).
+                const tid = String(body.twitchId || '');
+                if (!st.claims[tid]) return send(res, 404, { error: 'That Twitch account isn\'t locked.' });
+                for (const [uid, u] of Object.entries(st.users)) {
+                    if (u.twitchId !== tid) continue;
+                    for (const c of Object.values(u.codes || {})) await deleteCode(c).catch(() => {});
+                    delete st.users[uid];
+                }
+                delete st.claims[tid];
+                await save();
+                return send(res, 200, await adminView());
+            }
             if (p === '/admin/recheck' && req.method === 'POST') {
                 syncEveryone(true).catch(() => {});
                 return send(res, 200, { ok: true });
@@ -462,7 +496,7 @@ async function handleSupportersHttp(req, res, url) {
             return send(res, 200, await meView(who));
         }
         if (p === '/connect' && req.method === 'POST') {
-            if (!broadcasterReady()) return send(res, 400, { error: 'Supporter perks aren\'t switched on yet. Check back soon!' });
+            if (!twitchReady()) return send(res, 400, { error: 'Twitch connecting isn\'t switched on yet. Check back soon!' });
             // The email stays here (not in the state Twitch sees).
             pendingEmail.set(who.uid, who.email);
             if (pendingEmail.size > 2000) pendingEmail.clear();
