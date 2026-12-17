@@ -16,9 +16,15 @@ concurrency:
   group: "pages"
   cancel-in-progress: false
 
+# One job, two deploys, so the site is live as fast as possible:
+#   1. build → deploy straight away, with the link preview pictures from the last run (cache)
+#   2. take fresh preview screenshots → deploy again with them
 jobs:
-  build:
+  deploy:
     runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -27,21 +33,31 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: 'npm'
+
+      - name: Restore node_modules
+        id: modules
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: modules-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
 
       - name: Install dependencies
+        if: steps.modules.outputs.cache-hit != 'true'
         run: npm ci
 
+      # Same as `npm run build` (tsc && vite build), but the type check runs alongside the build.
       - name: Build
-        run: npm run build
+        run: |
+          npx tsc & TSC=$!
+          npx vite build
+          wait $TSC
 
-      # Link previews: screenshot every page (App.tsx routes + merch products) into dist/og/.
-
-      - name: Link preview screenshots
-        run: node scripts/og-screenshots.mjs
-        continue-on-error: true
-        env:
-          CHROME_PATH: /usr/bin/google-chrome
+      - name: Restore last link previews
+        uses: actions/cache/restore@v4
+        with:
+          path: dist/og
+          key: og-${{ github.run_id }}
+          restore-keys: og-
 
       - name: Fill in any missing previews
         run: |
@@ -53,18 +69,49 @@ jobs:
       - name: Setup Pages
         uses: actions/configure-pages@v5
 
-      - name: Upload artifact
+      - name: Upload site
         uses: actions/upload-pages-artifact@v3
         with:
           path: dist
+          name: site
 
-  deploy:
-    needs: build
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Deploy to GitHub Pages
+      - name: Deploy site
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: site
+
+      # ── The site is live. Now refresh the link previews. ──
+
+      - name: Link preview screenshots
+        id: shots
+        run: node scripts/og-screenshots.mjs
+        continue-on-error: true
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+
+      - name: Fill in any missing previews (again)
+        run: |
+          for slug in $(node -e "for (const p of require('./.og-build.json').pages) if (!p.image) console.log(p.slug)"); do
+            [ -f "dist/og/$slug.jpg" ] || cp public/assets/images/og-image.png "dist/og/$slug.jpg"
+          done
+
+      - name: Save link previews for next time
+        if: steps.shots.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: dist/og
+          key: og-${{ github.run_id }}
+
+      - name: Upload site with fresh previews
+        if: steps.shots.outcome == 'success'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+          name: site-previews
+
+      - name: Deploy site with fresh previews
+        if: steps.shots.outcome == 'success'
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: site-previews

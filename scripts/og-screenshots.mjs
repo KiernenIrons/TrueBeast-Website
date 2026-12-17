@@ -49,28 +49,47 @@ const chrome = process.env.CHROME_PATH
       '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find((p) => fs.existsSync(p));
 if (!chrome) throw new Error('No Chrome found: set CHROME_PATH');
 
-const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox', '--hide-scrollbars'] });
-const page = await browser.newPage();
-await page.setViewport({ width: 1200, height: 630, deviceScaleFactor: 1.5 });
-await page.evaluateOnNewDocument(() => {
-  localStorage.setItem('tb-theme', 'dark');
-  localStorage.setItem('tb-perf', 'fast');
-});
+// One browser per worker: background tabs in one browser barely ran side by side.
+const ARGS = ['--no-sandbox', '--hide-scrollbars', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'];
+const browsers = [];
+async function newTab() {
+  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ARGS });
+  browsers.push(browser);
+  const [page] = await browser.pages();
+  await page.setViewport({ width: 1200, height: 630, deviceScaleFactor: 1.5 });
+  await page.evaluateOnNewDocument(() => {
+    localStorage.setItem('tb-theme', 'dark');
+    localStorage.setItem('tb-perf', 'fast');
+  });
+  return page;
+}
 
 fs.mkdirSync(outDir, { recursive: true });
 const failed = [];
-for (const p of pages) {
-  if (p.image) continue;
+// Several tabs at once (most of each page's time is waiting, not CPU).
+const TABS = Number(process.env.OG_TABS) || 4;
+const queue = pages.filter((p) => !p.image);
+await Promise.all(Array.from({ length: Math.min(TABS, queue.length) }, async () => {
+  const page = await newTab();
+  for (let p = queue.shift(); p; p = queue.shift()) await shoot(page, p);
+}));
+await Promise.all(browsers.map((b) => b.close()));
+
+async function shoot(page, p) {
   const file = path.join(outDir, `${p.slug}.jpg`);
   try {
+    const t0 = Date.now();
     await page.goto(`http://localhost:${PORT}/${p.route}`, { waitUntil: 'networkidle2', timeout: 30000 }).catch(() => {});
+    const t1 = Date.now();
     await page.evaluate(async () => {
       document.querySelectorAll('.reveal').forEach((el) => el.classList.add('active'));
       await document.fonts.ready;
-      await Promise.all([...document.images].filter((i) => !i.complete).map((i) => new Promise((r) => { i.onload = i.onerror = r; setTimeout(r, 8000); })));
+      await Promise.all([...document.images].filter((i) => !i.complete).map((i) => new Promise((r) => { i.onload = i.onerror = r; setTimeout(r, 3000); })));
     });
+    const t2 = Date.now();
     await new Promise((r) => setTimeout(r, 1500));
     await page.screenshot({ path: file, type: 'jpeg', quality: 82 });
+    if (process.env.OG_DEBUG) console.log(`  ${p.slug}: load ${t1 - t0}ms, fonts+images ${t2 - t1}ms, shot ${Date.now() - t2 - 1500}ms`);
     if (p.auto) {
       const meta = await page.evaluate(() => ({
         title: document.title,
@@ -86,7 +105,6 @@ for (const p of pages) {
     failed.push(p.slug);
   }
 }
-await browser.close();
 server.close();
 
 // Never leave a preview pointing at a missing file.
