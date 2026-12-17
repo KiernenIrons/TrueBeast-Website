@@ -28,6 +28,9 @@ interface PageLayoutProps {
   faq?: boolean;
 }
 
+/** How many PageLayouts are mounted (see the site-scale effect below). */
+let openLayouts = 0;
+
 /** Sets <link rel=canonical> and <meta name=robots> on the tags the prebuilt HTML already has (or adds them), so there's never two. */
 function useSearchTags(pathname: string) {
   useEffect(() => {
@@ -35,8 +38,10 @@ function useSearchTags(pathname: string) {
     let link = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
     if (!link) { link = document.createElement('link'); link.rel = 'canonical'; document.head.appendChild(link); }
     link.href = `${SITE_URL}${path}/`;
-    // The prebuilt HTML's description; Helmet adds the live one (data-rh), so keep just that.
-    document.head.querySelectorAll('meta[name="description"]:not([data-rh])').forEach((m) => m.remove());
+    // Drop only the prebuilt HTML's description (marked data-prebuilt by scripts/og-routes.mjs).
+    // Never touch other <meta> tags: on React 19, Helmet's tags are owned by React, and removing
+    // one makes React crash ("reading 'removeChild'") when the page closes.
+    document.head.querySelectorAll('meta[name="description"][data-prebuilt]').forEach((m) => m.remove());
     let robots = document.head.querySelector<HTMLMetaElement>('meta[name="robots"]');
     if (isNoindex(pathname)) {
       if (!robots) { robots = document.createElement('meta'); robots.name = 'robots'; document.head.appendChild(robots); }
@@ -66,8 +71,15 @@ export default function PageLayout({
 
   // Big-screen UI scaling (see "Big-screen scaling" in globals.css).
   useLayoutEffect(() => {
+    // Counted, not plain add/remove: when a lazy page (e.g. /admin) finishes loading, React can
+    // run the old page's cleanup AFTER the new page added the class, which used to strip the
+    // theme (old green look) until a reload.
+    openLayouts++;
     document.documentElement.classList.add('site-scale');
-    return () => document.documentElement.classList.remove('site-scale');
+    return () => {
+      openLayouts = Math.max(0, openLayouts - 1);
+      if (!openLayouts) document.documentElement.classList.remove('site-scale');
+    };
   }, []);
   const { isLight } = useTheme();
   const { snow, fireworks, newYearCountdown, hearts, bats } = useSiteSettings();

@@ -281,7 +281,7 @@ export function writeOgHtml(dist, base, p, version) {
   const size = p.image ? '' : `\n    <meta property="og:image:width" content="${OG_W}">\n    <meta property="og:image:height" content="${OG_H}">`;
   const html = base
     .replace(/<meta property="og:title"[^>]*>/, `<meta property="og:title" content="${esc(p.title)}">`)
-    .replace(/<meta property="og:description"[^>]*>/, `<meta property="og:description" content="${esc(p.description)}">\n    <meta name="description" content="${esc(p.description)}">`)
+    .replace(/<meta property="og:description"[^>]*>/, `<meta property="og:description" content="${esc(p.description)}">\n    <meta name="description" content="${esc(p.description)}" data-prebuilt>`)
     .replace(/<meta property="og:url"[^>]*>/, `<meta property="og:url" content="${url}">`)
     .replace(/<meta property="og:image"[^>]*>/, `<meta property="og:image" content="${image}">${size}\n    <meta name="twitter:image" content="${image}">\n    <meta name="theme-color" content="#fb7c37">`)
     .replace(/<title>[^<]*<\/title>/, () => `<title>${esc(p.title)}</title>${searchHead(p, url)}`)
