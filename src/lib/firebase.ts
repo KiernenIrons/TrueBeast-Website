@@ -220,6 +220,14 @@ export interface AnnouncementDraftRecord {
   updatedAt: string;
   updatedBy: string;
   testedAt?: string;
+  /** Scheduled send (the bot's announce-scheduler.js sends it at this ISO time). */
+  scheduledAt?: string;
+  /** The finished Discord message body and formatted reactions, built when scheduled. */
+  payloadJson?: string;
+  reactionsJson?: string;
+  /** '' waiting, 'sending', 'failed' (set by the bot). */
+  schedStatus?: '' | 'sending' | 'failed';
+  schedError?: string;
 }
 
 // ---------------------------------------------------------------------------

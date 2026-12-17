@@ -29,6 +29,7 @@ import {
   UserPlus01,
   Microphone01,
   UserCircle,
+  Clock,
 } from '@untitledui/icons';
 import RecordingsTab from './admin/RecordingsTab';
 import SiteSettingsTab from './admin/SiteSettingsTab';
@@ -4760,12 +4761,25 @@ function timeAgo(iso: string) {
   return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 }
 
+/** "today at 18:00", "tomorrow at 09:30", "Fri 19 Dec at 20:00" (your time). */
+function whenLabel(iso: string) {
+  const d = new Date(iso);
+  const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(d) - day(new Date())) / 86400000);
+  if (diff === 0) return `today at ${time}`;
+  if (diff === 1) return `tomorrow at ${time}`;
+  return `${d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })} at ${time}`;
+}
+
 function AnnouncementsV2Tab() {
   const bot = useContext(BotCtx);
   const { user } = useAuth();
   const [drafts, setDrafts] = useState<AnnouncementDraftRecord[]>([]);
-  const [draft, setDraft] = useState<{ id: string; name: string; testedAt?: string } | null>(null);
+  const [draft, setDraft] = useState<{ id: string; name: string; testedAt?: string; scheduledAt?: string } | null>(null);
   const [draftsOpen, setDraftsOpen] = useState(false);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [scheduleAt, setScheduleAt] = useState('');
   const [testing, setTesting] = useState(false);
   const [channelId, setChannelId] = useState(() => localStorage.getItem(CHANNEL_KEY) ?? '');
   const [state, setState] = useState<V2State>(emptyV2State);
@@ -4881,17 +4895,64 @@ function AnnouncementsV2Tab() {
     const t = state.containers.flatMap((c) => c.blocks).find((b) => b.kind === 'text');
     return t && t.kind === 'text' ? t.content.replace(/[#*_>`~|]/g, '').trim().split('\n')[0].slice(0, 60) : '';
   };
-  const saveDraft = async (opts: { quiet?: boolean; asNew?: boolean; testedAt?: string } = {}) => {
+  // New form IDs on every send/schedule, so earlier submissions never block a new announcement.
+  const withFreshForms = (st: V2State): V2State => ({
+    ...st,
+    containers: st.containers.map((container) => ({
+      ...container,
+      blocks: container.blocks.map((block) => {
+        if (block.kind === 'buttons') return { ...block, row: block.row.map((btn) => btn.type === 'form' ? { ...btn, formId: uid() } : btn) };
+        if (block.kind === 'section' && block.accessoryType === 'button' && block.accessoryButton.type === 'form') return { ...block, accessoryButton: { ...block.accessoryButton, formId: uid() } };
+        return block;
+      }),
+    })),
+  });
+  // Form configs go to Firestore so the bot can read them when the buttons are clicked.
+  const saveFormConfigs = async (st: V2State) => {
+    for (const container of st.containers) {
+      for (const block of container.blocks) {
+        if (block.kind === 'buttons') {
+          for (const btn of block.row) {
+            if (btn.type === 'form' && btn.formId && btn.formConfig) {
+              await FirebaseDB.saveFormConfig(btn.formId, btn.formConfig).catch((err) => console.error('Failed to save form config:', err));
+            }
+          }
+        } else if (block.kind === 'section' && block.accessoryType === 'button') {
+          const ab = block.accessoryButton;
+          if (ab.type === 'form' && ab.formId && ab.formConfig) {
+            await FirebaseDB.saveFormConfig(ab.formId, ab.formConfig).catch((err) => console.error('Failed to save form config:', err));
+          }
+        }
+      }
+    }
+    syncSelectMenuConfigs();
+  };
+
+  /**
+   * schedule: undefined = keep the draft's schedule (rebuilt from the current editor),
+   * null = unschedule, { at } = schedule for that ISO time.
+   */
+  const saveDraft = async (opts: { quiet?: boolean; asNew?: boolean; testedAt?: string; schedule?: { at: string } | null; st?: V2State } = {}) => {
+    const st = opts.st ?? state;
     let name = draft && !opts.asNew ? draft.name : '';
     if (!name) {
       const typed = window.prompt('Name this draft:', firstLine() || 'Untitled announcement');
       if (typed === null) return null;
       name = typed.trim() || 'Untitled announcement';
     }
+    const at = opts.schedule === null ? undefined : opts.schedule?.at ?? (opts.asNew ? undefined : draft?.scheduledAt);
+    let sched: Partial<AnnouncementDraftRecord> = {};
+    if (at) {
+      const payload = buildPayloadV2(st);
+      if (!payload) { setFeedback({ type: 'error', message: 'Add some content before scheduling.' }); return null; }
+      if (!channelId) { setFeedback({ type: 'error', message: 'Pick the channel it should go to first.' }); return null; }
+      sched = { scheduledAt: at, payloadJson: JSON.stringify(payload), reactionsJson: JSON.stringify(st.reactions.map(formatReaction)), schedStatus: '', schedError: '' };
+    }
     const rec: AnnouncementDraftRecord = {
       id: draft && !opts.asNew ? draft.id : `v2d-${uid()}`, kind: 'v2draft', name, channelId,
-      stateJson: JSON.stringify(state), updatedAt: new Date().toISOString(), updatedBy: user?.email || '',
+      stateJson: JSON.stringify(st), updatedAt: new Date().toISOString(), updatedBy: user?.email || '',
       ...(opts.testedAt || draft?.testedAt ? { testedAt: opts.testedAt || draft?.testedAt } : {}),
+      ...sched,
     };
     try {
       await FirebaseDB.saveAnnouncementDraft(rec);
@@ -4899,18 +4960,46 @@ function AnnouncementsV2Tab() {
       setFeedback({ type: 'error', message: `Couldn't save the draft: ${err?.message || err}` });
       return null;
     }
-    setDraft({ id: rec.id, name: rec.name, testedAt: rec.testedAt });
+    setDraft({ id: rec.id, name: rec.name, testedAt: rec.testedAt, scheduledAt: rec.scheduledAt });
     setDrafts((list) => [rec, ...list.filter((d) => d.id !== rec.id)]);
-    if (!opts.quiet) setFeedback({ type: 'success', message: `Draft "${rec.name}" saved.` });
+    if (!opts.quiet) setFeedback({ type: 'success', message: rec.scheduledAt ? `Saved. "${rec.name}" still goes out ${whenLabel(rec.scheduledAt)}.` : `Draft "${rec.name}" saved.` });
     return rec;
   };
   const loadDraft = (rec: AnnouncementDraftRecord) => {
     if (totalBlocks > 0 && draft?.id !== rec.id && !window.confirm(`Open draft "${rec.name}"? This replaces what's in the editor.`)) return;
     try { setState(migrateV2State(JSON.parse(rec.stateJson))); } catch { setFeedback({ type: 'error', message: 'That draft is damaged and could not be opened.' }); return; }
     if (rec.channelId) setChannelId(rec.channelId);
-    setDraft({ id: rec.id, name: rec.name, testedAt: rec.testedAt });
+    setDraft({ id: rec.id, name: rec.name, testedAt: rec.testedAt, scheduledAt: rec.scheduledAt });
     setEditingEntry(null);
     setDraftsOpen(false);
+    setScheduleOpen(false);
+    if (rec.schedStatus === 'failed') setFeedback({ type: 'error', message: `This scheduled announcement didn't go out: ${rec.schedError || 'unknown error'}. Fix it and schedule it again.` });
+  };
+
+  const openSchedule = () => {
+    const base = draft?.scheduledAt ? new Date(draft.scheduledAt) : new Date(Date.now() + 3600e3);
+    if (!draft?.scheduledAt) base.setMinutes(0, 0, 0);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    setScheduleAt(`${base.getFullYear()}-${pad(base.getMonth() + 1)}-${pad(base.getDate())}T${pad(base.getHours())}:${pad(base.getMinutes())}`);
+    setScheduleOpen(true);
+  };
+  const confirmSchedule = async () => {
+    const when = new Date(scheduleAt);
+    if (!scheduleAt || isNaN(when.getTime())) { setFeedback({ type: 'error', message: 'Pick a date and time.' }); return; }
+    if (when.getTime() < Date.now() + 30_000) { setFeedback({ type: 'error', message: 'Pick a time in the future.' }); return; }
+    if (!channelId) { setFeedback({ type: 'error', message: 'Pick the channel it should go to first.' }); return; }
+    if (draft && !draft.testedAt && !draft.scheduledAt && !window.confirm('This hasn\'t been tested in #testing yet. Schedule it anyway?')) return;
+    const fresh = withFreshForms(state);
+    setState(fresh);
+    await saveFormConfigs(fresh);
+    const rec = await saveDraft({ quiet: true, schedule: { at: when.toISOString() }, st: fresh });
+    if (!rec) return;
+    setScheduleOpen(false);
+    setFeedback({ type: 'success', message: `Scheduled: "${rec.name}" goes to #${findAnyChannel(bot, channelId)?.name || 'channel'} ${whenLabel(rec.scheduledAt!)}. You can still edit it in Drafts until then.` });
+  };
+  const unschedule = async () => {
+    const rec = await saveDraft({ quiet: true, schedule: null });
+    if (rec) setFeedback({ type: 'success', message: `"${rec.name}" is no longer scheduled. It's kept as a draft.` });
   };
   const deleteDraft = (rec: AnnouncementDraftRecord) => {
     if (!window.confirm(`Delete draft "${rec.name}"?`)) return;
@@ -4953,42 +5042,15 @@ function AnnouncementsV2Tab() {
 
   const handleSend = async () => {
     if (!channelId) { setFeedback({ type: 'error', message: 'Select a channel first.' }); return; }
+    if (draft?.scheduledAt && !window.confirm(`This is scheduled for ${whenLabel(draft.scheduledAt)}. Send it now instead?`)) return;
     if (draft && !draft.testedAt && !window.confirm('This draft hasn\'t been tested in #testing yet. Send it anyway?')) return;
-    // Assign fresh formIds on every send so prior submissions never block a new announcement
-    const freshState: V2State = {
-      ...state,
-      containers: state.containers.map((container) => ({
-        ...container,
-        blocks: container.blocks.map((block) => {
-          if (block.kind === 'buttons') return { ...block, row: block.row.map((btn) => btn.type === 'form' ? { ...btn, formId: uid() } : btn) };
-          if (block.kind === 'section' && block.accessoryType === 'button' && block.accessoryButton.type === 'form') return { ...block, accessoryButton: { ...block.accessoryButton, formId: uid() } };
-          return block;
-        }),
-      })),
-    };
+    const freshState = withFreshForms(state);
     setState(freshState);
     const payload = buildPayloadV2(freshState);
     if (!payload) { setFeedback({ type: 'error', message: 'Add some content before sending.' }); return; }
     setSending(true); setFeedback(null);
     try {
-      // Save form configs to Firestore so the bot can read them when buttons are clicked
-      for (const container of freshState.containers) {
-        for (const block of container.blocks) {
-          if (block.kind === 'buttons') {
-            for (const btn of block.row) {
-              if (btn.type === 'form' && btn.formId && btn.formConfig) {
-                await FirebaseDB.saveFormConfig(btn.formId, btn.formConfig).catch((err) => console.error('Failed to save form config:', err));
-              }
-            }
-          } else if (block.kind === 'section' && block.accessoryType === 'button') {
-            const ab = block.accessoryButton;
-            if (ab.type === 'form' && ab.formId && ab.formConfig) {
-              await FirebaseDB.saveFormConfig(ab.formId, ab.formConfig).catch((err) => console.error('Failed to save form config:', err));
-            }
-          }
-        }
-      }
-      syncSelectMenuConfigs();
+      await saveFormConfigs(freshState);
       const reactions = state.reactions.map(formatReaction);
       const res = await fetch(base + '/discord/send', {
         method: 'POST',
@@ -5117,34 +5179,54 @@ function AnnouncementsV2Tab() {
                   <LayersThree01 className="w-5 h-5 text-indigo-400" />
                   Announcements
                 </h3>
-                <p className="text-xs text-gray-500 mt-1.5">Build it, save it as a draft, send a test to #testing, then send it to the real channel.</p>
+                <p className="text-xs text-gray-500 mt-1.5">Build it, save it as a draft, send a test to #testing, then send it now or schedule it for later.</p>
               </div>
               <div className="flex items-center gap-2 flex-shrink-0">
                 <div className="relative">
-                  <button type="button" onClick={() => setDraftsOpen((o) => !o)}
+                  <button type="button" onClick={() => { setDraftsOpen((o) => !o); if (!draftsOpen) FirebaseDB.getAnnouncementDrafts().then(setDrafts).catch(() => {}); }}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white/5 text-gray-400 border border-white/10 hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap">
                     <Edit03 className="w-3 h-3" /> Drafts{drafts.length > 0 && <span className="ml-1 bg-white/10 text-gray-300 text-[10px] px-1.5 py-0.5 rounded-full">{drafts.length}</span>}
+                    {drafts.some((d) => d.scheduledAt) && <span className="bg-indigo-500/20 text-indigo-300 text-[10px] px-1.5 py-0.5 rounded-full" title="Scheduled">⏰ {drafts.filter((d) => d.scheduledAt).length}</span>}
                   </button>
                   {draftsOpen && (
                     <div className="absolute right-0 top-full mt-1 z-50 bg-[#1a1b1e] border border-white/10 rounded-xl shadow-2xl p-2 w-80 max-h-[70vh] overflow-y-auto"
                       onMouseLeave={() => setDraftsOpen(false)}>
                       {drafts.length === 0 ? (
                         <p className="text-xs text-gray-500 px-3 py-3">No drafts yet. Use "Save draft" under the preview.</p>
-                      ) : drafts.map((d) => (
-                        <div key={d.id} className="flex items-start gap-1 group/row">
-                          <button type="button" onClick={() => loadDraft(d)}
-                            className={`flex-1 text-left px-3 py-2.5 rounded-lg hover:bg-white/10 transition-colors cursor-pointer min-w-0 ${draft?.id === d.id ? 'bg-white/5' : ''}`}>
-                            <span className="text-xs font-semibold text-gray-200 block truncate">{d.name}</span>
-                            <span className="text-[10px] text-gray-500 block">
-                              Saved {timeAgo(d.updatedAt)}{d.testedAt ? ' · tested' : ' · not tested'}{d.channelId ? ` · #${findAnyChannel(bot, d.channelId)?.name || 'channel'}` : ''}
-                            </span>
-                          </button>
-                          <button type="button" onClick={() => deleteDraft(d)}
-                            className="mt-2.5 mr-1 p-1 text-gray-600 hover:text-red-400 opacity-0 group-hover/row:opacity-100 transition-all cursor-pointer flex-shrink-0" title="Delete draft">
-                            <XClose className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ))}
+                      ) : (() => {
+                        const queued = drafts.filter((d) => d.scheduledAt).sort((a, b) => a.scheduledAt!.localeCompare(b.scheduledAt!));
+                        const rest = drafts.filter((d) => !d.scheduledAt);
+                        const row = (d: AnnouncementDraftRecord) => (
+                          <div key={d.id} className="flex items-start gap-1 group/row">
+                            <button type="button" onClick={() => loadDraft(d)}
+                              className={`flex-1 text-left px-3 py-2.5 rounded-lg hover:bg-white/10 transition-colors cursor-pointer min-w-0 ${draft?.id === d.id ? 'bg-white/5' : ''}`}>
+                              <span className="text-xs font-semibold text-gray-200 block truncate">{d.name}</span>
+                              {d.scheduledAt ? (
+                                <span className={`text-[10px] block ${d.schedStatus === 'failed' ? 'text-red-400' : 'text-indigo-300'}`}>
+                                  {d.schedStatus === 'failed' ? `Didn't send: ${d.schedError || 'error'}` : d.schedStatus === 'sending' ? 'Sending now…' : `⏰ Sends ${whenLabel(d.scheduledAt)}`}
+                                  {d.channelId ? ` · #${findAnyChannel(bot, d.channelId)?.name || 'channel'}` : ''}
+                                </span>
+                              ) : (
+                                <span className="text-[10px] text-gray-500 block">
+                                  Saved {timeAgo(d.updatedAt)}{d.testedAt ? ' · tested' : ' · not tested'}{d.channelId ? ` · #${findAnyChannel(bot, d.channelId)?.name || 'channel'}` : ''}
+                                </span>
+                              )}
+                            </button>
+                            <button type="button" onClick={() => deleteDraft(d)}
+                              className="mt-2.5 mr-1 p-1 text-gray-600 hover:text-red-400 opacity-0 group-hover/row:opacity-100 transition-all cursor-pointer flex-shrink-0" title={d.scheduledAt ? 'Delete (it won\'t be sent)' : 'Delete draft'}>
+                              <XClose className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        );
+                        return (
+                          <>
+                            {queued.length > 0 && <p className="text-[10px] text-gray-500 px-2 py-1 uppercase tracking-wider font-semibold">Scheduled</p>}
+                            {queued.map(row)}
+                            {queued.length > 0 && rest.length > 0 && <p className="text-[10px] text-gray-500 px-2 pt-2 pb-1 uppercase tracking-wider font-semibold">Drafts</p>}
+                            {rest.map(row)}
+                          </>
+                        );
+                      })()}
                     </div>
                   )}
                 </div>
@@ -5388,7 +5470,34 @@ function AnnouncementsV2Tab() {
               {draft && (
                 <div className="rounded-xl px-4 py-2.5 text-xs bg-white/5 border border-white/10 text-gray-400 flex items-center justify-between gap-3">
                   <span className="truncate">Draft: <span className="text-white font-semibold">{draft.name}</span>{draft.testedAt ? ` · tested ${timeAgo(draft.testedAt)}` : ' · not tested yet'}</span>
-                  <button type="button" onClick={() => setDraft(null)} className="text-gray-500 hover:text-gray-300 transition-colors cursor-pointer flex-shrink-0" title="Stop editing this draft (keeps it saved)">Close</button>
+                  <button type="button" onClick={() => { setDraft(null); setScheduleOpen(false); }} className="text-gray-500 hover:text-gray-300 transition-colors cursor-pointer flex-shrink-0" title="Stop editing this draft (keeps it saved)">Close</button>
+                </div>
+              )}
+              {draft?.scheduledAt && !scheduleOpen && (
+                <div className="rounded-xl px-4 py-3 text-sm bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 space-y-2">
+                  <p className="flex items-center gap-2"><Clock className="w-4 h-4 flex-shrink-0" />
+                    <span>Scheduled for <span className="font-semibold text-white">{whenLabel(draft.scheduledAt)}</span> in #{findAnyChannel(bot, channelId)?.name || 'channel'}. Changes you make go out too once you press Save draft.</span>
+                  </p>
+                  <div className="flex gap-3 text-xs">
+                    <button type="button" onClick={openSchedule} className="font-semibold hover:text-white transition-colors cursor-pointer">Change time</button>
+                    <button type="button" onClick={unschedule} className="font-semibold hover:text-white transition-colors cursor-pointer">Unschedule</button>
+                  </div>
+                </div>
+              )}
+              {scheduleOpen && (
+                <div className="rounded-xl p-4 bg-indigo-500/10 border border-indigo-500/20 space-y-3">
+                  <p className="text-sm text-white font-semibold flex items-center gap-2"><Clock className="w-4 h-4 text-indigo-300" /> Schedule it</p>
+                  <p className="text-xs text-gray-400">The bot sends it to {channelId ? <span className="text-white">#{findAnyChannel(bot, channelId)?.name || 'the picked channel'}</span> : 'the channel picked above'} at this time (your time zone). It waits in Drafts → Scheduled, where you can still edit or cancel it.</p>
+                  <input type="datetime-local" value={scheduleAt} onChange={(e) => setScheduleAt(e.target.value)}
+                    className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-white text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/50 [color-scheme:dark]" aria-label="Send date and time" />
+                  <div className="flex gap-2">
+                    <button type="button" onClick={() => setScheduleOpen(false)}
+                      className="flex-1 py-2 rounded-xl text-sm border border-white/10 text-gray-400 hover:text-white transition-colors cursor-pointer">Cancel</button>
+                    <button type="button" onClick={confirmSchedule} disabled={!scheduleAt || !channelId || totalBlocks === 0}
+                      className="flex-[2] py-2 rounded-xl text-sm font-semibold bg-indigo-600 hover:bg-indigo-500 text-white disabled:opacity-40 transition-colors cursor-pointer">
+                      {draft?.scheduledAt ? 'Change time' : 'Schedule'}
+                    </button>
+                  </div>
                 </div>
               )}
               <div className="flex items-center gap-3">
@@ -5418,11 +5527,18 @@ function AnnouncementsV2Tab() {
                 {sending ? 'Updating…' : 'Update Message'}
               </button>
             ) : (
+              <>
+              <button type="button" disabled={sending || testing || totalBlocks === 0} onClick={() => (scheduleOpen ? setScheduleOpen(false) : openSchedule())}
+                title="Pick a time and the bot sends it then"
+                className={`flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-sm font-semibold border transition-all cursor-pointer disabled:opacity-40 ${scheduleOpen ? 'border-indigo-400/50 bg-indigo-500/20 text-indigo-200' : 'border-indigo-500/30 bg-indigo-500/10 text-indigo-300 hover:bg-indigo-500/20'}`}>
+                <Clock className="w-4 h-4" /> Schedule
+              </button>
               <button type="button" disabled={sending || !channelId} onClick={handleSend}
                 className="flex-[2] flex items-center justify-center gap-2 py-3 px-6 rounded-xl text-sm font-bold bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/20 hover:shadow-indigo-500/30 disabled:opacity-40 disabled:shadow-none transition-all cursor-pointer">
                 {sending ? <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <Send01 className="w-4 h-4" />}
-                {sending ? 'Sending…' : 'Send to channel'}
+                {sending ? 'Sending…' : draft?.scheduledAt ? 'Send now' : 'Send to channel'}
               </button>
+              </>
             )}
           </div>
         </div>

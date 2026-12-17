@@ -1,5 +1,10 @@
 # Beast Bot Changelog
 
+## [2026-12-17] - Scheduled announcements; drops stop posting to Discord
+- New `announce-scheduler.js`: every 20s sends `announceDrafts` docs whose `scheduledAt` has passed (`payloadJson` + `reactionsJson` built by Admin → Announcements → Schedule), adds the reactions, saves an `announcementHistoryV2` entry (`scheduled: true`) and deletes the draft. Failures set `schedStatus: 'failed'` + `schedError`; a send cut off by a restart is marked failed rather than retried, so nothing posts twice.
+- shop.js: releasing a drop no longer posts to Discord, scheduling no longer posts a teaser, and the `/products/:id/announce` and `/discord` routes are gone (Kiernen announces drops by hand). The public mirror no longer carries `discordOptInUrl`. Old Notify me buttons in #drops still hand out the role (drops-discord.js).
+- UPDATE_NOTES: removed the Drops role entry.
+
 ## [2026-12-16] - Deleted merch no longer leaves "coming soon" panels
 - The 2-minute drop refresh now cancels a drop whose product was deleted or archived in Shopify (`productSnapshot` throws with `gone: true`); before, it kept the old copy forever, so deleted products stayed on /merch as blurred teasers. Runs on boot too.
 - Secret drop handles (`soon-<hash>`) are hashed from the product ID instead of the handle, so a re-created product reusing a handle can't collide with an old one.

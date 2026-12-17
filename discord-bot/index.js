@@ -47,6 +47,7 @@ const { startSessions, isSessionInteraction, handleSessionInteraction, handleSes
 const { vcPingCommands, isVcPingCommand, handleVcPingCommand, startVcPing, flushVcPing } = require('./vcping');
 const { recorderCommands, isRecorderCommand, handleRecorderCommand, isRecorderInteraction, handleRecorderInteraction, startRecorder, flushRecorder, postRecordingStation } = require('./recorder');
 const { setDropsClient, isDropInteraction, handleDropInteraction } = require('./drops-discord');
+const { startAnnounceScheduler } = require('./announce-scheduler');
 const { streakCommands, isStreakCommand, isStreakButton, handleStreakCommand, handleStreakAutocomplete, handleStreakButton, streakTick, initStreaks, serializeStreaks, saveStreakMirror } = require('./streaks');
 // Words that must never be used by the Unscramble game (checked at pick time, so they stay
 // banned even if someone re-adds them to a list below).
@@ -407,7 +408,6 @@ const UPDATE_NOTES = [
     { name: '🖼️ New puzzle gallery', value: 'The puzzle pictures and sounds are now hand-picked by TrueBeast. New holiday, fun and art sets are on the way.' },
     { name: '🏆 Puzzle points & more cursors', value: 'Signed-in players now earn puzzle points: 1 for every piece you connect, plus a bonus for helping finish a puzzle. Points unlock extra cursor picks (first at 300). Check your progress in the puzzle\'s Your cursor menu.' },
     { name: '🌈 Vivid puzzle pictures', value: 'New puzzles get a Vivid colours boost by default so dull photos pop. Turn it off on the create page to keep a photo as it is.' },
-    { name: '\uD83D\uDD14 Drops role', value: 'Grab the Drops role in the drops channel and you will be pinged the moment new TrueBeast merch goes on sale.' },
     { name: '🛍️ Merch drop countdowns', value: 'New merch can now be announced ahead of time on truebeast.io/merch with a live countdown, and it unlocks for everyone at the exact same moment.' },
     { name: '📱 Puzzle pocket on phones', value: 'Pocketed pieces no longer go missing when your phone reconnects, and there are Put one down / All buttons that drop pieces on clear table where you can see them.' },
     { name: '🧩 Puzzles start tidy', value: 'New puzzles lay their pieces out neatly round the frame, ready to go.' },
@@ -7476,8 +7476,11 @@ client.once('clientReady', async () => {
     // VC Ping: /vcping is the only way to ping @vcping (2 a week, 15 min in voice first)
     startVcPing(client, { afkChannelId: AFK_CHANNEL_ID }).catch(e => console.error('[VcPing] init failed:', e.message));
 
-    // Merch drops: opt-in Drops role + automatic release posts (drops-discord.js, driven by shop.js)
+    // Merch drops: old Notify me buttons in #drops still work (drops-discord.js); drops no longer post by themselves
     setDropsClient(client);
+
+    // Scheduled announcements from Admin → Announcements (announce-scheduler.js)
+    startAnnounceScheduler(client);
 
     // Recorder: Craig-style multi-track recording, download API, resumes recordings cut off by a deploy
     startRecorder(client, { modRoleId: MOD_ROLE_ID, ownerId: OWNER_DISCORD_ID, vcOwner: id => tempVoiceChannels.get(id)?.ownerId })

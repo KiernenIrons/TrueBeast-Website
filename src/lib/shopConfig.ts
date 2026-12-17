@@ -30,7 +30,6 @@ export interface ShopPublic {
   banner: { text: string; endsAt: string | null } | null;
   drops: ShopDrop[];
   /** Link to the Discord message with the Notify me (Drops role) button. */
-  discordOptInUrl?: string;
 }
 
 const EMPTY: ShopPublic = { storeDomain: '', storefrontToken: '', banner: null, drops: [] };

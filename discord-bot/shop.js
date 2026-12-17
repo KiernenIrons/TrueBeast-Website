@@ -30,7 +30,8 @@ const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
 const crypto = require('crypto');
-const { dropsInfo, configureDrops, postDrop, dropsOptInUrl } = require('./drops-discord');
+// Drops no longer post to Discord (Kiernen announces them by hand, Dec 2026,
+// with Admin → Announcements' scheduler).
 
 const API_VERSION = '2026-10';
 const ADMIN_EMAIL = 'kiernenyt@gmail.com';
@@ -174,7 +175,6 @@ function publicView() {
         storefrontToken: state.storefrontToken || '',
         banner: bannerLive ? state.banner : null,
         drops,
-        discordOptInUrl: dropsOptInUrl(),
         updatedAt: new Date().toISOString(),
     };
 }
@@ -319,26 +319,20 @@ async function refreshDrop(drop) {
 
 // releaseAtIso null/empty = "Coming soon" (no date yet): hidden from sale, shown
 // as a teaser, released by hand (or later given a date).
-// opts.note = the Discord release message (optional); opts.teaser = post a
-// "coming soon" message on Discord now (no ping).
-async function scheduleDrop(productId, releaseAtIso, opts = {}) {
+async function scheduleDrop(productId, releaseAtIso) {
     const soon = !releaseAtIso;
     const at = soon ? null : new Date(releaseAtIso).getTime();
     if (!soon && !Number.isFinite(at)) throw new Error('Pick a release date and time.');
     if (!soon && at < Date.now() + MIN) throw new Error('Pick a time at least a minute from now.');
     const snap = await productSnapshot(productId);
     await setOnSite(productId, false); // nobody can buy it before the drop
-    const prev = state.drops[productId]?.status === 'scheduled' ? state.drops[productId] : null;
     state.drops[productId] = {
         ...snap,
         releaseAt: soon ? null : new Date(at).toISOString(), status: 'scheduled', createdAt: new Date().toISOString(),
-        note: typeof opts.note === 'string' ? opts.note.trim().slice(0, 1500) : prev?.note || '',
     };
     await saveState();
     syncPublic();
-    let discord = null;
-    if (opts.teaser) discord = await postDrop('teaser', state.drops[productId]).catch(e => ({ posted: false, why: e.message }));
-    return { ...state.drops[productId], discord };
+    return state.drops[productId];
 }
 
 async function cancelDrop(productId, releaseNow) {
@@ -359,11 +353,7 @@ async function releaseDrop(drop) {
     await saveState();
     syncPublic();
     console.log(`[Shop] Released ${drop.title}`);
-    // The announcement goes out by itself, so it can't be forgotten.
     await refreshDrop(drop).catch(() => {});
-    const r = await postDrop('release', drop).catch(e => ({ posted: false, why: e.message }));
-    if (!r.posted) console.error('[Shop] drop post skipped:', r.why);
-    return r;
 }
 let ticking = false;
 let lastSnapRefresh = 0;
@@ -725,24 +715,10 @@ async function handleShopHttp(req, res, url) {
             return send(res, 200, { ok: true });
         }
         m = /^\/products\/(\d+)\/drop$/.exec(p);
-        if (m && req.method === 'POST') return send(res, 200, { drop: await scheduleDrop(`gid://shopify/Product/${m[1]}`, body.comingSoon ? null : body.releaseAt || 'missing', { note: body.note, teaser: !!body.teaser }) });
+        if (m && req.method === 'POST') return send(res, 200, { drop: await scheduleDrop(`gid://shopify/Product/${m[1]}`, body.comingSoon ? null : body.releaseAt || 'missing') });
         if (m && req.method === 'DELETE') {
-            const r = await cancelDrop(`gid://shopify/Product/${m[1]}`, url.searchParams.get('release') === 'now');
-            return send(res, 200, { ok: true, discord: r || null });
-        }
-        m = /^\/products\/(\d+)\/announce$/.exec(p);
-        if (m && req.method === 'POST') {
-            const snap = await productSnapshot(`gid://shopify/Product/${m[1]}`);
-            const r = await postDrop(body.teaser ? 'teaser' : 'release', { ...snap, note: String(body.note || '').slice(0, 1500), releaseAt: state.drops[snap.productId]?.status === 'scheduled' ? state.drops[snap.productId].releaseAt : null });
-            if (!r.posted) return send(res, 400, { error: r.why });
+            await cancelDrop(`gid://shopify/Product/${m[1]}`, url.searchParams.get('release') === 'now');
             return send(res, 200, { ok: true });
-        }
-
-        if (p === '/discord' && req.method === 'GET') return send(res, 200, await dropsInfo());
-        if (p === '/discord' && req.method === 'POST') {
-            const r = await configureDrops(body);
-            syncPublic();
-            return send(res, 200, r);
         }
 
         if (p === '/discounts' && req.method === 'GET') return send(res, 200, { discounts: await listDiscounts() });
@@ -772,8 +748,6 @@ async function startShop() {
         syncPublic();
         // Older drops were saved without the sale price; fill it in.
         for (const d of Object.values(state.drops)) if (d.status === 'scheduled' && d.compareAt === undefined) refreshDrop(d).catch(() => {});
-        // The Discord opt-in link becomes known once the bot logs in.
-        setTimeout(syncPublic, 30 * 1000);
     }
     setInterval(() => tick().catch(e => console.error('[Shop] tick:', e.message)), 15 * 1000);
     tick().catch(() => {});

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Bell, Lock } from 'lucide-react';
-import { type ShopDrop, useShopPublic } from '@/lib/shopConfig';
+import { type ShopDrop } from '@/lib/shopConfig';
 import { formatMoney, percentOff } from '@/lib/shopify';
 import { SITE_CONFIG } from '@/config';
 import { DiscordIcon } from '@/components/shared/DiscordIcon';
@@ -150,7 +150,6 @@ function DropPrice({ drop, big }: { drop: ShopDrop; big?: boolean }) {
 
 /** Full product-page teaser for /merch/:handle before release. */
 export function DropHero({ drop, onReleased }: { drop: ShopDrop; onReleased?: () => void }) {
-  const optIn = useShopPublic().discordOptInUrl;
   return (
     <div className="grid lg:grid-cols-[1.3fr_1fr] gap-8 lg:gap-12 items-center">
       <DropCountdown drop={drop} size="big" onReleased={onReleased} />
@@ -184,8 +183,8 @@ export function DropHero({ drop, onReleased }: { drop: ShopDrop; onReleased?: ()
           )}
         </p>
         <div className="flex flex-wrap gap-3 mt-7">
-          <a href={optIn || (SITE_CONFIG.social.discord ?? 'https://discord.gg/Nk8vekY')} target="_blank" rel="noopener noreferrer" className="btn-primary rounded-xl">
-            <DiscordIcon size={18} /> Get pinged on Discord
+          <a href={SITE_CONFIG.social.discord ?? 'https://discord.gg/Nk8vekY'} target="_blank" rel="noopener noreferrer" className="btn-primary rounded-xl">
+            <DiscordIcon size={18} /> Join the Discord
           </a>
           <Link to="/merch" className="btn-secondary rounded-xl"><Bell className="w-4 h-4" /> See the rest</Link>
         </div>
