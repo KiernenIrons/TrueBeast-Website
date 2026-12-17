@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   RefreshCw, ExternalLink, Loader2, AlertTriangle, CheckCircle2, Package, Clock, Percent, Receipt, Settings2,
-  Plus, Trash2, Power, Rocket, X, Tag, Copy, Megaphone, ChevronDown, ChevronUp, Sparkles,
+  Plus, Trash2, Power, Rocket, X, Tag, Copy, Megaphone, ChevronDown, ChevronUp, Sparkles, Heart,
 } from 'lucide-react';
+import SupportersSection from './SupportersSection';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCountdown } from '@/components/merch/DropTeaser';
 
@@ -103,14 +104,15 @@ const label = 'block text-xs font-semibold text-gray-400 mb-1.5';
 // Tab
 // ---------------------------------------------------------------------------
 
-type Section = 'products' | 'drops' | 'discounts' | 'orders' | 'setup';
+type Section = 'products' | 'drops' | 'discounts' | 'supporters' | 'orders' | 'setup';
 
 export default function StoreTab() {
   const { user } = useAuth();
   const [status, setStatus] = useState<Status | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [section, setSection] = useState<Section>('products');
+  // Coming back from connecting Twitch lands on Supporters.
+  const [section, setSection] = useState<Section>(() => (new URLSearchParams(window.location.search).has('twitch') ? 'supporters' : 'products'));
 
   const call = useCallback(async <T,>(path: string, init: RequestInit = {}): Promise<T> => {
     const token = await user?.getIdToken();
@@ -151,6 +153,7 @@ export default function StoreTab() {
     { id: 'products', label: 'Products', icon: <Package className="w-4 h-4" /> },
     { id: 'drops', label: 'Drops & banner', icon: <Clock className="w-4 h-4" /> },
     { id: 'discounts', label: 'Discounts', icon: <Percent className="w-4 h-4" /> },
+    { id: 'supporters', label: 'Supporters', icon: <Heart className="w-4 h-4" /> },
     { id: 'orders', label: 'Orders', icon: <Receipt className="w-4 h-4" /> },
     { id: 'setup', label: 'Setup', icon: <Settings2 className="w-4 h-4" /> },
   ];
@@ -188,7 +191,8 @@ export default function StoreTab() {
       {section === 'products' && <ProductsSection call={call} status={status} onChanged={loadStatus} />}
       {section === 'drops' && <DropsSection call={call} status={status} onChanged={loadStatus} goProducts={() => setSection('products')} />}
       {section === 'discounts' && <DiscountsSection call={call} status={status} />}
-      {section === 'orders' && <OrdersSection call={call} status={status} />}
+      {section === 'supporters' && <SupportersSection canConnect={status.canConnect} />}
+      {section === 'orders' &&<OrdersSection call={call} status={status} />}
       {section === 'setup' && <SetupSection call={call} status={status} onChanged={setStatus} />}
     </div>
   );

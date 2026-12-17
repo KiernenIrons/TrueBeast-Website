@@ -35,6 +35,7 @@ import RecordingsTab from './admin/RecordingsTab';
 import SiteSettingsTab from './admin/SiteSettingsTab';
 import AnalyticsTab from './admin/AnalyticsTab';
 import StoreTab from './admin/StoreTab';
+import { nextRun, describeRepeat, type RepeatRule } from '@/lib/repeat';
 import GiveawaysTab from './admin/GiveawaysTab';
 import PuzzlesTab from './admin/PuzzlesTab';
 import { ANALYTICS_OPTOUT_KEY, setAnalyticsOptOut } from '@/lib/analytics';
@@ -4761,6 +4762,11 @@ function timeAgo(iso: string) {
   return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 }
 
+function parseRepeat(json?: string): RepeatRule | undefined {
+  if (!json) return undefined;
+  try { return JSON.parse(json) as RepeatRule; } catch { return undefined; }
+}
+
 /** "today at 18:00", "tomorrow at 09:30", "Fri 19 Dec at 20:00" (your time). */
 function whenLabel(iso: string) {
   const d = new Date(iso);
@@ -4776,10 +4782,12 @@ function AnnouncementsV2Tab() {
   const bot = useContext(BotCtx);
   const { user } = useAuth();
   const [drafts, setDrafts] = useState<AnnouncementDraftRecord[]>([]);
-  const [draft, setDraft] = useState<{ id: string; name: string; testedAt?: string; scheduledAt?: string } | null>(null);
+  const [draft, setDraft] = useState<{ id: string; name: string; testedAt?: string; scheduledAt?: string; repeat?: RepeatRule } | null>(null);
   const [draftsOpen, setDraftsOpen] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [scheduleAt, setScheduleAt] = useState('');
+  const [repeatFreq, setRepeatFreq] = useState<'none' | 'daily' | 'weekly' | 'biweekly' | 'monthly'>('none');
+  const [repeatDays, setRepeatDays] = useState<number[]>([]);
   const [testing, setTesting] = useState(false);
   const [channelId, setChannelId] = useState(() => localStorage.getItem(CHANNEL_KEY) ?? '');
   const [state, setState] = useState<V2State>(emptyV2State);
@@ -4932,7 +4940,7 @@ function AnnouncementsV2Tab() {
    * schedule: undefined = keep the draft's schedule (rebuilt from the current editor),
    * null = unschedule, { at } = schedule for that ISO time.
    */
-  const saveDraft = async (opts: { quiet?: boolean; asNew?: boolean; testedAt?: string; schedule?: { at: string } | null; st?: V2State } = {}) => {
+  const saveDraft = async (opts: { quiet?: boolean; asNew?: boolean; testedAt?: string; schedule?: { at: string; repeat?: RepeatRule } | null; st?: V2State } = {}) => {
     const st = opts.st ?? state;
     let name = draft && !opts.asNew ? draft.name : '';
     if (!name) {
@@ -4941,12 +4949,13 @@ function AnnouncementsV2Tab() {
       name = typed.trim() || 'Untitled announcement';
     }
     const at = opts.schedule === null ? undefined : opts.schedule?.at ?? (opts.asNew ? undefined : draft?.scheduledAt);
+    const repeat = opts.schedule === null ? undefined : opts.schedule ? opts.schedule.repeat : (opts.asNew ? undefined : draft?.repeat);
     let sched: Partial<AnnouncementDraftRecord> = {};
     if (at) {
       const payload = buildPayloadV2(st);
       if (!payload) { setFeedback({ type: 'error', message: 'Add some content before scheduling.' }); return null; }
       if (!channelId) { setFeedback({ type: 'error', message: 'Pick the channel it should go to first.' }); return null; }
-      sched = { scheduledAt: at, payloadJson: JSON.stringify(payload), reactionsJson: JSON.stringify(st.reactions.map(formatReaction)), schedStatus: '', schedError: '' };
+      sched = { scheduledAt: at, payloadJson: JSON.stringify(payload), reactionsJson: JSON.stringify(st.reactions.map(formatReaction)), schedStatus: '', schedError: '', ...(repeat ? { repeatJson: JSON.stringify(repeat) } : {}) };
     }
     const rec: AnnouncementDraftRecord = {
       id: draft && !opts.asNew ? draft.id : `v2d-${uid()}`, kind: 'v2draft', name, channelId,
@@ -4960,16 +4969,16 @@ function AnnouncementsV2Tab() {
       setFeedback({ type: 'error', message: `Couldn't save the draft: ${err?.message || err}` });
       return null;
     }
-    setDraft({ id: rec.id, name: rec.name, testedAt: rec.testedAt, scheduledAt: rec.scheduledAt });
+    setDraft({ id: rec.id, name: rec.name, testedAt: rec.testedAt, scheduledAt: rec.scheduledAt, repeat: rec.scheduledAt ? repeat : undefined });
     setDrafts((list) => [rec, ...list.filter((d) => d.id !== rec.id)]);
-    if (!opts.quiet) setFeedback({ type: 'success', message: rec.scheduledAt ? `Saved. "${rec.name}" still goes out ${whenLabel(rec.scheduledAt)}.` : `Draft "${rec.name}" saved.` });
+    if (!opts.quiet) setFeedback({ type: 'success', message: rec.scheduledAt ? `Saved. "${rec.name}" still goes out ${whenLabel(rec.scheduledAt)}${repeat ? `, then ${describeRepeat(repeat)}` : ''}.` : `Draft "${rec.name}" saved.` });
     return rec;
   };
   const loadDraft = (rec: AnnouncementDraftRecord) => {
     if (totalBlocks > 0 && draft?.id !== rec.id && !window.confirm(`Open draft "${rec.name}"? This replaces what's in the editor.`)) return;
     try { setState(migrateV2State(JSON.parse(rec.stateJson))); } catch { setFeedback({ type: 'error', message: 'That draft is damaged and could not be opened.' }); return; }
     if (rec.channelId) setChannelId(rec.channelId);
-    setDraft({ id: rec.id, name: rec.name, testedAt: rec.testedAt, scheduledAt: rec.scheduledAt });
+    setDraft({ id: rec.id, name: rec.name, testedAt: rec.testedAt, scheduledAt: rec.scheduledAt, repeat: parseRepeat(rec.repeatJson) });
     setEditingEntry(null);
     setDraftsOpen(false);
     setScheduleOpen(false);
@@ -4981,21 +4990,48 @@ function AnnouncementsV2Tab() {
     if (!draft?.scheduledAt) base.setMinutes(0, 0, 0);
     const pad = (n: number) => String(n).padStart(2, '0');
     setScheduleAt(`${base.getFullYear()}-${pad(base.getMonth() + 1)}-${pad(base.getDate())}T${pad(base.getHours())}:${pad(base.getMinutes())}`);
+    const r = draft?.repeat;
+    setRepeatFreq(!r ? 'none' : r.freq === 'weekly' ? (r.every === 2 ? 'biweekly' : 'weekly') : r.freq);
+    setRepeatDays(r?.days?.length ? r.days : [base.getDay()]);
     setScheduleOpen(true);
   };
+  /** The repeat rule for the picker's current settings (null = send once). */
+  const buildRule = (): RepeatRule | null => {
+    if (repeatFreq === 'none' || !scheduleAt) return null;
+    const picked = new Date(scheduleAt);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return {
+      freq: repeatFreq === 'biweekly' ? 'weekly' : repeatFreq,
+      ...(repeatFreq === 'weekly' || repeatFreq === 'biweekly' ? { days: repeatDays, every: repeatFreq === 'biweekly' ? 2 : 1 } : {}),
+      time: `${pad(picked.getHours())}:${pad(picked.getMinutes())}`,
+      tz: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+      anchor: picked.toISOString(),
+    } as RepeatRule;
+  };
+  /** First send: the picked time, or for repeats the first matching day from the picked date on. */
+  const firstSend = (): number | null => {
+    if (!scheduleAt) return null;
+    const picked = new Date(scheduleAt).getTime();
+    const rule = buildRule();
+    return rule ? nextRun(rule, picked - 60_000) : picked;
+  };
   const confirmSchedule = async () => {
-    const when = new Date(scheduleAt);
-    if (!scheduleAt || isNaN(when.getTime())) { setFeedback({ type: 'error', message: 'Pick a date and time.' }); return; }
+    if (!scheduleAt || isNaN(new Date(scheduleAt).getTime())) { setFeedback({ type: 'error', message: 'Pick a date and time.' }); return; }
+    if ((repeatFreq === 'weekly' || repeatFreq === 'biweekly') && repeatDays.length === 0) { setFeedback({ type: 'error', message: 'Pick at least one day of the week.' }); return; }
+    const rule = buildRule();
+    const first = firstSend();
+    if (!first) { setFeedback({ type: 'error', message: 'Couldn\'t work out when that sends. Check the date and days.' }); return; }
+    const when = new Date(first);
     if (when.getTime() < Date.now() + 30_000) { setFeedback({ type: 'error', message: 'Pick a time in the future.' }); return; }
     if (!channelId) { setFeedback({ type: 'error', message: 'Pick the channel it should go to first.' }); return; }
     if (draft && !draft.testedAt && !draft.scheduledAt && !window.confirm('This hasn\'t been tested in #testing yet. Schedule it anyway?')) return;
     const fresh = withFreshForms(state);
     setState(fresh);
     await saveFormConfigs(fresh);
-    const rec = await saveDraft({ quiet: true, schedule: { at: when.toISOString() }, st: fresh });
+    const rec = await saveDraft({ quiet: true, schedule: { at: when.toISOString(), ...(rule ? { repeat: rule } : {}) }, st: fresh });
     if (!rec) return;
     setScheduleOpen(false);
-    setFeedback({ type: 'success', message: `Scheduled: "${rec.name}" goes to #${findAnyChannel(bot, channelId)?.name || 'channel'} ${whenLabel(rec.scheduledAt!)}. You can still edit it in Drafts until then.` });
+    setFeedback({ type: 'success', message: `Scheduled: "${rec.name}" goes to #${findAnyChannel(bot, channelId)?.name || 'channel'} ${whenLabel(rec.scheduledAt!)}${rule ? `, then ${describeRepeat(rule)}` : ''}. You can still edit it in Drafts.` });
   };
   const unschedule = async () => {
     const rec = await saveDraft({ quiet: true, schedule: null });
@@ -5042,7 +5078,9 @@ function AnnouncementsV2Tab() {
 
   const handleSend = async () => {
     if (!channelId) { setFeedback({ type: 'error', message: 'Select a channel first.' }); return; }
-    if (draft?.scheduledAt && !window.confirm(`This is scheduled for ${whenLabel(draft.scheduledAt)}. Send it now instead?`)) return;
+    if (draft?.scheduledAt && !window.confirm(draft.repeat
+      ? `Send it now as well? It keeps repeating ${describeRepeat(draft.repeat)}.`
+      : `This is scheduled for ${whenLabel(draft.scheduledAt)}. Send it now instead?`)) return;
     if (draft && !draft.testedAt && !window.confirm('This draft hasn\'t been tested in #testing yet. Send it anyway?')) return;
     const freshState = withFreshForms(state);
     setState(freshState);
@@ -5068,7 +5106,7 @@ function AnnouncementsV2Tab() {
       const entry2: HistEntryV2 = { id: uid(), ts: Date.now(), channelId, channelName: ch2?.name || channelId, messageId: data.id, state: JSON.parse(JSON.stringify(state)) };
       FirebaseDB.saveAnnouncementHistoryEntry('v2', entry2 as unknown as AnnouncementHistoryRecord).catch((err) => console.error('Failed to sync history to Firestore:', err));
       setHistEntries2((prev) => [entry2, ...prev].slice(0, MAX_HIST));
-      if (draft) {
+      if (draft && !draft.repeat) {
         FirebaseDB.deleteAnnouncementDraft(draft.id).catch(() => {});
         setDrafts((list) => list.filter((d) => d.id !== draft.id));
         setDraft(null);
@@ -5203,7 +5241,8 @@ function AnnouncementsV2Tab() {
                               <span className="text-xs font-semibold text-gray-200 block truncate">{d.name}</span>
                               {d.scheduledAt ? (
                                 <span className={`text-[10px] block ${d.schedStatus === 'failed' ? 'text-red-400' : 'text-indigo-300'}`}>
-                                  {d.schedStatus === 'failed' ? `Didn't send: ${d.schedError || 'error'}` : d.schedStatus === 'sending' ? 'Sending now…' : `⏰ Sends ${whenLabel(d.scheduledAt)}`}
+                                  {d.schedStatus === 'failed' ? `Didn't send: ${d.schedError || 'error'}` : d.schedStatus === 'sending' ? 'Sending now…'
+                                    : d.repeatJson && parseRepeat(d.repeatJson) ? `🔁 ${describeRepeat(parseRepeat(d.repeatJson)!)} · next ${whenLabel(d.scheduledAt)}` : `⏰ Sends ${whenLabel(d.scheduledAt)}`}
                                   {d.channelId ? ` · #${findAnyChannel(bot, d.channelId)?.name || 'channel'}` : ''}
                                 </span>
                               ) : (
@@ -5476,11 +5515,11 @@ function AnnouncementsV2Tab() {
               {draft?.scheduledAt && !scheduleOpen && (
                 <div className="rounded-xl px-4 py-3 text-sm bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 space-y-2">
                   <p className="flex items-center gap-2"><Clock className="w-4 h-4 flex-shrink-0" />
-                    <span>Scheduled for <span className="font-semibold text-white">{whenLabel(draft.scheduledAt)}</span> in #{findAnyChannel(bot, channelId)?.name || 'channel'}. Changes you make go out too once you press Save draft.</span>
+                    <span>{draft.repeat ? 'Repeats ' : 'Scheduled for '}{draft.repeat && <span className="font-semibold text-white">{describeRepeat(draft.repeat)}</span>}{draft.repeat ? ' · next ' : ''}<span className="font-semibold text-white">{whenLabel(draft.scheduledAt)}</span> in #{findAnyChannel(bot, channelId)?.name || 'channel'}. Changes you make go out too once you press Save draft.</span>
                   </p>
                   <div className="flex gap-3 text-xs">
-                    <button type="button" onClick={openSchedule} className="font-semibold hover:text-white transition-colors cursor-pointer">Change time</button>
-                    <button type="button" onClick={unschedule} className="font-semibold hover:text-white transition-colors cursor-pointer">Unschedule</button>
+                    <button type="button" onClick={openSchedule} className="font-semibold hover:text-white transition-colors cursor-pointer">{draft.repeat ? 'Change schedule' : 'Change time'}</button>
+                    <button type="button" onClick={unschedule} className="font-semibold hover:text-white transition-colors cursor-pointer">{draft.repeat ? 'Stop repeating' : 'Unschedule'}</button>
                   </div>
                 </div>
               )}
@@ -5488,14 +5527,47 @@ function AnnouncementsV2Tab() {
                 <div className="rounded-xl p-4 bg-indigo-500/10 border border-indigo-500/20 space-y-3">
                   <p className="text-sm text-white font-semibold flex items-center gap-2"><Clock className="w-4 h-4 text-indigo-300" /> Schedule it</p>
                   <p className="text-xs text-gray-400">The bot sends it to {channelId ? <span className="text-white">#{findAnyChannel(bot, channelId)?.name || 'the picked channel'}</span> : 'the channel picked above'} at this time (your time zone). It waits in Drafts → Scheduled, where you can still edit or cancel it.</p>
+                  <label className="block text-[10px] text-gray-500 uppercase tracking-wider">{repeatFreq === 'none' ? 'Send at' : 'Starting from'}</label>
                   <input type="datetime-local" value={scheduleAt} onChange={(e) => setScheduleAt(e.target.value)}
                     className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-white text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/50 [color-scheme:dark]" aria-label="Send date and time" />
+                  <label className="block text-[10px] text-gray-500 uppercase tracking-wider" htmlFor="repeat-freq">Repeat</label>
+                  <select id="repeat-freq" value={repeatFreq} onChange={(e) => setRepeatFreq(e.target.value as typeof repeatFreq)}
+                    className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-white text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/50 cursor-pointer">
+                    <option value="none" className="bg-[#1e1f22]">Doesn&apos;t repeat (send once)</option>
+                    <option value="daily" className="bg-[#1e1f22]">Every day</option>
+                    <option value="weekly" className="bg-[#1e1f22]">Every week on…</option>
+                    <option value="biweekly" className="bg-[#1e1f22]">Every other week on…</option>
+                    <option value="monthly" className="bg-[#1e1f22]">Every month (same date)</option>
+                  </select>
+                  {(repeatFreq === 'weekly' || repeatFreq === 'biweekly') && (
+                    <div className="flex flex-wrap gap-1.5" role="group" aria-label="Days of the week">
+                      {[1, 2, 3, 4, 5, 6, 0].map((d) => {
+                        const on = repeatDays.includes(d);
+                        return (
+                          <button key={d} type="button" aria-pressed={on} onClick={() => setRepeatDays((ds) => (on ? ds.filter((x) => x !== d) : [...ds, d]))}
+                            className={`w-11 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${on ? 'bg-indigo-500 border-indigo-400 text-white' : 'bg-white/5 border-white/10 text-gray-400 hover:text-white'}`}>
+                            {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d]}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {(() => {
+                    const rule = buildRule();
+                    const first = firstSend();
+                    if (!first) return null;
+                    return (
+                      <p className="text-xs text-indigo-200">
+                        First one {whenLabel(new Date(first).toISOString())}{rule && (rule.freq !== 'weekly' || rule.days?.length) ? `, then ${describeRepeat(rule)} until you stop it` : ''}.
+                      </p>
+                    );
+                  })()}
                   <div className="flex gap-2">
                     <button type="button" onClick={() => setScheduleOpen(false)}
                       className="flex-1 py-2 rounded-xl text-sm border border-white/10 text-gray-400 hover:text-white transition-colors cursor-pointer">Cancel</button>
                     <button type="button" onClick={confirmSchedule} disabled={!scheduleAt || !channelId || totalBlocks === 0}
                       className="flex-[2] py-2 rounded-xl text-sm font-semibold bg-indigo-600 hover:bg-indigo-500 text-white disabled:opacity-40 transition-colors cursor-pointer">
-                      {draft?.scheduledAt ? 'Change time' : 'Schedule'}
+                      {draft?.scheduledAt ? 'Save schedule' : 'Schedule'}
                     </button>
                   </div>
                 </div>

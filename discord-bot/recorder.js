@@ -44,6 +44,7 @@ const { Readable } = require('stream');
 const archiver = require('archiver');
 const { attachPuzzles, handlePuzzleHttp, isPuzzlePath } = require('./puzzles');
 const { isShopPath, handleShopHttp, startShop } = require('./shop');
+const { isSupportersPath, handleSupportersHttp, startSupporters } = require('./supporters');
 const {
     SlashCommandBuilder, ChannelType, PermissionFlagsBits, MessageFlags, ButtonBuilder, ButtonStyle,
     ActionRowBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, LabelBuilder, ContainerBuilder,
@@ -1724,6 +1725,8 @@ async function handleHttp(req, res) {
     if (isPuzzlePath(url.pathname)) return handlePuzzleHttp(req, res, url);
     // Store admin (shop.js): Shopify products, drops, discounts, orders
     if (isShopPath(url.pathname)) return handleShopHttp(req, res, url);
+    // Supporter perks (supporters.js): Twitch subs get their own merch discount codes
+    if (isSupportersPath(url.pathname)) return handleSupportersHttp(req, res, url);
 
     const ip = req.headers['fly-client-ip'] || req.socket.remoteAddress;
     if (url.pathname.startsWith('/api/admin/')) {
@@ -1808,6 +1811,7 @@ function startHttp() {
     server.on('error', e => console.error('[Recorder] http server error:', e.message));
     attachPuzzles(server);
     startShop().catch(e => console.error('[Shop] start failed:', e.message));
+    startSupporters().catch(e => console.error('[Supporters] start failed:', e.message));
     server.listen(PORT, '0.0.0.0', () => console.log(`[Recorder] HTTP API on :${PORT} (${PUBLIC_API})`));
 }
 

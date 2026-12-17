@@ -1,5 +1,10 @@
 # Beast Bot Changelog
 
+## [2026-12-17] - Repeating scheduled announcements; supporter perks (Twitch)
+- announce-scheduler.js: drafts with `repeatJson` (daily / weekly on chosen days / every other week / monthly, wall-clock time in the scheduler's time zone; `nextRun` mirrors `src/lib/repeat.ts`) move `scheduledAt` to the next date after each send (`lastSentAt`, `sentCount`) instead of being deleted. Times skipped by the clocks going forward send just after the change.
+- New `supporters.js` (`/api/supporters/*` on the recorder server): site accounts connect Twitch; the bot checks their sub tier with Kiernen's broadcaster token (`channel:read:subscriptions`) and makes one Shopify discount code per chosen item at the tier's %, limited to their Shopify customer (by account email), unlimited uses, deleted when the sub ends. A % can never take an item below Shopify's cost per item (filled by TapStitch) + the shipping cost entered. Rechecks every 3h and on page open. State in `/data/supporters.json`.
+- shop.js: exports `gql`, `whoIs`, `userErrors`, `isConnected`, `scopesGranted`; NEEDED_SCOPES adds `read_customers`, `write_customers`.
+
 ## [2026-12-17] - Scheduled announcements; drops stop posting to Discord
 - New `announce-scheduler.js`: every 20s sends `announceDrafts` docs whose `scheduledAt` has passed (`payloadJson` + `reactionsJson` built by Admin → Announcements → Schedule), adds the reactions, saves an `announcementHistoryV2` entry (`scheduled: true`) and deletes the draft. Failures set `schedStatus: 'failed'` + `schedError`; a send cut off by a restart is marked failed rather than retried, so nothing posts twice.
 - shop.js: releasing a drop no longer posts to Discord, scheduling no longer posts a teaser, and the `/products/:id/announce` and `/discord` routes are gone (Kiernen announces drops by hand). The public mirror no longer carries `discordOptInUrl`. Old Notify me buttons in #drops still hand out the role (drops-discord.js).

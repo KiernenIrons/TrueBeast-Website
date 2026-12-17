@@ -1,0 +1,228 @@
+import { useCallback, useEffect, useState } from 'react';
+import { AlertTriangle, CheckCircle2, ExternalLink, Loader2, RefreshCw, Heart, Twitch } from 'lucide-react';
+import { useAuth } from '@/contexts/AuthContext';
+
+// Admin → Store → Supporters. Talks to discord-bot/supporters.js.
+const API = import.meta.env.VITE_RECORDER_API || 'https://truebeast-beast-bot.fly.dev';
+
+type Tier = 't1' | 't2' | 't3';
+interface Item {
+  productId: string; title: string; handle: string; image: string | null;
+  price: string; cost: string | null; costKnown: boolean; maxPct: number; pcts: Partial<Record<Tier, number>>;
+}
+interface AdminView {
+  storeConnected: boolean; error: string; missingScopes: string[];
+  twitch: { appSet: boolean; clientId: string; channel: string; connected: boolean; redirectUri: string };
+  shipping: string; currency: string; items: Item[];
+  supporters: { twitchLogin: string; active: boolean; tier: number; codes: number; checkedAt?: string }[];
+}
+
+const TIERS: { k: Tier; label: string }[] = [{ k: 't1', label: 'Tier 1' }, { k: 't2', label: 'Tier 2' }, { k: 't3', label: 'Tier 3' }];
+const input = 'w-full bg-white/5 border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-gray-500 focus:outline-none focus:border-orange-400/60';
+const label = 'block text-xs font-semibold text-gray-400 mb-1.5';
+
+function money(amount: string | number, currency: string) {
+  try { return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(Number(amount)); }
+  catch { return `${Number(amount).toFixed(2)} ${currency}`; }
+}
+
+export default function SupportersSection({ canConnect }: { canConnect: boolean }) {
+  const { user } = useAuth();
+  const [view, setView] = useState<AdminView | null>(null);
+  const [err, setErr] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [clientId, setClientId] = useState('');
+  const [clientSecret, setClientSecret] = useState('');
+  const [shipping, setShipping] = useState('');
+  const [pcts, setPcts] = useState<Record<string, Partial<Record<Tier, string>>>>({});
+
+  const call = useCallback(async <T,>(path: string, body?: unknown): Promise<T> => {
+    const token = await user?.getIdToken();
+    const res = await fetch(`${API}/api/supporters${path}`, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error || `Request failed (${res.status})`);
+    return json as T;
+  }, [user]);
+
+  const take = (v: AdminView) => {
+    setView(v);
+    setClientId(v.twitch.clientId);
+    setShipping(v.shipping);
+    setPcts(Object.fromEntries(v.items.map((i) => [i.productId, Object.fromEntries(TIERS.map(({ k }) => [k, i.pcts[k] ? String(i.pcts[k]) : '']))])));
+  };
+  const load = useCallback(() => { call<AdminView>('/admin').then(take).catch((e) => setErr(e.message)); }, [call]);
+  useEffect(() => {
+    load();
+    const q = new URLSearchParams(window.location.search).get('twitch');
+    if (q === 'channel') setMsg('Your Twitch channel is connected. Supporters can now verify.');
+    else if (q) setErr('Connecting your Twitch channel didn\'t work. Try again.');
+  }, [load]);
+
+  const run = async (fn: () => Promise<AdminView | void>, ok: string) => {
+    setBusy(true); setErr(''); setMsg('');
+    try { const v = await fn(); if (v) take(v); setMsg(ok); }
+    catch (e) { setErr(e instanceof Error ? e.message : 'Something went wrong.'); }
+    finally { setBusy(false); }
+  };
+
+  if (!view) {
+    return err
+      ? <div className="glass rounded-2xl p-5 text-sm text-red-300 flex gap-2"><AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />{err}</div>
+      : <div className="glass rounded-2xl p-10 flex justify-center gap-3 text-gray-400 text-sm"><Loader2 className="w-5 h-5 animate-spin text-orange-300" /> Loading…</div>;
+  }
+
+  const ship = Number(shipping.replace(',', '.')) || 0;
+  // Live limit while typing a new shipping cost (the server checks again on save).
+  const maxFor = (i: Item) => {
+    if (!i.costKnown || i.cost === null) return 0;
+    const p = Number(i.price);
+    return p > 0 ? Math.max(0, Math.floor(((p - Number(i.cost) - ship) / p) * 100)) : 0;
+  };
+  const tooHigh = view.items.some((i) => TIERS.some(({ k }) => Number(pcts[i.productId]?.[k] || 0) > maxFor(i)));
+
+  const saveSettings = () => run(() => call<AdminView>('/admin/settings', {
+    shipping,
+    items: Object.fromEntries(Object.entries(pcts).map(([pid, t]) => [pid, Object.fromEntries(TIERS.map(({ k }) => [k, Number(t[k] || 0)]))])),
+  }), 'Saved. Supporters\' codes update in the next few seconds.');
+
+  return (
+    <div className="flex flex-col gap-5">
+      <section className="glass rounded-2xl p-5 sm:p-6">
+        <h3 className="flex items-center gap-2 text-white font-semibold mb-2"><Heart className="w-4 h-4 text-orange-300" /> Supporter perks</h3>
+        <p className="text-sm text-gray-400 max-w-3xl">
+          Twitch subscribers connect their Twitch on <span className="text-white">truebeast.io → Account → Supporter perks</span>. While they&apos;re subscribed they
+          get their own discount code for each item below, at the % for their tier. Only they can use it (signed in at checkout with their account email), as often
+          as they like, until their sub ends. Subs are rechecked every 3 hours.
+        </p>
+      </section>
+
+      {view.missingScopes.length > 0 && (
+        <div className="glass rounded-2xl p-4 text-sm text-gray-200 flex gap-2">
+          <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-orange-300" />
+          <span>Codes can&apos;t be locked to one person yet: the Shopify app needs <span className="text-white font-semibold">{view.missingScopes.join(', ')}</span>.
+            In Shopify&apos;s Dev Dashboard open the app → Versions → New version, tick those access scopes, release it, then approve the update in your store.</span>
+        </div>
+      )}
+
+      {/* Twitch */}
+      <section className="glass rounded-2xl p-5 sm:p-6">
+        <h3 className="flex items-center gap-2 text-white font-semibold mb-4"><Twitch className="w-4 h-4 text-orange-300" /> Twitch</h3>
+        {view.twitch.connected ? (
+          <p className="text-sm text-gray-300 flex items-center gap-2 mb-4"><CheckCircle2 className="w-4 h-4 text-orange-300" /> Checking subs for <span className="text-white font-semibold">{view.twitch.channel}</span>.</p>
+        ) : (
+          <ol className="text-sm text-gray-400 list-decimal pl-5 space-y-1.5 mb-4 max-w-3xl">
+            <li>Go to <a href="https://dev.twitch.tv/console/apps/create" target="_blank" rel="noopener noreferrer" className="text-orange-300 hover:text-orange-200 inline-flex items-center gap-1">dev.twitch.tv → Register Your Application <ExternalLink className="w-3 h-3" /></a> (sign in with your streaming account).</li>
+            <li>Name: <span className="text-white">TrueBeast Supporters</span>. OAuth Redirect URL: <code className="text-orange-200 bg-white/5 px-1.5 py-0.5 rounded select-all">{view.twitch.redirectUri}</code>. Category: Website Integration. Client type: Confidential.</li>
+            <li>Create it, open Manage, copy the Client ID, press New Secret and copy that. Paste both below and save.</li>
+            <li>Press <span className="text-white">Connect my channel</span> and approve on Twitch.</li>
+          </ol>
+        )}
+        {canConnect ? (
+          <div className="grid sm:grid-cols-[1fr_1fr_auto] gap-3 items-end">
+            <div><label className={label} htmlFor="tw-id">Client ID</label><input id="tw-id" className={input} value={clientId} onChange={(e) => setClientId(e.target.value)} autoComplete="off" /></div>
+            <div><label className={label} htmlFor="tw-sec">Client Secret</label><input id="tw-sec" type="password" className={input} value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} placeholder={view.twitch.appSet ? 'Saved (paste to replace)' : ''} autoComplete="new-password" /></div>
+            <button type="button" disabled={busy || !clientId} className="btn-secondary rounded-xl !py-2.5 text-sm"
+              onClick={() => run(async () => { const v = await call<AdminView>('/admin/twitch', { clientId, clientSecret }); setClientSecret(''); return v; }, 'Twitch app saved. Now connect your channel.')}>Save app</button>
+          </div>
+        ) : <p className="text-sm text-gray-500">Only Kiernen can set up the Twitch connection.</p>}
+        {canConnect && view.twitch.appSet && (
+          <button type="button" disabled={busy} className="btn-primary rounded-xl !py-2 text-sm mt-4"
+            onClick={() => run(async () => { const { url } = await call<{ url: string }>('/admin/twitch-url', {}); window.location.href = url; }, 'Opening Twitch…')}>
+            <Twitch className="w-4 h-4" /> {view.twitch.connected ? 'Reconnect my channel' : 'Connect my channel'}
+          </button>
+        )}
+      </section>
+
+      {/* Discounts per item */}
+      <section className="glass rounded-2xl p-5 sm:p-6">
+        <h3 className="text-white font-semibold mb-1">Discount per item</h3>
+        <p className="text-sm text-gray-400 mb-4 max-w-3xl">
+          Leave a box empty for no discount at that tier. A discount can never take an item below <span className="text-white">TapStitch&apos;s cost + shipping</span>
+          {' '}(the cost comes from Shopify&apos;s &quot;Cost per item&quot;, which TapStitch fills in). &quot;Max&quot; is the most each item can take. If a sale lowers the price later,
+          supporters&apos; codes drop to the new max by themselves.
+        </p>
+        <div className="max-w-xs mb-5">
+          <label className={label} htmlFor="sup-ship">Shipping cost TapStitch charges you, per item ({view.currency})</label>
+          <input id="sup-ship" className={input} inputMode="decimal" value={shipping} onChange={(e) => setShipping(e.target.value)} placeholder="6.50" />
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm min-w-[42rem]">
+            <thead>
+              <tr className="text-left text-xs text-gray-400">
+                <th className="font-semibold pb-2 pr-3">Item</th>
+                <th className="font-semibold pb-2 pr-3">Price</th>
+                <th className="font-semibold pb-2 pr-3">Cost + ship</th>
+                <th className="font-semibold pb-2 pr-3">Max</th>
+                {TIERS.map((t) => <th key={t.k} className="font-semibold pb-2 pr-3 w-24">{t.label} %</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {view.items.map((i) => {
+                const max = maxFor(i);
+                return (
+                  <tr key={i.productId} className="border-t border-white/10">
+                    <td className="py-2.5 pr-3">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-lg overflow-hidden bg-white/5 shrink-0">{i.image && <img src={i.image} alt="" className="w-full h-full object-cover" />}</div>
+                        <span className="text-white font-medium">{i.title}</span>
+                      </div>
+                    </td>
+                    <td className="py-2.5 pr-3 text-gray-300 whitespace-nowrap">{money(i.price, view.currency)}</td>
+                    <td className="py-2.5 pr-3 text-gray-300 whitespace-nowrap">{i.cost === null ? <span className="text-red-300">No cost in Shopify</span> : money(Number(i.cost) + ship, view.currency)}</td>
+                    <td className="py-2.5 pr-3 text-gray-300">{max}%</td>
+                    {TIERS.map(({ k }) => {
+                      const v = pcts[i.productId]?.[k] ?? '';
+                      const bad = Number(v || 0) > max;
+                      const after = Number(v) > 0 ? Number(i.price) * (1 - Number(v) / 100) : null;
+                      return (
+                        <td key={k} className="py-2.5 pr-3 align-top">
+                          <input className={`${input} !py-1.5 !px-2.5 w-20 ${bad ? '!border-red-400' : ''}`} inputMode="numeric" value={v} disabled={max === 0} placeholder="–"
+                            aria-label={`${i.title} ${k} percent`}
+                            onChange={(e) => setPcts({ ...pcts, [i.productId]: { ...pcts[i.productId], [k]: e.target.value.replace(/[^0-9]/g, '').slice(0, 3) } })} />
+                          {after !== null && <div className={`text-[11px] mt-1 ${bad ? 'text-red-300' : 'text-gray-500'}`}>{bad ? `Max ${max}%` : money(after, view.currency)}</div>}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <button type="button" disabled={busy || tooHigh} onClick={saveSettings} className="btn-primary rounded-xl !py-2 text-sm mt-5">Save discounts</button>
+        {tooHigh && <span className="text-sm text-red-300 ml-3">Some discounts are above the max.</span>}
+      </section>
+
+      {/* Supporters */}
+      <section className="glass rounded-2xl p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+          <h3 className="text-white font-semibold">Verified supporters ({view.supporters.length})</h3>
+          <button type="button" disabled={busy || !view.twitch.connected} onClick={() => run(async () => { await call('/admin/recheck', {}); setTimeout(load, 4000); }, 'Rechecking everyone now.')}
+            className="btn-secondary rounded-xl !py-1.5 text-sm"><RefreshCw className="w-4 h-4" /> Recheck all</button>
+        </div>
+        {view.supporters.length === 0 ? <p className="text-sm text-gray-400">Nobody has connected yet.</p> : (
+          <div className="divide-y divide-white/10">
+            {view.supporters.map((s) => (
+              <div key={s.twitchLogin} className="py-2.5 flex flex-wrap items-center gap-3 text-sm">
+                <span className="text-white font-medium">{s.twitchLogin}</span>
+                <span className={s.active ? 'text-orange-300' : 'text-gray-500'}>{s.active ? `Tier ${s.tier} sub` : 'Not subscribed'}</span>
+                <span className="text-gray-500">{s.codes} code{s.codes === 1 ? '' : 's'}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {(msg || err) && (
+        <p className={`text-sm flex gap-2 ${err ? 'text-red-300' : 'text-gray-300'}`}>
+          {err ? <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" /> : <CheckCircle2 className="w-4 h-4 text-orange-300" />}{err || msg}
+        </p>
+      )}
+    </div>
+  );
+}

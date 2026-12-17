@@ -24,6 +24,51 @@ const FS_BASE = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT
 let client = null;
 let running = false;
 
+// ── Repeats (same as src/lib/repeat.ts: keep in step) ────────────────────────
+// repeatJson = { freq: 'daily'|'weekly'|'monthly', days: [0-6, Sun=0], every: 1|2, time: 'HH:MM', tz, anchor: ISO }
+const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+function tzParts(ms, tz) {
+    const f = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', weekday: 'short' });
+    const o = {};
+    for (const p of f.formatToParts(new Date(ms))) o[p.type] = p.value;
+    return { y: +o.year, m: +o.month, d: +o.day, h: +o.hour % 24, mi: +o.minute, wd: DAY_NAMES.indexOf(o.weekday) };
+}
+function zoned(y, m, d, h, mi, tz) {
+    const want = Date.UTC(y, m - 1, d, h, mi);
+    let guess = want;
+    for (let i = 0; i < 3; i++) { const p = tzParts(guess, tz); guess += want - Date.UTC(p.y, p.m - 1, p.d, p.h, p.mi); }
+    // A time skipped by the clocks going forward lands an hour early: send it just after the change instead.
+    const p = tzParts(guess, tz);
+    if (Date.UTC(p.y, p.m - 1, p.d, p.h, p.mi) < want) guess += 3600000;
+    return guess;
+}
+const dayNum = (y, m, d) => Math.floor(Date.UTC(y, m - 1, d) / 86400000);
+function nextRun(rule, afterMs) {
+    const [hh, mm] = String(rule.time || '').split(':').map(Number);
+    if (!Number.isFinite(hh) || !Number.isFinite(mm) || !rule.tz) return null;
+    const a = tzParts(new Date(rule.anchor).getTime(), rule.tz);
+    const anchorDay = dayNum(a.y, a.m, a.d);
+    const anchorMonday = anchorDay - ((a.wd + 6) % 7);
+    const start = tzParts(afterMs, rule.tz);
+    let day = dayNum(start.y, start.m, start.d);
+    for (let i = 0; i < 800; i++, day++) {
+        const dt = new Date(day * 86400000);
+        const y = dt.getUTCFullYear(), m = dt.getUTCMonth() + 1, d = dt.getUTCDate(), wd = dt.getUTCDay();
+        let ok = false;
+        if (rule.freq === 'daily') ok = true;
+        else if (rule.freq === 'weekly') {
+            const week = Math.floor((day - anchorMonday) / 7);
+            ok = (rule.days || []).includes(wd) && ((rule.every || 1) === 1 || ((week % 2) + 2) % 2 === 0);
+        } else if (rule.freq === 'monthly') {
+            ok = d === Math.min(a.d, new Date(Date.UTC(y, m, 0)).getUTCDate());
+        }
+        if (!ok) continue;
+        const at = zoned(y, m, d, hh, mm, rule.tz);
+        if (at > afterMs) return at;
+    }
+    return null;
+}
+
 // ── Firestore REST value conversion ──────────────────────────────────────────
 function toValue(v) {
     if (v === null || v === undefined) return { nullValue: null };
@@ -110,6 +155,16 @@ async function sendOne(d) {
     await fetch(`${FS_BASE}/announcementHistoryV2/${histId}?key=${FIREBASE_API_KEY}`, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: toFields(entry) }),
     }).catch(e => console.error('[Announce] history save failed:', e.message));
+    // Repeating: move it to its next date. One-off: it's done, delete the draft.
+    let rule = null;
+    try { rule = d.repeatJson ? JSON.parse(d.repeatJson) : null; } catch { /* treat as one-off */ }
+    const next = rule ? nextRun(rule, Math.max(Date.now(), new Date(d.scheduledAt).getTime())) : null;
+    if (next) {
+        await patchFields(d.id, { scheduledAt: new Date(next).toISOString(), schedStatus: '', schedError: '', lastSentAt: new Date().toISOString(), sentCount: (Number(d.sentCount) || 0) + 1 })
+            .catch(e => console.error('[Announce] reschedule failed:', e.message));
+        console.log(`[Announce] sent repeating "${d.name}" to #${channelName}; next ${new Date(next).toISOString()}`);
+        return;
+    }
     await fetch(`${FS_BASE}/announceDrafts/${d.id}?key=${FIREBASE_API_KEY}`, { method: 'DELETE' })
         .catch(e => console.error('[Announce] draft delete failed:', e.message));
     console.log(`[Announce] sent scheduled "${d.name}" to #${channelName}`);

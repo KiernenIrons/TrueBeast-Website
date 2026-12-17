@@ -228,6 +228,10 @@ export interface AnnouncementDraftRecord {
   /** '' waiting, 'sending', 'failed' (set by the bot). */
   schedStatus?: '' | 'sending' | 'failed';
   schedError?: string;
+  /** Repeating: a RepeatRule (src/lib/repeat.ts) as JSON; the bot moves scheduledAt on after each send. */
+  repeatJson?: string;
+  lastSentAt?: string;
+  sentCount?: number;
 }
 
 // ---------------------------------------------------------------------------

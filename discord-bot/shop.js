@@ -43,7 +43,7 @@ const STATE_FILE = path.join(DATA_DIR, 'shop.json');
 const MIN = 60 * 1000;
 
 // Scopes the Dev Dashboard app version needs (shown in the setup guide too).
-const NEEDED_SCOPES = ['read_products', 'write_products', 'read_publications', 'write_publications', 'read_discounts', 'write_discounts', 'read_orders', 'read_inventory'];
+const NEEDED_SCOPES = ['read_products', 'write_products', 'read_publications', 'write_publications', 'read_discounts', 'write_discounts', 'read_orders', 'read_inventory', 'read_customers', 'write_customers'];
 
 let state = {
     shop: '', clientId: '', clientSecret: '',
@@ -754,4 +754,5 @@ async function startShop() {
     console.log(`[Shop] ready (${isConnected() ? `connected to ${creds().shop}` : 'not connected'})`);
 }
 
-module.exports = { isShopPath, handleShopHttp, startShop };
+// gql / whoIs / userErrors are shared with supporters.js (supporter discount codes).
+module.exports = { isShopPath, handleShopHttp, startShop, gql, whoIs, userErrors, isConnected, scopesGranted: () => token.scopes };
