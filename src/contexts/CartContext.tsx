@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { X, Minus, Plus, ShoppingBag, Lock, Loader2, ShieldCheck } from 'lucide-react';
+import { X, Minus, Plus, ShoppingBag, Lock, Loader2, ShieldCheck, Twitch } from 'lucide-react';
 import {
   type Cart,
   isShopifyConfigured,
@@ -12,7 +12,9 @@ import {
   formatMoneyExact,
   isEstimate,
   updateCartCountry,
+  setCartDiscountCodes,
 } from '@/lib/shopify';
+import { useSupporterMe, useSupporterOffers, bestPct } from '@/lib/supporters';
 import { useAuth } from '@/contexts/AuthContext';
 import { track } from '@/lib/analytics';
 import { useLocale } from '@/lib/locale';
@@ -123,6 +125,22 @@ export function CartProvider({ children }: { children: ReactNode }) {
     [cart, run],
   );
 
+  // Supporter codes (Twitch subs): keep one in the cart for each item they have a code for.
+  // Other codes the visitor typed at checkout are left alone.
+  const me = useSupporterMe();
+  const cartKey = cart ? `${cart.id}|${cart.lines.map((l) => l.productHandle).join(',')}|${cart.discountCodes.join(',')}` : '';
+  useEffect(() => {
+    if (!cart) return;
+    const handles = new Set(cart.lines.map((l) => l.productHandle));
+    const mine = (me?.active ? me.codes ?? [] : []).filter((c) => handles.has(c.handle)).map((c) => c.code);
+    const others = cart.discountCodes.filter((c) => !c.startsWith('TB-SUB-'));
+    const want = [...others, ...mine];
+    const same = want.length === cart.discountCodes.length && want.every((c) => cart.discountCodes.includes(c));
+    if (same) return;
+    setCartDiscountCodes(cart.id, want).then(save).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cartKey, me]);
+
   const value: CartContextValue = {
     cart,
     count: cart?.totalQuantity ?? 0,
@@ -146,6 +164,39 @@ export function CartProvider({ children }: { children: ReactNode }) {
 // ---------------------------------------------------------------------------
 // Drawer
 // ---------------------------------------------------------------------------
+
+/** Supporter discounts in the cart: "applied" for subs, or a nudge to connect Twitch. */
+function CartSupporterNote({ lines, onNavigate }: { lines: Cart['lines']; onNavigate: () => void }) {
+  const { user, openAuth } = useAuth();
+  const offers = useSupporterOffers();
+  const me = useSupporterMe();
+  if (!offers?.ready) return null;
+  const handles = [...new Set(lines.map((l) => l.productHandle))];
+  const mine = (me?.active ? me.codes ?? [] : []).filter((c) => handles.includes(c.handle));
+  if (mine.length) {
+    return (
+      <div className="rounded-xl border border-violet-400/30 bg-violet-500/10 px-3.5 py-3 text-xs text-gray-300">
+        <p className="flex items-center gap-1.5 text-white font-semibold mb-1"><Twitch className="w-3.5 h-3.5 text-violet-300" /> Supporter discount added</p>
+        {mine.map((c) => <span key={c.code} className="block">{c.pct}% off {c.title}</span>)}
+        <span className="block mt-1 text-gray-400">It comes off at checkout once you sign in there with <span className="text-gray-200">{me?.email}</span>.</span>
+      </div>
+    );
+  }
+  const best = Math.max(0, ...handles.map((h) => bestPct(offers.offers[h])));
+  if (!best || (me?.connected && me.active)) return null;
+  return (
+    <div className="rounded-xl border border-violet-400/30 bg-violet-500/10 px-3.5 py-3 text-xs text-gray-300">
+      <p className="flex items-center gap-1.5 text-white font-semibold mb-1"><Twitch className="w-3.5 h-3.5 text-violet-300" /> Twitch subscriber? Get up to {best}% off</p>
+      {!user ? (
+        <button type="button" onClick={() => openAuth('signin')} className="text-violet-200 hover:text-white font-semibold underline">Sign in, then connect Twitch</button>
+      ) : me?.connected ? (
+        <span>No sub found on {me.twitchLogin}. <Link to="/account#perks" onClick={onNavigate} className="text-violet-200 hover:text-white underline">Check again</Link></span>
+      ) : (
+        <Link to="/account#perks" onClick={onNavigate} className="text-violet-200 hover:text-white font-semibold underline">Connect Twitch in your account</Link>
+      )}
+    </div>
+  );
+}
 
 function CartDrawer() {
   useLocale(); // re-render when the visitor changes currency
@@ -252,6 +303,7 @@ function CartDrawer() {
               </p>
             )}
             <p className="text-gray-500 text-xs">Shipping and taxes are calculated at checkout.</p>
+            <CartSupporterNote lines={lines} onNavigate={closeCart} />
             <a
               href={cart.checkoutUrl}
               onClick={() => track('checkout_start', { value: Number(cart.subtotal.amount) || 0, label: cart.subtotal.currencyCode, item: lines.map((l) => l.productHandle).join(',') })}

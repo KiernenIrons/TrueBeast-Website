@@ -85,6 +85,7 @@ export interface Cart {
   checkoutUrl: string;
   totalQuantity: number;
   subtotal: Money;
+  discountCodes: string[];
   lines: CartLine[];
 }
 
@@ -263,6 +264,7 @@ export async function getProduct(handle: string): Promise<Product | null> {
 const CART_FIELDS = `
   id checkoutUrl totalQuantity
   cost { subtotalAmount { amount currencyCode } }
+  discountCodes { code applicable }
   lines(first: 100) {
     nodes {
       id quantity
@@ -284,6 +286,7 @@ function toCart(c: any): Cart {
     checkoutUrl: c.checkoutUrl,
     totalQuantity: c.totalQuantity,
     subtotal: c.cost.subtotalAmount,
+    discountCodes: (c.discountCodes ?? []).map((d: any) => d.code as string),
     lines: c.lines.nodes.map((l: any) => ({
       id: l.id,
       quantity: l.quantity,
@@ -349,6 +352,17 @@ export async function updateCartLine(cartId: string, lineId: string, quantity: n
   );
   firstUserError(data.cartLinesUpdate.userErrors);
   return toCart(data.cartLinesUpdate.cart);
+}
+/** Replaces the cart's discount codes (supporter codes are applied this way). */
+export async function setCartDiscountCodes(cartId: string, codes: string[]): Promise<Cart> {
+  const data = await storefront<any>(
+    `mutation Codes($cartId: ID!, $codes: [String!]) {
+      cartDiscountCodesUpdate(cartId: $cartId, discountCodes: $codes) { cart { ${CART_FIELDS} } userErrors { message } }
+    }`,
+    { cartId, codes },
+  );
+  firstUserError(data.cartDiscountCodesUpdate.userErrors);
+  return toCart(data.cartDiscountCodesUpdate.cart);
 }
 /** Moves the cart to the visitor's market (currency) so checkout charges in it. */
 export async function updateCartCountry(cartId: string): Promise<Cart | null> {

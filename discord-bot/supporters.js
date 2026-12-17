@@ -31,7 +31,9 @@ const FIREBASE_API_KEY = process.env.FIREBASE_API_KEY;
 const DATA_DIR = process.env.RECORDINGS_DIR || (fs.existsSync('/data') ? '/data' : path.join(__dirname, 'data'));
 const FILE = path.join(DATA_DIR, 'supporters.json');
 const SITE = 'https://truebeast.io';
-const SELF = process.env.PUBLIC_URL || 'https://truebeast-beast-bot.fly.dev';
+// Where Twitch sends a supporter back: a path on the site (default the account page).
+const safeBack = (b) => (typeof b === 'string' && /^\/(?!\/)[\w\-./]{0,150}$/.test(b) ? b : '/account');
+const SELF =process.env.PUBLIC_URL || 'https://truebeast-beast-bot.fly.dev';
 const REDIRECT_URI = `${SELF}/api/supporters/twitch/callback`;
 const MIN = 60 * 1000;
 const TIERS = ['t1', 't2', 't3'];
@@ -193,7 +195,10 @@ async function createCode(u, item, pct, cust) {
     const base = {
         title: `Supporter T${u.tier} · ${item.title} · ${u.twitchLogin}`.slice(0, 120), code, startsAt: new Date().toISOString(),
         customerGets: { value: { percentage: pct / 100 }, items: { products: { productsToAdd: [item.productId] } } },
-        combinesWith: { orderDiscounts: false, productDiscounts: false, shippingDiscounts: true },
+        // Supporter codes each cover one item, so they can stack with each other (one per item in
+        // the cart). Store-tab codes and automatic discounts don't combine with product discounts,
+        // so they can't stack on top and push an item under the floor.
+        combinesWith: { orderDiscounts: false, productDiscounts: true, shippingDiscounts: true },
         appliesOncePerCustomer: false, usageLimit: null,
     };
     const run = async input => {
@@ -338,7 +343,11 @@ async function handleSupportersHttp(req, res, url) {
         // Twitch sends the browser back here (no Firebase token on a redirect).
         if (p === '/twitch/callback' && req.method === 'GET') {
             const s = readState(url.searchParams.get('state'));
-            const back = (q) => redirect(res, `${SITE}/${s?.k === 'b' ? 'admin' : 'account'}?twitch=${encodeURIComponent(q)}#${s?.k === 'b' ? 'store' : 'perks'}`);
+            const back = (q) => {
+                if (s?.k === 'b') return redirect(res, `${SITE}/admin?twitch=${encodeURIComponent(q)}#store`);
+                const to = safeBack(s?.r);
+                return redirect(res, `${SITE}${to}?twitch=${encodeURIComponent(q)}${to === '/account' ? '#perks' : ''}`);
+            };
             if (!s) return back('expired');
             if (url.searchParams.get('error')) return back('cancelled');
             const tok = await twitchTokenExchange({ grant_type: 'authorization_code', code: url.searchParams.get('code') || '', redirect_uri: REDIRECT_URI });
@@ -361,6 +370,25 @@ async function handleSupportersHttp(req, res, url) {
             await save();
             try { await recheck(s.u); } catch (e) { console.error('[Supporters] first check failed:', e.message); }
             return back(st.users[s.u].active ? 'ok' : 'notsub');
+        }
+
+        // Public: which items have supporter discounts (for "Twitch subs get X% off" on product pages).
+        if (p === '/offers' && req.method === 'GET') {
+            const offers = {};
+            if (broadcasterReady() && isConnected()) {
+                try {
+                    const info = await productsInfo();
+                    for (const [pid, t] of Object.entries(st.items)) {
+                        const item = info.byId[pid];
+                        if (!item) continue;
+                        const row = {};
+                        for (const k of TIERS) { const v = Math.min(Number(t[k]) || 0, item.maxPct); if (v >= 1) row[k] = v; }
+                        if (Object.keys(row).length) offers[item.handle] = row;
+                    }
+                } catch { /* Shopify hiccup: no offers shown */ }
+            }
+            res.setHeader('Cache-Control', 'public, max-age=60');
+            return send(res, 200, { ready: broadcasterReady() && isConnected(), offers });
         }
 
         // ── Admin ──
@@ -438,7 +466,7 @@ async function handleSupportersHttp(req, res, url) {
             // The email stays here (not in the state Twitch sees).
             pendingEmail.set(who.uid, who.email);
             if (pendingEmail.size > 2000) pendingEmail.clear();
-            const q = new URLSearchParams({ client_id: st.twitch.clientId, redirect_uri: REDIRECT_URI, response_type: 'code', scope: '', state: makeState({ k: 'u', u: who.uid }), force_verify: 'true' });
+            const q = new URLSearchParams({ client_id: st.twitch.clientId, redirect_uri: REDIRECT_URI, response_type: 'code', scope: '', state: makeState({ k: 'u', u: who.uid, r: safeBack(body.back) }), force_verify: 'true' });
             return send(res, 200, { url: `https://id.twitch.tv/oauth2/authorize?${q}` });
         }
         if (p === '/recheck' && req.method === 'POST') {
@@ -458,7 +486,11 @@ async function handleSupportersHttp(req, res, url) {
         return send(res, 404, { error: 'Not found' });
     } catch (e) {
         console.error('[Supporters]', req.method, p, e.message);
-        if (p === '/twitch/callback') return redirect(res, `${SITE}/account?twitch=error#perks`);
+        if (p === '/twitch/callback') {
+            const s = readState(url.searchParams.get('state'));
+            const to = safeBack(s?.r);
+            return redirect(res, `${SITE}${to}?twitch=error${to === '/account' ? '#perks' : ''}`);
+        }
         return send(res, 502, { error: e.message || 'Something went wrong.' });
     }
 }

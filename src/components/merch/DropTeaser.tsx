@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bell, Lock } from 'lucide-react';
+import { ShoppingCart, Lock } from 'lucide-react';
 import { type ShopDrop } from '@/lib/shopConfig';
 import { formatMoney, percentOff } from '@/lib/shopify';
 import { SITE_CONFIG } from '@/config';
@@ -186,7 +186,7 @@ export function DropHero({ drop, onReleased }: { drop: ShopDrop; onReleased?: ()
           <a href={SITE_CONFIG.social.discord ?? 'https://discord.gg/Nk8vekY'} target="_blank" rel="noopener noreferrer" className="btn-primary rounded-xl">
             <DiscordIcon size={18} /> Join the Discord
           </a>
-          <Link to="/merch" className="btn-secondary rounded-xl"><Bell className="w-4 h-4" /> See the rest</Link>
+          <Link to="/merch" className="btn-secondary rounded-xl"><ShoppingCart className="w-4 h-4" /> See the rest</Link>
         </div>
       </div>
     </div>

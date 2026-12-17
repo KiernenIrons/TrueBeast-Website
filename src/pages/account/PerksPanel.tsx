@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Twitch, Loader2, AlertTriangle, CheckCircle2, Copy, Check, RefreshCw, Heart, ExternalLink } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { refreshSupporterMe } from '@/lib/supporters';
 
 // Account → Supporter perks. Talks to discord-bot/supporters.js.
 const API = import.meta.env.VITE_RECORDER_API || 'https://truebeast-beast-bot.fly.dev';
@@ -76,7 +77,7 @@ export default function PerksPanel() {
 
   const act = async (fn: () => Promise<void>) => {
     setBusy(true); setErr(''); setNote(null);
-    try { await fn(); } catch (e) { setErr(e instanceof Error ? e.message : 'Something went wrong.'); } finally { setBusy(false); }
+    try { await fn(); if (user) refreshSupporterMe(user); } catch (e) { setErr(e instanceof Error ? e.message : 'Something went wrong.'); } finally { setBusy(false); }
   };
   const connect = () => act(async () => { const { url } = await call<{ url: string }>('/connect', true); window.location.href = url; });
   const recheck = () => act(async () => { const m = await call<Me>('/recheck', true); setMe(m); setNote(m.active ? [true, 'Sub verified.'] : [false, 'Still no sub found on that Twitch account.']); });

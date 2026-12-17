@@ -7,6 +7,7 @@ import { track } from '@/lib/analytics';
 import { type Product, type ProductVariant, formatMoney, getProduct, percentOff } from '@/lib/shopify';
 import { useShopPublic, dropFor } from '@/lib/shopConfig';
 import { DropHero } from '@/components/merch/DropTeaser';
+import SupporterPerk from '@/components/merch/SupporterPerk';
 import { useLocale } from '@/lib/locale';
 
 function findVariant(product: Product, selected: Record<string, string>): ProductVariant | undefined {
@@ -234,6 +235,8 @@ export default function MerchProduct() {
                 </button>
               </div>
               {addError && <p className="text-red-400 text-sm -mt-3">{addError}</p>}
+
+              <SupporterPerk handle={product.handle} />
 
               <p className="flex items-center gap-2 text-xs text-gray-500 -mt-2">
                 <Lock className="w-3.5 h-3.5" />
