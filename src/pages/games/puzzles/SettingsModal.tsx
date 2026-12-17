@@ -98,6 +98,7 @@ function ControlsTab({ engine }: { engine: PuzzleEngine | null }) {
         <div className="mt-4">
           <Card>
             <Check2 checked={s.touch.dragPiecesOneFinger} onChange={v => upd('touch', { dragPiecesOneFinger: v })} label="One finger moves pieces" hint="Off: one finger always pans the table instead." />
+            <Check2 checked={s.touch.edgePan} onChange={v => upd('touch', { edgePan: v })} label="Table follows the piece" hint="Carry a piece towards the edge of the screen and the table slides along. The closer to the edge, the faster." />
             <Check2 checked={s.touch.doubleTapRotate} onChange={v => upd('touch', { doubleTapRotate: v })} label="Double-tap to turn" hint="Hard mode only." />
             <Check2 checked={s.touch.longPressPocket} onChange={v => upd('touch', { longPressPocket: v })} label="Press and hold to pocket" hint="Hold a piece for half a second to carry it, then tap open table to put pieces down one at a time." />
           </Card>

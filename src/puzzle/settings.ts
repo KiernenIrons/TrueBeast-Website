@@ -39,6 +39,8 @@ export interface PuzzleSettings {
     doubleTapRotate: boolean;
     longPressPocket: boolean;
     dragPiecesOneFinger: boolean;
+    /** carrying a piece near the screen edge slides the table along (phones/tablets) */
+    edgePan: boolean;
   };
   sound: { pieces: number; others: number; chat: number };
   players: {
@@ -84,7 +86,7 @@ export const DEFAULT_SETTINGS: PuzzleSettings = {
       highlight: 'r', center: 'x', preview: 'f', zones: '', chat: 'Enter', fit: 'v',
     },
   },
-  touch: { doubleTapRotate: true, longPressPocket: true, dragPiecesOneFinger: true },
+  touch: { doubleTapRotate: true, longPressPocket: true, dragPiecesOneFinger: true, edgePan: true },
   sound: { pieces: 0.5, others: 0.24, chat: 0.3 },
   players: { sizeMode: 'auto', size: 1, opacityMode: 'static', opacity: 1, usernames: 'always', showOwnCursor: true, chatBubbles: true },
   a11y: { autoHighlight: true, outline: true, shine: true, enlarge: false, reducedMotion: false, confetti: true, hideCursorDrag: false, shadows: true },
