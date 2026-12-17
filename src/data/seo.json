@@ -32,18 +32,21 @@
       "schema": "collection"
     },
     "tools/file-converter": {
-      "title": "Free File Converter: Images, Video, Audio, PDF | TrueBeast",
-      "description": "Convert JPG to PNG, HEIC to JPG, MP4 to MP3, Word to PDF and hundreds more formats online for free. No sign-up, no watermark, files up to 500 MB.",
+      "title": "Free File Converter Online: Images, Video, Audio, PDF | TrueBeast",
+      "description": "TrueBeast File Converter: convert JPG to PNG, HEIC to JPG, MP4 to MP3, Word to PDF and hundreds more formats online for free. No sign-up, no watermark, up to 500 MB.",
       "h1": "Free File Converter",
-      "intro": "Convert video, audio, images, documents, PDFs, spreadsheets, slides, ebooks, archives and fonts online. Drop your files in, pick a format and download. Free, no account, no watermark.",
+      "intro": "The TrueBeast File Converter turns video, audio, images, documents, PDFs, spreadsheets, slides, ebooks, archives and fonts into the format you need, online and in your browser. Drop your files in, pick a format and download. Free, no account, no watermark.",
+      "alternateName": ["TrueBeast File Converter", "TrueBeast Converter", "Online File Converter"],
       "schema": "app",
       "category": "MultimediaApplication",
       "faq": [
+        { "q": "How do I convert a file?", "a": "Drop your file onto the page (or click to choose it), pick the format you want, then press Convert. When it's done, press Download. It works the same on a phone or a computer." },
         { "q": "Is the file converter really free?", "a": "Yes. There's no paid version, no daily limit to unlock and no watermark. You can convert up to 500 MB per file." },
         { "q": "Do I need to make an account?", "a": "No. Open the page, drop your files in and download the result." },
         { "q": "What happens to my files?", "a": "They're converted on our server and deleted automatically after one hour. Nobody looks at them and they're never shared." },
         { "q": "Can I convert lots of files at once?", "a": "Yes. Drop in as many as you like, pick a format for all of them and download them one by one or together as a .zip." },
-        { "q": "What formats are supported?", "a": "Images (JPG, PNG, WEBP, HEIC, AVIF, GIF, SVG, PSD and more), video (MP4, MOV, MKV, WEBM, AVI), audio (MP3, WAV, FLAC, M4A, OGG), Word, PDF, Excel, PowerPoint, EPUB, ZIP, RAR, 7Z and fonts." }
+        { "q": "What formats are supported?", "a": "Images (JPG, PNG, WEBP, HEIC, AVIF, GIF, SVG, PSD and more), video (MP4, MOV, MKV, WEBM, AVI), audio (MP3, WAV, FLAC, M4A, OGG), Word, PDF, Excel, PowerPoint, EPUB, ZIP, RAR, 7Z and fonts." },
+        { "q": "What is the TrueBeast File Converter?", "a": "A free online file converter made by TrueBeast. It runs on our own server with FFmpeg, ImageMagick and LibreOffice, so video, audio, images and office documents all convert in one place, with nothing to pay." }
       ]
     },
     "tools/youtube-downloader": {

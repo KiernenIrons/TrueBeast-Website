@@ -13,6 +13,7 @@ export interface SeoPage {
   category?: string;
   faq?: SeoFaq[];
   note?: string;
+  alternateName?: string[];
 }
 
 const pages = data.pages as Record<string, SeoPage>;

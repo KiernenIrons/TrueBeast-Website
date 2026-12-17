@@ -184,11 +184,11 @@ function structuredData(route, seo, data) {
   const graph = [];
   switch (seo.schema) {
     case 'home':
-      graph.push({ '@type': 'WebSite', '@id': `${SITE}/#site`, name: s.name, url: `${SITE}/`, description: seo.description, publisher: { '@id': `${SITE}/#org` } }, org);
+      graph.push({ '@type': 'WebSite', '@id': `${SITE}/#site`, name: s.name, alternateName: ['TrueBeast.io', 'truebeast.io'], url: `${SITE}/`, description: seo.description, publisher: { '@id': `${SITE}/#org` } }, org);
       break;
     case 'app':
       graph.push({
-        '@type': 'WebApplication', name, url, description: seo.description, applicationCategory: seo.category || 'UtilitiesApplication',
+        '@type': 'WebApplication', name, ...(seo.alternateName ? { alternateName: seo.alternateName } : {}), url, description: seo.description, applicationCategory: seo.category || 'UtilitiesApplication',
         operatingSystem: 'Any (runs in your web browser)', browserRequirements: 'Requires JavaScript', isAccessibleForFree: true, offers: FREE,
         publisher: { '@id': `${SITE}/#org` },
       }, org);
