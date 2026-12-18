@@ -165,7 +165,13 @@ async function renderOutNow(images) {
     return c.encode('jpeg', 88);
 }
 
-async function renderCountdown(images, releaseAt) {
+/** Hours view, for Announcement channels (Discord lets the bot edit a message there only a few times an hour). */
+function hoursLeft(ms) {
+    const hrs = Math.max(0, Math.floor(ms / (60 * MIN)));
+    return { d: Math.floor(hrs / 24), h: hrs % 24, under: ms > 0 && ms < 60 * MIN };
+}
+
+async function renderCountdown(images, releaseAt, coarse = false) {
     const c = createCanvas(W, H);
     const ctx = c.getContext('2d');
     ctx.fillStyle = '#120a11';
@@ -210,7 +216,28 @@ async function renderCountdown(images, releaseAt) {
     ctx.fillStyle = '#1b1019';
     ctx.fillText(pill, px + pw / 2 + 18, py + 45);
 
-    if (releaseAt) {
+    const coarseLeft = coarse && releaseAt ? hoursLeft(new Date(releaseAt).getTime() - Date.now()) : null;
+    if (coarseLeft?.under) {
+        ctx.letterSpacing = '2px';
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '150px "Barlow Bold"';
+        ctx.fillText('UNDER 1 HOUR', W / 2, 380);
+    } else if (coarseLeft) {
+        const gap = 360, x0 = W / 2 - gap / 2;
+        [[coarseLeft.d, 'DAYS'], [coarseLeft.h, 'HRS']].forEach(([v, label], i) => {
+            const x = x0 + i * gap;
+            ctx.letterSpacing = '0px';
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '210px "Barlow Bold"';
+            ctx.fillText(String(v).padStart(2, '0'), x, 400);
+            ctx.font = '34px "Barlow SemiBold"';
+            ctx.letterSpacing = '4px';
+            ctx.fillStyle = '#d6c9d3';
+            ctx.fillText(label, x, 462);
+        });
+        ctx.fillStyle = 'rgba(255,255,255,0.35)';
+        ctx.beginPath(); ctx.arc(W / 2, 285, 9, 0, Math.PI * 2); ctx.arc(W / 2, 345, 9, 0, Math.PI * 2); ctx.fill();
+    } else if (releaseAt) {
         const { d, h, m } = parts(new Date(releaseAt).getTime() - Date.now());
         const gap = 300, x0 = W / 2 - gap;
         [[d, 'DAYS'], [h, 'HRS'], [m, 'MIN']].forEach(([v, label], i) => {
@@ -455,25 +482,32 @@ function keyView(key, drops) {
     const state = waiting.length ? 'scheduled' : out.length ? 'released' : 'none';
     return { t, items, waiting, out, state };
 }
-function keyShown(key, drops) {
+/** What the picture shows right now. coarse = hours view (Announcement channels). */
+function keyShown(key, drops, coarse = false) {
     const v = keyView(key, drops);
     if (v.state !== 'scheduled') return `end:${v.state}`;
+    const imgs = v.waiting.map(d => d.image).join(',');
+    if (coarse) {
+        const c = hoursLeft(v.t - Date.now());
+        return `h|${c.under ? 'under' : `${c.d}:${c.h}`}|${imgs}`;
+    }
     const p = parts(v.t - Date.now());
-    return `${p.d}:${p.h}:${p.m}|${v.waiting.map(d => d.image).join(',')}`;
+    return `${p.d}:${p.h}:${p.m}|${imgs}`;
 }
 
-const rendered = new Map(); // key -> { shown, buf }
-async function renderKey(key, drops) {
-    const shown = keyShown(key, drops);
-    const hit = rendered.get(key);
+const rendered = new Map(); // key|coarse -> { shown, buf }
+async function renderKey(key, drops, coarse = false) {
+    const shown = keyShown(key, drops, coarse);
+    const ck = `${key}|${coarse ? 'h' : 'm'}`;
+    const hit = rendered.get(ck);
     if (hit?.shown === shown) return hit.buf;
     const v = keyView(key, drops);
     let buf;
     if (v.state === 'released') buf = await renderOutNow(v.out.map(d => d.image).filter(Boolean));
-    else if (v.state === 'scheduled') buf = await renderCountdown(v.waiting.map(d => d.image).filter(Boolean), new Date(v.t).toISOString());
-    else buf = await renderCountdown([], v.t > Date.now() ? new Date(v.t).toISOString() : null);
+    else if (v.state === 'scheduled') buf = await renderCountdown(v.waiting.map(d => d.image).filter(Boolean), new Date(v.t).toISOString(), coarse);
+    else buf = await renderCountdown([], v.t > Date.now() ? new Date(v.t).toISOString() : null, coarse);
     if (rendered.size > 30) rendered.clear();
-    rendered.set(key, { shown, buf });
+    rendered.set(ck, { shown, buf });
     return buf;
 }
 
@@ -488,7 +522,7 @@ async function handleCountdownHttp(req, res, url) {
     const m = /^\/api\/countdown\/(at-\d{9,11})\.jpg$/.exec(url.pathname);
     if (!m || req.method !== 'GET') { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('Not found'); }
     try {
-        const buf = await renderKey(m[1], getDrops());
+        const buf = await renderKey(m[1], getDrops(), url.searchParams.get('g') === 'h');
         res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': buf.length, 'Cache-Control': 'public, max-age=30', 'Access-Control-Allow-Origin': '*' });
         res.end(buf);
     } catch (e) {
@@ -516,19 +550,42 @@ async function watchMessage(m) {
 }
 
 /** Received components → sendable: media objects back to just their URL, the countdown one with a fresh ?m=. */
-function rewrite(node, stamp) {
-    if (Array.isArray(node)) return node.map(n => rewrite(n, stamp));
+function rewrite(node, stamp, coarse) {
+    if (Array.isArray(node)) return node.map(n => rewrite(n, stamp, coarse));
     if (!node || typeof node !== 'object') return node;
     const out = {};
     for (const [k, v] of Object.entries(node)) {
         if (v === null || v === undefined) continue;
         if ((k === 'media') && v && typeof v === 'object' && v.url) {
             let u = v.url;
-            if (LIVE_RE.test(u)) { const x = new URL(u); x.searchParams.set('m', stamp); u = x.toString(); }
+            if (LIVE_RE.test(u)) {
+                const x = new URL(u);
+                x.searchParams.set('m', stamp);
+                if (coarse) x.searchParams.set('g', 'h'); else x.searchParams.delete('g');
+                u = x.toString();
+            }
             out[k] = { url: u };
-        } else out[k] = rewrite(v, stamp);
+        } else out[k] = rewrite(v, stamp, coarse);
     }
     return out;
+}
+
+/**
+ * Talks to Discord directly (not through discord.js) so a rate limit comes back as an
+ * answer we can act on: discord.js would silently wait it out, which froze everything.
+ */
+async function discord(method, route, body) {
+    const r = await fetch(`https://discord.com/api/v10${route}`, {
+        method, signal: AbortSignal.timeout(API_TIMEOUT),
+        headers: { Authorization: `Bot ${client.token}`, 'Content-Type': 'application/json' },
+        body: body ? JSON.stringify(body) : undefined,
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) {
+        const retry = r.status === 429 ? Number(j.retry_after ?? r.headers.get('retry-after') ?? 60) : 0;
+        throw Object.assign(new Error(j.message || `Discord said ${r.status}`), { status: r.status, code: j.code, retryAfter: retry });
+    }
+    return j;
 }
 
 async function refreshLive(drops) {
@@ -537,20 +594,29 @@ async function refreshLive(drops) {
     for (const [id, e] of Object.entries(lv.messages)) {
         if (e.done) continue;
         if (e.retryAt && Date.now() < e.retryAt) continue; // backing off after a slow or failed edit
-        const shown = keyShown(e.key, drops);
+        // Announcement channels: Discord only allows a few edits an hour, so the picture there shows days + hours.
+        if (e.coarse === undefined) {
+            const ch = client.channels.cache.get(e.channelId) || await client.channels.fetch(e.channelId).catch(() => null);
+            e.coarse = ch?.type === ChannelType.GuildAnnouncement;
+        }
+        const shown = keyShown(e.key, drops, e.coarse);
         if (e.shown === shown) continue;
         try {
-            const raw = await timed(client.rest.get(Routes.channelMessage(e.channelId, id)), 'Reading the message');
+            const raw = await discord('GET', Routes.channelMessage(e.channelId, id));
             const stamp = crypto.createHash('sha1').update(shown).digest('hex').slice(0, 8);
-            await timed(renderKey(e.key, drops), 'Drawing the picture'); // drawn before Discord asks for it
-            await timed(client.rest.patch(Routes.channelMessage(e.channelId, id), { body: { components: rewrite(raw.components, stamp) } }), 'Editing the message');
+            await timed(renderKey(e.key, drops, e.coarse), 'Drawing the picture'); // drawn before Discord asks for it
+            await discord('PATCH', Routes.channelMessage(e.channelId, id), { components: rewrite(raw.components, stamp, e.coarse) });
             e.shown = shown;
             e.retryAt = 0;
             e.fails = 0;
             if (shown.startsWith('end:')) e.done = true;
         } catch (err) {
             if (err.status === 404 || err.code === 10008 || err.code === 10003) e.done = true; // deleted
-            else {
+            else if (err.status === 429) {
+                // Wait exactly as long as Discord asks (plus a little), then try again.
+                e.retryAt = Date.now() + (err.retryAfter + 5) * 1000;
+                console.warn(`[Countdown] Discord says wait ${Math.round(err.retryAfter)}s before editing ${id} again (${err.message})`);
+            } else {
                 // Back off 1, 2, 4… up to 10 minutes, then keep trying: the next good edit catches it up.
                 e.fails = (e.fails || 0) + 1;
                 e.retryAt = Date.now() + Math.min(10, 2 ** (e.fails - 1)) * MIN;
