@@ -13,7 +13,10 @@
  *
  * See gmail-apps-script.js for email setup steps.
  *
- * Discord routes (all require Origin: truebeast.io):
+ * Discord + Firebase routes need "Authorization: Bearer <Firebase ID token>" of a site admin
+ * with the right permission (see ADMIN_ROUTES / requireAdmin below).
+ *
+ * Discord routes:
  *   GET  /discord/channels  — returns text channels for the configured guild
  *   GET  /discord/emojis    — returns custom emojis for the configured guild
  *   GET  /discord/roles     — returns roles for the configured guild
@@ -53,6 +56,59 @@ const ALLOWED_ORIGINS = [
     'https://truebeast.io',
     'https://www.truebeast.io',
 ];
+
+// ── Who is calling (admin routes) ────────────────────────────────────────────
+// Every /discord/* and /firebase/* route needs a signed-in site admin with the
+// right permission (Admin → Admin management). Before Dec 2026 these routes
+// checked nothing: anyone could list every account, delete accounts, or post
+// as the bot. The browser sends its Firebase ID token; Google checks it, then
+// the admin's role is read from Firestore with their own token (the rules let
+// each account read its own adminRoles doc).
+const FIREBASE_WEB_KEY = 'AIzaSyClA0dmz4D3TDbhwvWmUeVinW6A18NQUUU'; // public web key, same one the site ships
+const SUPER_ADMIN = 'kiernenyt@gmail.com';
+const authCache = new Map(); // idToken -> { email, super, perms, until }
+
+async function whoIs(request, env) {
+    const m = /^Bearer (\S{20,4096})$/.exec(request.headers.get('Authorization') || '');
+    if (!m) return null;
+    const token = m[1];
+    const hit = authCache.get(token);
+    if (hit && hit.until > Date.now()) return hit;
+    const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${FIREBASE_WEB_KEY}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken: token }),
+    }).catch(() => null);
+    if (!r || !r.ok) return null;
+    const u = (await r.json().catch(() => ({}))).users?.[0];
+    if (!u?.email || u.disabled) return null;
+    const isSuper = u.email.toLowerCase() === SUPER_ADMIN;
+    const perms = {};
+    if (!isSuper) {
+        const project = env.FIREBASE_PROJECT_ID || 'truebeast-support';
+        const d = await fetch(`https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents/adminRoles/${encodeURIComponent(u.email)}`, {
+            headers: { Authorization: `Bearer ${token}` },
+        }).catch(() => null);
+        if (d && d.ok) {
+            const f = (await d.json().catch(() => ({}))).fields?.permissions?.mapValue?.fields || {};
+            for (const [k, v] of Object.entries(f)) perms[k] = v.booleanValue === true;
+        }
+    }
+    const who = { email: u.email, super: isSuper, perms, until: Date.now() + 5 * 60 * 1000 };
+    if (authCache.size > 300) authCache.clear();
+    authCache.set(token, who);
+    return who;
+}
+
+/**
+ * null when allowed, otherwise the error Response.
+ * keys = the permissions that may use the route ('*' = any admin permission).
+ */
+async function requireAdmin(request, env, corsHeaders, keys) {
+    const who = await whoIs(request, env);
+    if (!who) return jsonResponse({ error: 'Sign in with an admin account first.' }, 401, corsHeaders);
+    if (who.super) return null;
+    const ok = keys.includes('*') ? Object.values(who.perms).some(Boolean) : keys.some((k) => who.perms[k]);
+    return ok ? null : jsonResponse({ error: 'Your admin account doesn\'t have access to this.' }, 403, corsHeaders);
+}
 
 function jsonResponse(data, status, corsHeaders) {
     return new Response(JSON.stringify(data), {
@@ -573,7 +629,7 @@ export default {
         const corsHeaders = {
             'Access-Control-Allow-Origin': ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0],
             'Access-Control-Allow-Methods': 'GET, POST, PATCH, OPTIONS',
-            'Access-Control-Allow-Headers': 'Content-Type',
+            'Access-Control-Allow-Headers': 'Content-Type, Authorization',
         };
 
         // Handle CORS preflight
@@ -583,6 +639,24 @@ export default {
 
         const url = new URL(request.url);
         const path = url.pathname;
+
+        // ── Admin routes: signed-in admin with the right permission only ────────
+        // Discord lists (channels, roles, emojis, members) feed the editors: any admin.
+        // Sending/editing as the bot: Announcements or Role pickers. Accounts: Admin management.
+        const ADMIN_ROUTES = {
+            '/discord/channels': ['*'], '/discord/emojis': ['*'], '/discord/roles': ['*'],
+            '/discord/threads': ['*'], '/discord/members': ['*'],
+            '/discord/react': ['announcementsV2'],
+            '/discord/send': ['announcementsV2', 'rolePickers'],
+            '/discord/edit': ['announcementsV2', 'rolePickers'],
+            '/firebase/users': ['adminManagement'],
+            '/firebase/delete-user': ['adminManagement'],
+            '/firebase/disable-user': ['adminManagement'],
+        };
+        if (ADMIN_ROUTES[path]) {
+            const denied = await requireAdmin(request, env, corsHeaders, ADMIN_ROUTES[path]);
+            if (denied) return denied;
+        }
 
         // ── Discord proxy routes ─────────────────────────────────────────────
         if (path === '/discord/channels' && request.method === 'GET') {

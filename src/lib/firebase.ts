@@ -379,6 +379,19 @@ function _lsHasEnteredGiveaway(giveawayId: string, discord: string): boolean {
 // Public API -- FirebaseDB
 // ---------------------------------------------------------------------------
 
+/**
+ * fetch() to the Cloudflare worker's admin routes (/discord/*, /firebase/*) with the
+ * signed-in admin's Firebase ID token: the worker checks it and their admin permissions.
+ */
+export async function workerFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  _ensureApp();
+  const base = SITE_CONFIG.email.workerUrl.replace(/\/+$/, '');
+  const token = await _auth?.currentUser?.getIdToken().catch(() => null);
+  const headers = new Headers(init.headers);
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  return fetch(base + path, { ...init, headers });
+}
+
 export const FirebaseDB = {
   /**
    * Returns true if Firebase is configured and the SDK is loaded.
@@ -903,9 +916,8 @@ export const FirebaseDB = {
 
   async getAllUsers(): Promise<{ uid: string; email: string | null; displayName: string | null; disabled: boolean; createdAt: string | null; lastSignedIn: string | null; providers: string[] }[]> {
     // Fetch from Cloudflare Worker which uses Firebase Auth Admin API
-    const base = SITE_CONFIG.email.workerUrl.replace(/\/+$/, '');
     try {
-      const res = await fetch(base + '/firebase/users');
+      const res = await workerFetch('/firebase/users');
       const data = await res.json();
       if (Array.isArray(data)) return data;
       console.warn('getAllUsers error:', data?.error);
@@ -917,9 +929,8 @@ export const FirebaseDB = {
   },
 
   async deleteAuthUser(uid: string): Promise<boolean> {
-    const base = SITE_CONFIG.email.workerUrl.replace(/\/+$/, '');
     try {
-      const res = await fetch(base + '/firebase/delete-user', {
+      const res = await workerFetch('/firebase/delete-user', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ uid }),
@@ -929,9 +940,8 @@ export const FirebaseDB = {
   },
 
   async disableAuthUser(uid: string, disabled: boolean): Promise<boolean> {
-    const base = SITE_CONFIG.email.workerUrl.replace(/\/+$/, '');
     try {
-      const res = await fetch(base + '/firebase/disable-user', {
+      const res = await workerFetch('/firebase/disable-user', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ uid, disabled }),

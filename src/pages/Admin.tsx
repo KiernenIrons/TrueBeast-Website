@@ -46,7 +46,7 @@ import { GlassCard } from '@/components/shared/GlassCard';
 import { StarRow } from '@/components/reviews/Stars';
 import PageLayout from '@/components/layout/PageLayout';
 import { useAuth } from '@/contexts/AuthContext';
-import { FirebaseDB, type CardSaveRecord, type AnnouncementHistoryRecord, type AnnouncementTemplateRecord, type AnnouncementDraftRecord } from '@/lib/firebase';
+import { FirebaseDB, workerFetch, type CardSaveRecord, type AnnouncementHistoryRecord, type AnnouncementTemplateRecord, type AnnouncementDraftRecord } from '@/lib/firebase';
 import { SITE_CONFIG } from '@/config';
 import { UNICODE_EMOJI, emojiMatchesSearch } from '@/data/emojis';
 import CardFace from '@/cards/CardFace';
@@ -175,11 +175,11 @@ function BotProvider({ children }: { children: React.ReactNode }) {
     setLoading(true);
     try {
       const [chRes, emRes, roRes, mbRes, thrRes] = await Promise.all([
-        fetch(base + '/discord/channels').then((r) => r.json()),
-        fetch(base + '/discord/emojis').then((r) => r.json()),
-        fetch(base + '/discord/roles').then((r) => r.json()),
-        fetch(base + '/discord/members').then((r) => r.json()),
-        fetch(base + '/discord/threads').then((r) => r.json()).catch(() => ({})),
+        workerFetch('/discord/channels').then((r) => r.json()),
+        workerFetch('/discord/emojis').then((r) => r.json()),
+        workerFetch('/discord/roles').then((r) => r.json()),
+        workerFetch('/discord/members').then((r) => r.json()),
+        workerFetch('/discord/threads').then((r) => r.json()).catch(() => ({})),
       ]);
       if (Array.isArray(chRes)) {
         const textChannels = chRes
@@ -5119,7 +5119,7 @@ function AnnouncementsV2Tab() {
         allowed_mentions: { parse: [] },
       };
       syncSelectMenuConfigs();
-      const res = await fetch(base + '/discord/send', {
+      const res = await workerFetch('/discord/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ channelId: ANNOUNCE_TEST_CHANNEL_ID, payload: testPayload, reactions: state.reactions.map(formatReaction) }),
@@ -5150,7 +5150,7 @@ function AnnouncementsV2Tab() {
     try {
       await saveFormConfigs(freshState);
       const reactions = state.reactions.map(formatReaction);
-      const res = await fetch(base + '/discord/send', {
+      const res = await workerFetch('/discord/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ channelId, payload, reactions }),
@@ -5187,7 +5187,7 @@ function AnnouncementsV2Tab() {
     setSending(true); setFeedback(null);
     try {
       syncSelectMenuConfigs();
-      const res = await fetch(base + '/discord/edit', {
+      const res = await workerFetch('/discord/edit', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ channelId: editingEntry.channelId, messageId: editingEntry.messageId, payload }),
@@ -6045,7 +6045,7 @@ function RolePickersTab() {
       await FirebaseDB.saveRolePickers(pickers);
 
       if (p.messageId) {
-        const res = await fetch(base + '/discord/edit', {
+        const res = await workerFetch('/discord/edit', {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ channelId: p.channelId, messageId: p.messageId, payload }),
@@ -6054,7 +6054,7 @@ function RolePickersTab() {
         if (!res.ok) throw new Error(data?.message || data?.error || `Discord error (${res.status})`);
         setFeedback({ type: 'success', message: 'Role picker message updated!' });
       } else {
-        const res = await fetch(base + '/discord/send', {
+        const res = await workerFetch('/discord/send', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ channelId: p.channelId, payload }),
