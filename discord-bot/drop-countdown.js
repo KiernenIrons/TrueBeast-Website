@@ -57,6 +57,12 @@ function setCountdownClient(c) {
     // Announcements Kiernen designs (Admin → Announcements) can carry the live picture: spot them when the bot sends or edits one.
     c.on('messageCreate', m => { watchMessage(m).catch(() => {}); });
     c.on('messageUpdate', (_, m) => { watchMessage(m).catch(() => {}); });
+    // Say so when Discord makes the bot wait on message edits (this is what froze the countdowns once).
+    c.rest.on('rateLimited', (info) => {
+        if (/\/channels\/\d+\/messages\/\d+/.test(info.route || info.url || '')) {
+            console.warn(`[Countdown] Discord rate limit on ${info.method} ${info.route || info.url}: wait ${Math.round((info.timeToReset ?? info.retryAfter ?? 0) / 1000)}s (limit ${info.limit}, global ${!!info.global}, scope ${info.scope || ''})`);
+        }
+    });
 }
 const guild = () => client?.guilds.cache.first() || null;
 
@@ -318,10 +324,22 @@ async function remindEveryone(entry, drops) {
 }
 
 // ── Driven by shop.js ────────────────────────────────────────────────────────
+// A Discord call that never comes back (discord.js quietly waits out rate limits, however
+// long) once froze every countdown, so each call gets a time limit and the loop a watchdog.
 let busy = false;
+let busySince = 0;
+const API_TIMEOUT = 20 * 1000;
+function timed(p, what) {
+    let t;
+    return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => rej(Object.assign(new Error(`${what} took over ${API_TIMEOUT / 1000}s`), { timedOut: true })), API_TIMEOUT); })])
+        .finally(() => clearTimeout(t));
+}
 async function countdownTick(drops) {
-    if (busy || !client?.isReady()) return;
+    if (!client?.isReady()) return;
+    if (busy && Date.now() - busySince < 3 * MIN) return;
+    if (busy) console.error('[Countdown] previous update stuck for 3+ minutes; starting a fresh one');
     busy = true;
+    busySince = Date.now();
     try {
         await loaded;
         for (const [id, entry] of Object.entries(st)) {
@@ -332,7 +350,7 @@ async function countdownTick(drops) {
                 const { msg } = await fetchMessage(entry);
                 if (!msg) { entry.done = true; await save(); continue; } // deleted by hand: stop
                 const wasCounting = !entry.shown.startsWith('end:');
-                await msg.edit({ ...(await buildMessage(id, entry, drops)), attachments: [] });
+                await timed(msg.edit({ ...(await buildMessage(id, entry, drops)), attachments: [] }), 'Editing the countdown card');
                 entry.shown = key;
                 if (key.startsWith('end:')) {
                     entry.done = true;
@@ -518,18 +536,26 @@ async function refreshLive(drops) {
     let changed = false;
     for (const [id, e] of Object.entries(lv.messages)) {
         if (e.done) continue;
+        if (e.retryAt && Date.now() < e.retryAt) continue; // backing off after a slow or failed edit
         const shown = keyShown(e.key, drops);
         if (e.shown === shown) continue;
         try {
-            const raw = await client.rest.get(Routes.channelMessage(e.channelId, id));
+            const raw = await timed(client.rest.get(Routes.channelMessage(e.channelId, id)), 'Reading the message');
             const stamp = crypto.createHash('sha1').update(shown).digest('hex').slice(0, 8);
-            await renderKey(e.key, drops); // drawn before Discord asks for it
-            await client.rest.patch(Routes.channelMessage(e.channelId, id), { body: { components: rewrite(raw.components, stamp) } });
+            await timed(renderKey(e.key, drops), 'Drawing the picture'); // drawn before Discord asks for it
+            await timed(client.rest.patch(Routes.channelMessage(e.channelId, id), { body: { components: rewrite(raw.components, stamp) } }), 'Editing the message');
             e.shown = shown;
+            e.retryAt = 0;
+            e.fails = 0;
             if (shown.startsWith('end:')) e.done = true;
         } catch (err) {
             if (err.status === 404 || err.code === 10008 || err.code === 10003) e.done = true; // deleted
-            else console.error('[Countdown] live edit', id, err.message);
+            else {
+                // Back off 1, 2, 4… up to 10 minutes, then keep trying: the next good edit catches it up.
+                e.fails = (e.fails || 0) + 1;
+                e.retryAt = Date.now() + Math.min(10, 2 ** (e.fails - 1)) * MIN;
+                console.error('[Countdown] live edit', id, err.message, `(retrying in ${Math.min(10, 2 ** (e.fails - 1))} min)`);
+            }
         }
         changed = true;
     }

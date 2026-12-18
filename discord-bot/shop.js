@@ -401,7 +401,8 @@ async function tick() {
             syncPublic();
         }
         // Live countdown cards on Discord (drop-countdown.js): redraw each minute, flip to "Out now" at release.
-        await countdown.countdownTick(state.drops).catch(e => console.error('[Shop] countdown:', e.message));
+        // Not awaited: a slow Discord edit must never hold up releasing drops.
+        countdown.countdownTick(state.drops).catch(e => console.error('[Shop] countdown:', e.message));
     } finally { ticking = false; }
 }
 
