@@ -10,6 +10,7 @@
         "node": ">=20"
     },
     "dependencies": {
+        "@anthropic-ai/sdk": "^1.22.0",
         "@discordjs/voice": "0.19.2",
         "@napi-rs/canvas": "^0.1.68",
         "@snazzah/davey": "^0.1.6",

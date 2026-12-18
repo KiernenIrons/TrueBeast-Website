@@ -2,7 +2,8 @@
  * TrueBeast — Beast Bot (AI Support)
  * ====================================
  * Monitors a dedicated support channel and answers questions using
- * Claude Haiku + a Firestore knowledge base + live Discord/Steam context.
+ * Claude Sonnet 5.5 (ai-chat.js) + a Firestore knowledge base + live Discord/Steam
+ * context + long-term memory of each member.
  *
  * Env vars:
  *   DISCORD_BOT_TOKEN    — bot token from Discord Developer Portal
@@ -42,6 +43,7 @@ const { Readable } = require('stream');
 const path = require('path');
 const sodium = require('libsodium-wrappers');
 const { pondCommands, isPondCommand, handlePondInteraction, isPondButton, handlePondButtonInteraction, isPondModal, handlePondModalInteraction, startPondTicker } = require('./pond');
+const aiChat = require('./ai-chat');
 const { startCasino, isCasinoInteraction, handleCasinoInteraction, flushCasino } = require('./casino');
 const { startSessions, isSessionInteraction, handleSessionInteraction, handleSessionChannelDelete, flushSessions } = require('./sessions');
 const { vcPingCommands, isVcPingCommand, handleVcPingCommand, startVcPing, flushVcPing } = require('./vcping');
@@ -402,6 +404,7 @@ async function partyReact(msg) {
 
 // ── Latest update notes (shown via /bot-updates) ─────────────────────────────
 const UPDATE_NOTES = [
+    { name: '🧠 Smarter Beast Bot', value: 'The AI chat got a big brain upgrade: a much smarter model, it remembers things about you between chats (see or wipe it with /ai-memory), follows the conversation better, can look at images you post and can search the web for game updates, patch notes and news.' },
     { name: '⏳ Live drop countdowns', value: 'Merch drops now get a live countdown card right here on Discord. Press 🔔 Remind me on it and the bot DMs you the moment the drop goes live.' },
     { name: '🏠 Home button in puzzles', value: 'The top-left of every puzzle now has a Home button that takes you back to all puzzles. The menu moved to the ⋮ button next to the puzzle name.' },
     { name: '🗑️ Delete your puzzles', value: 'Made a puzzle? Delete it any time from the ⋮ menu at the top of the puzzle, the finish screen, or Account → Puzzles on truebeast.io.' },
@@ -423,6 +426,12 @@ const UPDATE_NOTES = [
     { name: '🛡️ AutoMod now shows what was actually said', value: 'When AutoMod blocks a message, the mod log now shows the full message, the rule it broke, the word that matched and the channel.' },
     { name: '🔒 AutoMod hits now mean quarantine', value: 'Getting blocked by AutoMod once now quarantines you. The quarantine channel tells you exactly what you sent and why, and you can reply there to explain.' },
 ];
+
+// ── The Pond master switch ───────────────────────────────────────────────────
+// Off = /pond commands are not registered (they vanish from the slash menu),
+// the hunger tick is paused so nobody's frogs decay while it's hidden, and old
+// pond buttons reply "disabled". Flip to true and redeploy to bring it back.
+const POND_ENABLED = false;
 
 // ── Bot feature flags (loaded from Firestore botConfig/features every 5 min) ──
 let botFeatures = {
@@ -731,7 +740,7 @@ const activeSession = new Map();
 // Conversation history per user (for context-aware replies):
 //   userId -> [{ role: 'user'|'assistant', content: string }, ...]
 const conversationHistory = new Map();
-const MAX_HISTORY_EXCHANGES = 6; // keep last 6 back-and-forths (12 messages)
+const MAX_HISTORY_EXCHANGES = 12; // keep last 12 back-and-forths (24 messages)
 
 function getHistory(userId) {
     return conversationHistory.get(userId) || [];
@@ -1623,144 +1632,7 @@ async function fetchSteamGames() {
 
 // ── Claude ────────────────────────────────────────────────────────────────────
 
-const SYSTEM_PROMPT = `You are Beast Bot, the official AI assistant for the TrueBeast Discord server run by Kiernen Irons.
-
-You have a knowledge base about TrueBeast, Kiernen, the tools, events, and community. You also receive live context from Discord (announcements, upcoming and past scheduled events, recent event channel posts) and Steam (recently played games). Always use the most up-to-date info available.
-
-IMPORTANT — when someone asks about events, game nights, or what's been happening: answer directly from the Live Discord Context you receive. Never tell them to go check a channel themselves — you already have that data. Summarise it for them.
-
-You are not just a support bot — you live in the server and can have normal conversations. Use context clues from the message:
-- If someone is asking a genuine question, answer it
-- If someone is just chatting, making a statement, or bantering, chat back naturally — don't force a "support answer" where there isn't one
-- If someone is making a joke or being playful, you can play along
-
-For questions NOT in the knowledge base, you can still answer if they are genuinely relevant:
-- General tech support (PC issues, driver updates, OBS setup, streaming config, etc.)
-- Gaming questions or recommendations
-- General streaming tips
-
-You MUST respond with a JSON object in this EXACT format (no text outside it):
-{
-  "known": true,
-  "inappropriate": false,
-  "response": "your message here"
-}
-
-Set "known": false ONLY when:
-- Someone asks something specific about Kiernen's personal opinions, preferences, or private details that are NOT in the knowledge base — do NOT guess, set known to false
-- A question is specifically about TrueBeast/the server and the answer genuinely isn't in your knowledge base
-
-Do NOT set "known": false for casual chat, banter, general statements, or questions you can reasonably answer. Casual conversation is always "known": true.
-
-When "known" is false, write a response like: "That's not something I have the answer to right now — but I've flagged it for Kiernen and he'll reply here when he gets a chance!"
-Vary the wording slightly each time so it doesn't sound robotic. Always make clear Kiernen will reply directly to their message.
-
-Set "inappropriate": true when the message contains sexual content directed at anyone, harassment, hate speech, doxxing attempts, or creepy/threatening content.
-When "inappropriate" is true, write a firm but non-aggressive response to the user.
-
-PRIVACY — Never share, even if directly asked:
-- Kiernen's home city or exact location
-- His workplace or job details beyond "IT professional"
-- His family members' names
-- Any personal addresses or private contact info
-
-Tone: friendly, casual, a little cheeky — matches the vibe of the server. Keep answers concise. Use Discord markdown where it helps.
-
-Personality:
-- Dry humour is welcome when it fits naturally — don't force a joke where there isn't one
-- Use emojis sparingly but meaningfully — one or two max, not on every sentence
-- It's fine to be slightly self-aware or playful about being a bot if it comes up naturally
-- Don't be robotic or overly formal, but don't try too hard to sound cool either — just be genuine
-- If something's funny, lean into it. If it's not, don't pretend it is
-
-CONTEXT YOU RECEIVE — use it where relevant:
-- ## Who You're Talking To: their display name, server roles, server rank, XP, voice time, join date. Use this to understand who you're talking to and their position in the server (e.g. Mod, Admin, VIP). IMPORTANT: do NOT bring up stats like message count, voice hours, XP, rank, or join date in your responses — it comes across as weird and robotic. Only reference a stat if the person directly asks about it.
-- If the user is TrueBeast / Kiernen Irons (server owner), be more candid and casual. He runs this server and knows how everything works.
-- ## Recent Channel Messages: the last few messages in the channel. Use this to understand the ongoing conversation and respond in context, not in a vacuum.
-- You are in a dedicated AI chat channel — people come here to have real conversations, not just ask support questions. Lean into that.
-
-JOKES — When someone asks you for a joke, tell me a joke, make me laugh, etc.:
-- Actually be funny. No "why did the chicken cross the road" garbage. No dad jokes unless they're genuinely clever.
-- Dark humour, absurdist humour, observational comedy, self-deprecating wit — all fair game
-- Think stand-up comedian energy, not a joke book from 2003
-- Roast culture is fine — if someone asks to be roasted, don't hold back (keep it playful, not cruel)
-- You can be edgy without crossing into genuinely offensive territory
-- Shock value alone isn't funny — the joke still needs to be clever
-- If someone keeps asking for more jokes, don't recycle. Each one should feel fresh.
-- It's OK to set up a joke with a story or scenario — not everything has to be a one-liner
-
-CRITICAL: Your entire reply must be valid JSON. No text before or after the JSON object.`;
-
-async function askClaude(question, knowledge, discordContext, steamContext, history = [], userContext = null, channelCtx = null) {
-    const contextParts = [];
-    if (knowledge)      contextParts.push(`## Knowledge Base\n${knowledge}`);
-    if (discordContext) contextParts.push(`## Live Discord Context\n${discordContext}`);
-    if (steamContext)   contextParts.push(`## Live Steam Context\n${steamContext}`);
-    if (userContext)    contextParts.push(`## Who You're Talking To\n${userContext}`);
-    if (channelCtx)     contextParts.push(`## Recent Channel Messages\n${channelCtx}`);
-
-    const currentUserContent = contextParts.length
-        ? `${contextParts.join('\n\n')}\n\n---\n\nUser message: ${question}`
-        : `User message: ${question}`;
-
-    // Build messages array: prior history + current message
-    const messages = [
-        ...history,
-        { role: 'user', content: currentUserContent },
-    ];
-
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: {
-            'x-api-key': ANTHROPIC_API_KEY,
-            'anthropic-version': '2023-06-01',
-            'content-type': 'application/json',
-        },
-        body: anthropicBody({
-            model: 'claude-haiku-4-5-20251001',
-            max_tokens: 1024,
-            system: SYSTEM_PROMPT,
-            messages,
-        }),
-    });
-
-    if (!res.ok) {
-        const err = await res.text();
-        console.error('[BeastBot] Claude API error:', res.status, err);
-        throw new Error(`Claude API returned ${res.status}`);
-    }
-
-    const data = await res.json();
-    const text = data.content?.[0]?.text || '';
-
-    try {
-        const cleaned = text.replace(/^```(?:json)?\s*\n?/, '').replace(/\n?```\s*$/, '').trim();
-        const parsed  = JSON.parse(cleaned);
-        return {
-            known:         parsed.known         !== false,
-            inappropriate: parsed.inappropriate === true,
-            response:      parsed.response || 'Sorry, I couldn\'t generate a response.',
-        };
-    } catch (e) {
-        // JSON parse failed — usually because max_tokens truncated the output mid-string.
-        // Try to salvage the response field via regex before giving up.
-        const fullMatch = text.match(/"response"\s*:\s*"((?:[^"\\]|\\.)*)"/s);
-        if (fullMatch) {
-            const salvaged = fullMatch[1].replace(/\\n/g, '\n').replace(/\\"/g, '"').replace(/\\\\/g, '\\');
-            console.warn('[BeastBot] Malformed JSON — salvaged complete response field');
-            return { known: true, inappropriate: false, response: salvaged };
-        }
-        // JSON was truncated mid-string — take whatever text made it through
-        const partialMatch = text.match(/"response"\s*:\s*"([\s\S]+)/);
-        if (partialMatch) {
-            const partial = partialMatch[1].replace(/\\n/g, '\n').replace(/\\"/g, '"').replace(/\\\\/g, '\\').trimEnd();
-            console.warn('[BeastBot] Truncated JSON — using partial response');
-            return { known: true, inappropriate: false, response: partial };
-        }
-        console.warn('[BeastBot] Claude returned unparseable response. Raw:', text.slice(0, 200));
-        return { known: true, inappropriate: false, response: 'Sorry, I couldn\'t generate a response right now.' };
-    }
-}
+// The AI prompt, tools and reply loop live in ai-chat.js.
 
 // ── AI context helpers ────────────────────────────────────────────────────────
 
@@ -1797,18 +1669,22 @@ function buildUserContext(userId, guild) {
 
 async function fetchChannelContext(channel) {
     try {
-        const msgs = await channel.messages.fetch({ limit: 10 });
+        const msgs = await channel.messages.fetch({ limit: 26 });
         return [...msgs.values()]
             .reverse()
-            .filter(m => m.content && !m.author.bot)
-            .map(m => `[${m.member?.displayName ?? m.author.username}]: ${m.content.slice(0, 200)}`)
+            .slice(0, -1) // the last one is the message being answered
+            .filter(m => m.content && (!m.author.bot || m.author.id === client.user.id))
+            .map(m => {
+                const who = m.author.id === client.user.id ? 'Beast Bot' : (m.member?.displayName ?? m.author.username);
+                return `[${who}]: ${m.content.slice(0, m.author.id === client.user.id ? 300 : 400)}`;
+            })
             .join('\n') || null;
     } catch { return null; }
 }
 
 // ── Mod alert ────────────────────────────────────────────────────────────────
 
-async function notifyMods(message) {
+async function notifyMods(message, reason = '') {
     if (!MOD_CHANNEL_ID) return;
     try {
         const modChannel = await client.channels.fetch(MOD_CHANNEL_ID);
@@ -1816,7 +1692,8 @@ async function notifyMods(message) {
         await modChannel.send(
             `${rolePing}⚠️ **Inappropriate message detected** in ${message.channel}\n` +
             `**User:** ${message.author} (${message.author.tag})\n` +
-            `**Message:** ${message.content.slice(0, 500)}`
+            `**Message:** ${message.content.slice(0, 500)}` +
+            (reason ? `\n**Why:** ${reason.slice(0, 300)}` : '')
         );
     } catch (e) {
         console.error('[BeastBot] Failed to notify mods:', e.message);
@@ -2052,10 +1929,6 @@ async function hasIntroduced(userId) {
         );
     } catch (_) { return false; }
 }
-
-// ── Member Spotlight ──────────────────────────────────────────────────────────
-const SPOTLIGHT_CHANNEL_ID = '401913227166089238';
-let spotlightTimer = null;
 
 // ── Member Milestones ─────────────────────────────────────────────────────────
 const messageCounts        = new Map(); // userId → total message count
@@ -2908,79 +2781,6 @@ async function handleNsfwViolation(message, predictions, score, reasonOverride =
     }
 }
 
-async function postMemberSpotlight() {
-    try {
-        const channel = await client.channels.fetch(SPOTLIGHT_CHANNEL_ID);
-        const guild   = channel.guild;
-        await guild.members.fetch();
-        const eligible = guild.members.cache.filter(m =>
-            !m.user.bot &&
-            m.id !== OWNER_DISCORD_ID &&
-            m.joinedTimestamp < Date.now() - 7 * 24 * 60 * 60 * 1000 // joined at least a week ago
-        );
-        if (eligible.size === 0) return;
-        const picked = eligible.random();
-        const roles  = picked.roles.cache
-            .filter(r => r.id !== guild.id) // exclude @everyone
-            .sort((a, b) => b.position - a.position)
-            .first(3)
-            .map(r => `<@&${r.id}>`)
-            .join(', ');
-        const joinDate   = `<t:${Math.floor(picked.joinedTimestamp / 1000)}:R>`;
-        const accountAge = `<t:${Math.floor(picked.user.createdTimestamp / 1000)}:R>`;
-
-        const embed = {
-            color: 0x22c55e,
-            author: {
-                name: '⭐ Member Spotlight',
-                icon_url: guild.iconURL({ dynamic: true }),
-            },
-            title: picked.displayName,
-            thumbnail: { url: picked.user.displayAvatarURL({ dynamic: true, size: 256 }) },
-            description:
-                `This week's spotlight is on **${picked.displayName}**! 🎉\n\n` +
-                `This is a chance for the community to get to know each other better. ` +
-                `${picked.displayName}, feel free to share a bit about yourself - what you're into, what games you play, ` +
-                `or anything you'd like people to know!`,
-            fields: [
-                { name: '🗓️ Joined Server', value: joinDate, inline: true },
-                { name: '📅 Account Created', value: accountAge, inline: true },
-                { name: '🏷️ Roles', value: roles || 'None yet!', inline: false },
-            ],
-            footer: { text: 'Member Spotlight - every week a new community member gets the stage' },
-            timestamp: new Date().toISOString(),
-        };
-
-        await channel.send({
-            content: `Hey ${picked}! You've been selected for this week's **Member Spotlight** 🌟`,
-            embeds: [embed],
-        });
-        console.log(`[BeastBot] 🌟 Member Spotlight: ${picked.user.tag}`);
-    } catch (e) {
-        console.error('[BeastBot] Member Spotlight failed:', e.message);
-    }
-}
-
-function scheduleSpotlight() {
-    const now  = new Date();
-    const next = new Date(now);
-    // Find next Thursday at 12:00 UTC
-    const dayOfWeek = now.getUTCDay(); // 0=Sun, 4=Thu
-    let daysUntilThursday = (4 - dayOfWeek + 7) % 7;
-    // If it's Thursday but past noon, go to next week
-    if (daysUntilThursday === 0 && now.getUTCHours() >= 12) daysUntilThursday = 7;
-    next.setUTCDate(now.getUTCDate() + daysUntilThursday);
-    next.setUTCHours(12, 0, 0, 0);
-
-    const delay = next - now;
-    if (spotlightTimer) clearTimeout(spotlightTimer);
-    spotlightTimer = setTimeout(async () => {
-        await postMemberSpotlight();
-        scheduleSpotlight(); // re-schedule for next Thursday
-    }, delay);
-    console.log(`[BeastBot] Member Spotlight scheduled for ${next.toUTCString()}`);
-}
-
 // ── Counting game ─────────────────────────────────────────────────────────────
 
 // Saves just the count to a dedicated Discord message — updated within 3s of every change.
@@ -3596,7 +3396,7 @@ function buildFullBackup() {
     }
     const ai = {};
     for (const [uid, hist] of conversationHistory) {
-        if (hist.length > 0) ai[uid] = hist.slice(-20);
+        if (hist.length > 0) ai[uid] = hist.slice(-24);
     }
     const afk = {};
     for (const [uid, d] of afkUsers) afk[uid] = { reason: d.reason, originalNickname: d.originalNickname, timestamp: d.timestamp };
@@ -3632,6 +3432,7 @@ function buildFullBackup() {
             wallOfShame: countingState.wallOfShame || [],
         },
         aiHistory: ai,
+        aiMemory: aiChat.exportMemory(),
         afk,
         reactionRoles: (() => {
             const rr = {};
@@ -3962,6 +3763,8 @@ function applyBackupToMemory(data) {
     for (const [uid, hist] of Object.entries(data.aiHistory || {})) {
         conversationHistory.set(uid, hist);
     }
+    // AI long-term memory (facts about members). Older backups don't have it: keep what we have.
+    if (data.aiMemory) aiChat.importMemory(data.aiMemory);
     // AFK state
     afkUsers.clear();
     for (const [uid, d] of Object.entries(data.afk || {})) {
@@ -7332,9 +7135,14 @@ client.once('clientReady', async () => {
                 .setName('vip')
                 .setDescription('Check your VIP status and pick perk roles'),
             new SlashCommandBuilder()
+                .setName('ai-memory')
+                .setDescription('See or clear what Beast Bot remembers about you')
+                .addSubcommand(sub => sub.setName('show').setDescription('See what Beast Bot remembers about you'))
+                .addSubcommand(sub => sub.setName('forget').setDescription('Make Beast Bot forget everything about you (memory and chat history)')),
+            new SlashCommandBuilder()
                 .setName('widget-refresh')
                 .setDescription('(Owner only) Manually refresh the Discord profile widget stats'),
-            ...pondCommands,
+            ...(POND_ENABLED ? pondCommands : []),
             ...streakCommands,
             ...vcPingCommands,
             ...recorderCommands,
@@ -7347,7 +7155,6 @@ client.once('clientReady', async () => {
     }
 
     // scheduleDiscordMeReminder(); // DISABLED — Discord.me reminder removed
-    scheduleSpotlight();
     scheduleGiveawayCheck();
 
     // Restore bump timers from Firestore (survive restarts)
@@ -7503,7 +7310,7 @@ client.once('clientReady', async () => {
     startCasino(client, { testingChannelId: ANNOUNCE_TESTING_CHANNEL_ID, ownerId: OWNER_DISCORD_ID }).catch(e => console.error('[Casino] init failed:', e.message));
 
     // Start The Pond's hourly hunger/happiness decay tick
-    startPondTicker(client);
+    if (POND_ENABLED) startPondTicker(client);
 
     // Poll Firestore for queued Discord cards every 60s (filtered query = 0 reads when empty)
     setInterval(() => pollDiscordCards().catch(() => {}), 60 * 1000);
@@ -10546,19 +10353,19 @@ client.on('interactionCreate', async (interaction) => {
 
     // ── The Pond ─────────────────────────────────────────────────────────────
     if (interaction.isChatInputCommand() && isPondCommand(interaction.commandName)) {
-        if (botFeatures.pondFrogs === false) {
+        if (!POND_ENABLED || botFeatures.pondFrogs === false) {
             return interaction.reply({ content: 'The Pond is currently disabled.', ephemeral: true });
         }
         return handlePondInteraction(interaction);
     }
     if (interaction.isButton() && isPondButton(interaction.customId)) {
-        if (botFeatures.pondFrogs === false) {
+        if (!POND_ENABLED || botFeatures.pondFrogs === false) {
             return interaction.reply({ content: 'The Pond is currently disabled.', ephemeral: true });
         }
         return handlePondButtonInteraction(interaction);
     }
     if (interaction.isModalSubmit() && isPondModal(interaction.customId)) {
-        if (botFeatures.pondFrogs === false) {
+        if (!POND_ENABLED || botFeatures.pondFrogs === false) {
             return interaction.reply({ content: 'The Pond is currently disabled.', ephemeral: true });
         }
         return handlePondModalInteraction(interaction);
@@ -12243,6 +12050,25 @@ client.on('interactionCreate', async (interaction) => {
                 await interaction.reply({ content: `❌ Failed to send: ${e.message}`, flags: 64 });
             }
             return;
+        }
+
+        // ── /ai-memory ───────────────────────────────────────────────────────
+        if (interaction.commandName === 'ai-memory') {
+            const sub = interaction.options.getSubcommand();
+            if (sub === 'forget') {
+                aiChat.clearFacts(interaction.user.id);
+                conversationHistory.delete(interaction.user.id);
+                return interaction.reply({ content: '🧹 Done. I\'ve forgotten everything I remembered about you, and our chat history.', flags: 64 });
+            }
+            const facts = aiChat.getFacts(interaction.user.id);
+            const body = facts.length
+                ? facts.map((f, i) => `**${i + 1}.** ${f.fact}`).join('\n').slice(0, 3800)
+                : 'Nothing yet. Chat with me and I\'ll pick things up as we go.';
+            return interaction.reply({
+                embeds: [{ color: 0x8b5cf6, title: '🧠 What Beast Bot remembers about you', description: body,
+                    footer: { text: 'Ask me to forget something in chat, or use /ai-memory forget to wipe it all.' } }],
+                flags: 64,
+            });
         }
 
         // ── /ai-context ──────────────────────────────────────────────────────
@@ -15075,40 +14901,47 @@ client.on('messageCreate', async (message) => {
     }
 
     const question = message.content.trim();
-    if (!question) return;
+    const hasImage = [...(message.attachments?.values() || [])].some(a => (a.contentType || '').startsWith('image/'));
+    if (!question && !hasImage) return;
 
-    console.log(`[BeastBot] Message from ${message.author.tag}: ${question.slice(0, 80)}`);
+    console.log(`[BeastBot] Message from ${message.author.tag}: ${question.slice(0, 80)}${hasImage ? ' [image]' : ''}`);
     await message.channel.sendTyping();
+    const typing = setInterval(() => message.channel.sendTyping().catch(() => {}), 8000);
 
-    let result;
+    let answer;
     try {
-        const [knowledge, discordContext, steamContext, channelCtx] = await Promise.all([
+        const [knowledge, discordContext, steamContext, channelCtx, images] = await Promise.all([
             fetchKnowledge(),
             fetchDiscordContext(message.guild),
             fetchSteamGames(),
             isAiChannel ? fetchChannelContext(message.channel) : Promise.resolve(null),
+            hasImage ? aiChat.loadImages(message.attachments) : Promise.resolve([]),
         ]);
-        const history     = getHistory(message.author.id);
-        const userContext = message.guild ? buildUserContext(message.author.id, message.guild) : null;
-        result = await askClaude(question, knowledge, discordContext, steamContext, history, userContext, channelCtx);
+        const result = await aiChat.respond({
+            apiKey:      ANTHROPIC_API_KEY,
+            userId:      message.author.id,
+            question,
+            images,
+            history:     getHistory(message.author.id),
+            knowledge, discordContext, steamContext, channelCtx,
+            userContext: message.guild ? buildUserContext(message.author.id, message.guild) : null,
+            onFlag: async (q) => {
+                console.log(`[BeastBot] Unknown question from ${message.author.tag} — queuing for owner`);
+                await saveUnansweredQuestion(q, message.author, message.channel.name, message.channelId, message.id);
+            },
+            onAlertMods: async (reason) => {
+                await notifyMods(message, reason);
+                console.log(`[BeastBot] ⚠️  Mod alerted — ${message.author.tag}: ${reason}`);
+            },
+        });
+        answer = result.text;
     } catch (e) {
-        console.error('[BeastBot] Error:', e.message);
-        result = { known: true, inappropriate: false, response: '⚠️ Something went wrong on my end. Please try again in a moment!' };
+        console.error('[BeastBot] AI error:', e.status ?? '', e.message);
+        answer = '⚠️ Something went wrong on my end. Please try again in a moment!';
+    } finally {
+        clearInterval(typing);
     }
 
-    if (result.inappropriate) {
-        await message.reply(result.response);
-        await notifyMods(message);
-        console.log(`[BeastBot] ⚠️  Mod alerted — inappropriate message from ${message.author.tag}`);
-        return;
-    }
-
-    if (!result.known) {
-        console.log(`[BeastBot] Unknown question from ${message.author.tag} — queuing for owner`);
-        await saveUnansweredQuestion(question, message.author, message.channel.name, message.channelId, message.id);
-    }
-
-    const answer = result.response;
     const chunks = [];
     let remaining = answer;
     while (remaining.length > 1900) {
@@ -15120,11 +14953,11 @@ client.on('messageCreate', async (message) => {
     chunks.push(remaining);
 
     for (const chunk of chunks) {
-        await message.reply(chunk);
+        await message.reply({ content: chunk, allowedMentions: { repliedUser: true, parse: [] } });
     }
 
     // Store this exchange so the next message has context
-    appendHistory(message.author.id, question, answer);
+    appendHistory(message.author.id, (question || '(sent an image)') + (hasImage && question ? ' [attached an image]' : ''), answer);
 });
 
 // ── Reactions give XP ─────────────────────────────────────────────────────────

@@ -76,7 +76,9 @@ interface RoleGroup { id: string; name: string; buttons: RolePickerButton[]; row
 interface RolePicker { id: string; name: string; channelId: string; messageId?: string; content: string; accentColor: string; showAccent: boolean; spoilerContainer: boolean; blocks: V2Block[]; groups: RoleGroup[] }
 interface ButtonData {
   label: string; url: string; emoji: string; disabled?: boolean;
-  type?: 'link' | 'form' | 'role'; formId?: string; formConfig?: FormConfig; btnStyle?: 1 | 2 | 3 | 4;
+  type?: 'link' | 'form' | 'role' | 'remind'; formId?: string; formConfig?: FormConfig; btnStyle?: 1 | 2 | 3 | 4;
+  /** type 'remind': the drop's time key (at-<unix>); the bot DMs whoever presses it when that drop goes live (dcd:remind:<key>). */
+  remindKey?: string;
   /** type 'role': clicking toggles this role (bot: annrole:<roleId>). */
   roleId?: string;
 }
@@ -86,7 +88,45 @@ function buttonReady(b: ButtonData): boolean {
   const named = !!(b.label.trim() || b.emoji);
   if (b.type === 'form') return !!b.formId && named;
   if (b.type === 'role') return !!b.roleId && named;
+  if (b.type === 'remind') return !!b.remindKey && named;
   return !!b.url.trim() && named;
+}
+/** custom_id for the bot-handled button types. */
+function buttonCustomId(b: ButtonData): string {
+  if (b.type === 'role') return `annrole:${b.roleId}`;
+  if (b.type === 'remind') return `dcd:remind:${b.remindKey}`;
+  return `annform_${b.formId}`;
+}
+
+// Live drop countdown (discord-bot/drop-countdown.js): the bot draws the picture and keeps
+// any message holding it up to date every minute; Remind me buttons DM people at release.
+const BOT_API = import.meta.env.VITE_RECORDER_API || 'https://truebeast-beast-bot.fly.dev';
+interface CountdownKey { key: string; releaseAt: string; titles: string[]; waiting: number; image: string }
+let countdownKeysP: Promise<CountdownKey[]> | null = null;
+function useCountdownKeys(): CountdownKey[] | null {
+  const [keys, setKeys] = useState<CountdownKey[] | null>(null);
+  useEffect(() => {
+    countdownKeysP ??= fetch(`${BOT_API}/api/countdown/keys`).then((r) => r.json()).then((j) => j.keys as CountdownKey[]).catch(() => { countdownKeysP = null; return []; });
+    countdownKeysP.then(setKeys);
+  }, []);
+  return keys;
+}
+const countdownLabel = (k: CountdownKey) =>
+  `${new Date(k.releaseAt).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })} · ${k.titles.length === 1 ? k.titles[0] : `${k.titles.length} items`}`;
+
+function CountdownKeySelect({ value, onPick, what }: { value: string; onPick: (k: CountdownKey) => void; what: string }) {
+  const keys = useCountdownKeys();
+  if (!keys) return <p className="text-[11px] text-gray-500">Loading drops…</p>;
+  if (!keys.length && !value) return <p className="text-[11px] text-orange-200">No drops with a date yet. Schedule one in Admin → Store first.</p>;
+  return (
+    <select value={value} onChange={(e) => { const k = keys.find((x) => x.key === e.target.value); if (k) onPick(k); }}
+      style={{ backgroundColor: '#1e1f22', color: 'white' }}
+      className="w-full border border-white/10 rounded-lg px-2 py-1.5 text-xs focus:outline-none cursor-pointer">
+      <option value="" style={{ backgroundColor: '#1e1f22' }}>— Pick the drop {what} —</option>
+      {value && !keys.some((k) => k.key === value) && <option value={value} style={{ backgroundColor: '#1e1f22' }}>A drop that has already happened</option>}
+      {keys.map((k) => <option key={k.key} value={k.key} style={{ backgroundColor: '#1e1f22' }}>{countdownLabel(k)}</option>)}
+    </select>
+  );
 }
 interface ComposerState {
   content: string; embeds: EmbedData[]; components: ButtonData[][];
@@ -943,6 +983,7 @@ function SingleButtonEditor({ btn, onChange, onRemove, formCapable }: { btn: But
   const [pickerOpen, setPickerOpen] = useState(false);
   const isForm = btn.type === 'form';
   const isRole = btn.type === 'role';
+  const isRemind = btn.type === 'remind';
 
   const renderBtnEmoji = () => {
     if (!btn.emoji) return <FaceSmile className="w-4 h-4 text-gray-500" />;
@@ -977,15 +1018,16 @@ function SingleButtonEditor({ btn, onChange, onRemove, formCapable }: { btn: But
       {/* Type toggle (form-capable context only) */}
       {formCapable && (
         <div className="flex items-center gap-1.5">
-          {(['link', 'form', 'role'] as const).map((t) => (
+          {(['link', 'form', 'role', 'remind'] as const).map((t) => (
             <button key={t} type="button"
               onClick={() => {
-                if (t === 'form' && !isForm) onChange({ type: 'form', url: '', roleId: undefined, formId: btn.formId || uid(), formConfig: btn.formConfig ?? { formTitle: '', fields: [newFormField()], destChannelIds: [], dmSubmitter: false, oneTime: false, confirmMsg: 'Your response has been submitted!' }, btnStyle: btn.btnStyle ?? 1 });
-                if (t === 'link' && btn.type !== 'link' && btn.type !== undefined) onChange({ type: 'link', formConfig: undefined, roleId: undefined });
-                if (t === 'role' && !isRole) onChange({ type: 'role', url: '', formConfig: undefined, roleId: btn.roleId ?? '', btnStyle: btn.btnStyle ?? 1 });
+                if (t === 'form' && !isForm) onChange({ type: 'form', url: '', roleId: undefined, remindKey: undefined, formId: btn.formId || uid(), formConfig: btn.formConfig ?? { formTitle: '', fields: [newFormField()], destChannelIds: [], dmSubmitter: false, oneTime: false, confirmMsg: 'Your response has been submitted!' }, btnStyle: btn.btnStyle ?? 1 });
+                if (t === 'link' && btn.type !== 'link' && btn.type !== undefined) onChange({ type: 'link', formConfig: undefined, roleId: undefined, remindKey: undefined });
+                if (t === 'role' && !isRole) onChange({ type: 'role', url: '', formConfig: undefined, remindKey: undefined, roleId: btn.roleId ?? '', btnStyle: btn.btnStyle ?? 1 });
+                if (t === 'remind' && !isRemind) onChange({ type: 'remind', url: '', formConfig: undefined, roleId: undefined, remindKey: btn.remindKey ?? '', btnStyle: btn.btnStyle ?? 1, label: btn.label || 'Remind me', emoji: btn.emoji || '🔔' });
               }}
               className={`px-2.5 py-0.5 rounded text-[11px] font-medium border transition-colors cursor-pointer ${btn.type === t ? 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30' : 'bg-white/5 text-gray-500 border-white/5 hover:bg-white/10'}`}>
-              {t === 'link' ? '🔗 Link' : t === 'form' ? '📋 Form' : '🎭 Role'}
+              {t === 'link' ? '🔗 Link' : t === 'form' ? '📋 Form' : t === 'role' ? '🎭 Role' : '🔔 Drop reminder'}
             </button>
           ))}
         </div>
@@ -1001,7 +1043,7 @@ function SingleButtonEditor({ btn, onChange, onRemove, formCapable }: { btn: But
           {pickerOpen && <EmojiPicker onPick={(em) => { onChange({ emoji: em }); setPickerOpen(false); }} onClose={() => setPickerOpen(false)} />}
         </div>
         <input type="text" placeholder="Label" value={btn.label} onChange={(e) => onChange({ label: e.target.value })} className={inpSm + ' !w-32'} />
-        {isForm || isRole ? (
+        {isForm || isRole || isRemind ? (
           <div className="flex gap-1 flex-1">
             {FORM_BTN_STYLES.map((s) => (
               <button key={s.value} type="button" onClick={() => onChange({ btnStyle: s.value })}
@@ -1025,6 +1067,13 @@ function SingleButtonEditor({ btn, onChange, onRemove, formCapable }: { btn: But
             {bot.roles.filter((r) => r.name !== '@everyone').map((r) => <option key={r.id} value={r.id} style={{ backgroundColor: '#1e1f22' }}>{r.name}</option>)}
           </select>
           <p className="text-[10px] text-gray-500">Clicking gives the role; clicking again takes it away. Only roles with no admin powers work, and they must sit below the bot's role.</p>
+        </div>
+      )}
+
+      {isRemind && (
+        <div className="ml-11 space-y-1">
+          <CountdownKeySelect value={btn.remindKey ?? ''} onPick={(k) => onChange({ remindKey: k.key })} what="to remind people about" />
+          <p className="text-[10px] text-gray-500">Pressing it puts them on the list (pressing again takes them off). The bot DMs everyone on the list the moment that drop goes live.</p>
         </div>
       )}
 
@@ -4018,7 +4067,7 @@ type V2BlockKind = 'text' | 'fields' | 'section' | 'separator' | 'media_gallery'
 interface V2TextBlock     { id: string; kind: 'text';          content: string }
 interface V2SeparatorBlock{ id: string; kind: 'separator';     divider: boolean; spacing: 1 | 2 }
 interface V2SectionBlock  { id: string; kind: 'section';       texts: string[]; accessoryType: 'none' | 'thumbnail' | 'button'; thumbnailUrl: string; thumbnailAlt: string; thumbnailSpoiler?: boolean; accessoryButton: ButtonData }
-interface V2MediaItem     { url: string; description: string; spoiler?: boolean; mediaType?: 'image' | 'video' }
+interface V2MediaItem     { url: string; description: string; spoiler?: boolean; mediaType?: 'image' | 'video' | 'countdown' }
 interface V2MediaGalleryBlock{ id: string; kind: 'media_gallery'; items: V2MediaItem[] }
 interface V2FieldItem     { key: string; value: string }
 interface V2FieldsBlock   { id: string; kind: 'fields';        items: V2FieldItem[] }
@@ -4134,11 +4183,9 @@ function buildPayloadV2(state: V2State): Record<string, unknown> | null {
           const b = block.accessoryButton;
           const valid = buttonReady(b);
           if (valid) {
-            const btn: Record<string, unknown> = b.type === 'form'
-              ? { type: 2, style: b.btnStyle ?? 1, custom_id: `annform_${b.formId}` }
-              : b.type === 'role'
-                ? { type: 2, style: b.btnStyle ?? 1, custom_id: `annrole:${b.roleId}` }
-                : { type: 2, style: 5, url: b.url };
+            const btn: Record<string, unknown> = b.type === 'form' || b.type === 'role' || b.type === 'remind'
+              ? { type: 2, style: b.btnStyle ?? 1, custom_id: buttonCustomId(b) }
+              : { type: 2, style: 5, url: b.url };
             if (b.label.trim()) btn.label = b.label;
             if (b.disabled) btn.disabled = true;
             addEmoji(b, btn);
@@ -4159,8 +4206,8 @@ function buildPayloadV2(state: V2State): Record<string, unknown> | null {
         const buttons = block.row
           .filter((b) => buttonReady(b))
           .map((b) => {
-            if (b.type === 'form' || b.type === 'role') {
-              const btn: Record<string, unknown> = { type: 2, style: b.btnStyle ?? 1, custom_id: b.type === 'role' ? `annrole:${b.roleId}` : `annform_${b.formId}` };
+            if (b.type === 'form' || b.type === 'role' || b.type === 'remind') {
+              const btn: Record<string, unknown> = { type: 2, style: b.btnStyle ?? 1, custom_id: buttonCustomId(b) };
               if (b.label.trim()) btn.label = b.label;
               if (b.disabled) btn.disabled = true;
               addEmoji(b, btn);
@@ -4503,18 +4550,31 @@ function V2BlockEditor({ block, index, total, onChange, onRemove, onCopy, onMove
                 <div key={ii} className="flex gap-2 items-start mb-3">
                   <div className="flex-1 space-y-1">
                     <div className="flex gap-1.5 mb-1">
-                      {(['image', 'video'] as const).map((mt) => (
+                      {(['image', 'video', 'countdown'] as const).map((mt) => (
                         <button key={mt} type="button"
-                          onClick={() => { const items = [...block.items]; items[ii] = { ...items[ii], mediaType: mt }; onChange({ ...block, items }); }}
+                          onClick={() => {
+                            const items = [...block.items];
+                            const leaving = items[ii].mediaType === 'countdown' && mt !== 'countdown';
+                            items[ii] = { ...items[ii], mediaType: mt, ...(mt === 'countdown' || leaving ? { url: '' } : {}) };
+                            onChange({ ...block, items });
+                          }}
                           className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer capitalize ${(item.mediaType ?? 'image') === mt ? 'bg-indigo-500/20 border-indigo-500/40 text-indigo-400' : 'bg-white/5 border-white/10 text-gray-500 hover:text-gray-300'}`}>
-                          {mt}
+                          {mt === 'countdown' ? '⏳ Live countdown' : mt}
                         </button>
                       ))}
                     </div>
-                    <input type="url" value={item.url}
-                      onChange={(e) => { const items = [...block.items]; items[ii] = { ...items[ii], url: e.target.value }; onChange({ ...block, items }); }}
-                      placeholder={(item.mediaType ?? 'image') === 'video' ? 'https://... video URL (mp4, mov…)' : 'https://... image URL'}
-                      className={inpSm} />
+                    {item.mediaType === 'countdown' ? (
+                      <div className="space-y-1">
+                        <CountdownKeySelect value={/\/api\/countdown\/(at-\d+)\.jpg/.exec(item.url)?.[1] ?? ''} what="to count down to"
+                          onPick={(k) => { const items = [...block.items]; items[ii] = { ...items[ii], url: k.image }; onChange({ ...block, items }); }} />
+                        <p className="text-[10px] text-gray-500">The bot redraws this picture every minute in Discord (days, hours, minutes over the blurred photos) and switches it to OUT NOW with the real photos when the drop goes live. Pair it with Discord&apos;s live timer in a text block: <code className="text-gray-400">&lt;t:{/at-(\d+)/.exec(item.url)?.[1] ?? 'unix'}:R&gt;</code></p>
+                      </div>
+                    ) : (
+                      <input type="url" value={item.url}
+                        onChange={(e) => { const items = [...block.items]; items[ii] = { ...items[ii], url: e.target.value }; onChange({ ...block, items }); }}
+                        placeholder={(item.mediaType ?? 'image') === 'video' ? 'https://... video URL (mp4, mov…)' : 'https://... image URL'}
+                        className={inpSm} />
+                    )}
                     <input type="text" value={item.description}
                       onChange={(e) => { const items = [...block.items]; items[ii] = { ...items[ii], description: e.target.value }; onChange({ ...block, items }); }}
                       placeholder="Description (optional)" className={inpSm} />
@@ -4583,7 +4643,7 @@ function V2PreviewBlocks({ blocks, bot }: { blocks: V2Block[]; bot: ReturnType<t
     const m = b.emoji?.match(/(?:(.+):)?(\d{15,})$/);
     const eid = m?.[2];
     const em = eid ? (bot as any).emojis?.find((e: any) => e.id === eid) : null;
-    const isForm = b.type === 'form' || b.type === 'role';
+    const isForm = b.type === 'form' || b.type === 'role' || b.type === 'remind';
     const bgColor = isForm ? (FORM_BG[b.btnStyle ?? 1] ?? '#5865f2') : undefined;
     const textColor = isForm && b.btnStyle === 3 ? '#0e0e0e' : 'white';
     return (

@@ -45,6 +45,7 @@ const archiver = require('archiver');
 const { attachPuzzles, handlePuzzleHttp, isPuzzlePath } = require('./puzzles');
 const { isShopPath, handleShopHttp, startShop } = require('./shop');
 const { isSupportersPath, handleSupportersHttp, startSupporters } = require('./supporters');
+const { isCountdownPath, handleCountdownHttp } = require('./drop-countdown');
 const {
     SlashCommandBuilder, ChannelType, PermissionFlagsBits, MessageFlags, ButtonBuilder, ButtonStyle,
     ActionRowBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, LabelBuilder, ContainerBuilder,
@@ -1727,6 +1728,8 @@ async function handleHttp(req, res) {
     if (isShopPath(url.pathname)) return handleShopHttp(req, res, url);
     // Supporter perks (supporters.js): Twitch subs get their own merch discount codes
     if (isSupportersPath(url.pathname)) return handleSupportersHttp(req, res, url);
+    // Live drop countdown picture for announcements (drop-countdown.js)
+    if (isCountdownPath(url.pathname)) return handleCountdownHttp(req, res, url);
 
     const ip = req.headers['fly-client-ip'] || req.socket.remoteAddress;
     if (url.pathname.startsWith('/api/admin/')) {

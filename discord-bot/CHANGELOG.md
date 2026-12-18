@@ -1,5 +1,16 @@
 # Beast Bot Changelog
 
+## [2026-12-18] - Live countdown picture for hand-made announcements
+- drop-countdown.js: public `GET /api/countdown/at-<unix>.jpg` (countdown, or OUT NOW with real photos after release) and `/api/countdown/keys` (upcoming drop times). Any bot message holding that picture is watched and re-edited each minute with a new `?m=` so Discord refetches it. `dcd:remind:at-<unix>` buttons keep a reminder list per drop time and DM it at release. State `/data/drop-countdown-live.json`.
+
+## [2026-12-18] - Smarter AI chat; Member Spotlight removed; The Pond hidden
+- New `ai-chat.js` (official `@anthropic-ai/sdk`): AI replies moved from Haiku 4.5 with forced JSON output to `claude-sonnet-5-5` at `effort: low` with tools. `flag_for_kiernen` (replaces `known: false`), `alert_mods` (replaces `inappropriate: true`, reason now in the mod alert), `remember_about_user` / `forget_about_user` (long-term facts per member, max 30, saved in the backup as `aiMemory`), and web search (`web_search_20260318`, max 3 per reply). Server-side refusal fallback on (`fallbacks: "default"`). Image attachments (png/jpeg/gif/webp, up to 3, 5 MB each) are sent to the model.
+- Cost: tools + system prompt + knowledge base are a cached prefix (explicit breakpoint on the knowledge base, automatic caching for the conversation tail); live context goes in the current turn only. Each round logs input/cache/output tokens as `[BeastBot AI]`.
+- History per member 6 -> 12 exchanges; channel context 10 -> 25 messages and now includes the bot's own replies. Bot replies no longer ping roles/everyone.
+- New `/ai-memory show|forget` so members can see or wipe what the bot remembers.
+- Member Spotlight (Thursday post) removed.
+- `POND_ENABLED = false`: /pond commands are no longer registered, the hunger tick is paused, old Pond buttons say it's disabled. Flip to true to bring it back.
+
 ## [2026-12-18] - Live drop countdowns on Discord
 - New `drop-countdown.js`: Admin → Store → Drops posts one Components v2 card per drop (the items releasing together). The countdown picture (blurred photos + DAYS/HRS/MIN, drawn with @napi-rs/canvas and Barlow Condensed from `fonts/`) is redrawn and swapped in every minute by shop.js's 15s ticker, next to a live `<t:..:R>` timestamp. 🔔 Remind me (`dcd:remind:<id>`) toggles a DM at release. At release the card turns into "Out now" with photos, prices and a shop link; cancelled drops say called off. No pings. State `/data/drop-countdowns.json`.
 - shop.js: `/api/shop/countdowns` (GET channels + live cards, POST, DELETE `/:id`).
