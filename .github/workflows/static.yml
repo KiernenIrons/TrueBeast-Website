@@ -14,7 +14,9 @@ permissions:
 
 concurrency:
   group: "pages"
-  cancel-in-progress: false
+  # A newer push replaces a run still going (usually still taking screenshots),
+  # so two quick pushes don't queue behind each other.
+  cancel-in-progress: true
 
 # One job, two deploys, so the site is live as fast as possible:
 #   1. build → deploy straight away, with the link preview pictures from the last run (cache)
@@ -91,6 +93,14 @@ jobs:
 
       - name: Deploy site
         id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: site
+
+      # Pages sometimes refuses a deploy for a moment (one failed on 18 Dec 2026); try once more.
+      - name: Deploy site (retry)
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4
         with:
           artifact_name: site
