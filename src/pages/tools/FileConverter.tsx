@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import JSZip from 'jszip';
 import PageLayout from '@/components/layout/PageLayout';
+import { track } from '@/lib/analytics';
 import {
   getFormats, extOf, startConvert, watchJob, cancelJob, downloadJob, fileUrl, formatBytes,
   type FormatMap,
@@ -179,7 +180,10 @@ export default function FileConverter() {
           status: j.status, progress: j.progress, stage: j.stage, error: j.error,
           outName: j.name, size: j.size, position: j.position,
         });
-        if (j.status === 'done' || j.status === 'error') resolve();
+        if (j.status === 'done' || j.status === 'error') {
+          if (j.status === 'done') track('file_convert', { label: `${extOf(it.file.name).toUpperCase() || '?'} → ${String(it.to).toUpperCase()}` });
+          resolve();
+        }
       });
       aborts.current.set(key, () => { stop(); cancelJob(id); });
     }).catch((e: Error) => {

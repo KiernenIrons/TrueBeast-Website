@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Twitch, Loader2, AlertTriangle, CheckCircle2, Copy, Check, RefreshCw, Heart, ExternalLink } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { refreshSupporterMe } from '@/lib/supporters';
+import { track } from '@/lib/analytics';
 
 // Account → Supporter perks. Talks to discord-bot/supporters.js.
 const API = import.meta.env.VITE_RECORDER_API || 'https://truebeast-beast-bot.fly.dev';
@@ -72,6 +73,7 @@ export default function PerksPanel() {
     const q = new URLSearchParams(window.location.search).get('twitch');
     if (q && BACK_MSG[q]) {
       setNote(BACK_MSG[q]);
+      track('twitch_connect', { label: q });
       const u = new URL(window.location.href); u.searchParams.delete('twitch'); window.history.replaceState(null, '', u.toString());
     }
   }, [user, call]);

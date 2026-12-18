@@ -4,7 +4,7 @@ import {
   CreditCard, Activity, AlertTriangle, ArrowUpRight, ArrowDownRight, Loader2, Info,
 } from 'lucide-react';
 import {
-  loadAnalytics, mergeStats, utcDay, addDays, type DayStats, type RawEvent, type Counts,
+  loadAnalytics, mergeStats, utcDay, addDays, groupPages, FEATURES, type DayStats, type RawEvent, type Counts,
 } from '@/lib/analyticsData';
 import { isAnalyticsOptedOut, setAnalyticsOptOut } from '@/lib/analytics';
 
@@ -289,6 +289,12 @@ function describe(e: RawEvent): string {
     case 'add_to_cart': return `Added ${e.value ?? 1} × ${e.item} to cart`;
     case 'checkout_start': return `Went to checkout (${money(Number(e.value) || 0, e.label || 'USD')})`;
     case 'order_track': return 'Tracked a parcel';
+    case 'file_convert': return `Converted a file (${e.label || '?'})`;
+    case 'yt_download': return `Downloaded from YouTube (${e.label || '?'})`;
+    case 'puzzle_create': return `Made a puzzle (${e.label || '?'})`;
+    case 'puzzle_finish': return 'Finished a puzzle';
+    case 'meet_create': return 'Made a Meet schedule';
+    case 'twitch_connect': return `Twitch connect: ${e.label || '?'}`;
     case 'js_error': return `Error: ${e.label}`;
     default: return `${e.type} on ${where}`;
   }
@@ -463,10 +469,10 @@ export default function AnalyticsTab() {
             <Panel title="Top pages" icon={<Eye className="w-4 h-4" />}>
               <Tabbed tabs={[
                 { id: 'views', label: 'Most viewed', content: (
-                  <BarList rows={sorted(view.cur.pages)} max={10}
-                    extra={(k) => { const v = view.cur.pages[k]; const s = view.cur.pageSeconds[k]; return v && s ? `${fmtDuration(s / v)} avg` : ''; }} />
+                  <BarList rows={sorted(groupPages(view.cur.pages))} max={12}
+                    extra={(k) => { const v = groupPages(view.cur.pages)[k]; const s = groupPages(view.cur.pageSeconds)[k]; return v && s ? `${fmtDuration(s / v)} avg` : ''; }} />
                 ) },
-                { id: 'entry', label: 'Landing pages', content: <BarList rows={sorted(view.cur.entries)} max={10} empty="No visits yet" /> },
+                { id: 'entry', label: 'Landing pages', content: <BarList rows={sorted(groupPages(view.cur.entries))} max={12} empty="No visits yet" /> },
               ]} />
             </Panel>
 
@@ -560,6 +566,28 @@ export default function AnalyticsTab() {
                   <BarList rows={sorted(view.cur.ticketCategories)} max={5} />
                 </div>
               )}
+            </Panel>
+
+            <Panel title="What people did" icon={<Activity className="w-4 h-4" />}>
+              <div className="grid grid-cols-2 gap-2">
+                {Object.entries(FEATURES).map(([k, name]) => (
+                  <div key={k} className="rounded-xl border border-white/10 p-3">
+                    <p className="font-display text-3xl text-white tabular-nums">{fmt(view.cur.events[k] || 0)}</p>
+                    <p className="text-xs text-gray-400">{name}</p>
+                  </div>
+                ))}
+              </div>
+              {(() => {
+                const rows = sorted(Object.fromEntries(Object.entries(view.cur.features || {})
+                  .filter(([key]) => key.split('|')[1])
+                  .map(([key, v]) => { const [t, l] = key.split('|'); return [`${(FEATURES[t] || t).split(' (')[0]}: ${l}`, v]; })));
+                return rows.length > 0 && (
+                  <div className="mt-4">
+                    <p className="text-xs text-gray-400 mb-1.5">Details (conversions, formats, sizes…)</p>
+                    <BarList rows={rows} max={10} />
+                  </div>
+                );
+              })()}
             </Panel>
 
             <Panel title="Clicks" icon={<MousePointerClick className="w-4 h-4" />}>

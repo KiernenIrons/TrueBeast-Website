@@ -2040,6 +2040,21 @@ function ReviewsTab() {
 
 const PERM_KEYS = ['announcementsV2', 'rolePickers', 'discordCards', 'cardMaker', 'tickets', 'reviews', 'analytics', 'merch', 'giveaways', 'adminManagement'] as const;
 const PERM_LABELS: Record<string, string> = { announcementsV2: 'Announcements', rolePickers: 'Role Pickers', discordCards: 'Discord Cards', cardMaker: 'Card Maker', tickets: 'Tickets', reviews: 'Reviews', analytics: 'Analytics', merch: 'Store', giveaways: 'Giveaways', adminManagement: 'Admin Mgmt' };
+// What each permission opens. The same keys are checked by firestore.rules (can('<key>')),
+// the email worker (ADMIN_ROUTES) and the bot (shop.js whoIs: merch), so ticking one only
+// ever gives that section's data. Keep all of them in step when adding a tab.
+const PERM_HELP: Record<string, string> = {
+  announcementsV2: 'Write, schedule and send announcements as the bot, with drafts, templates and history.',
+  rolePickers: 'Build role picker messages and post them as the bot.',
+  discordCards: 'The Discord card catalogue, collections and pack history.',
+  cardMaker: 'Design and save new cards.',
+  tickets: 'Read and answer every support ticket (includes people\'s emails).',
+  reviews: 'Approve, rate and delete reviews.',
+  analytics: 'Site visits and activity.',
+  merch: 'The Shopify store: products, drops, discounts, orders and supporter perks.',
+  giveaways: 'Add, open and end giveaways and pick winners.',
+  adminManagement: 'Give and take away admin access, and list, disable or delete site accounts. Only give this to people you fully trust.',
+};
 const PERM_COLORS: Record<string, string> = { merch: 'text-orange-400 bg-orange-500/10 border-orange-500/20', giveaways: 'text-pink-400 bg-pink-500/10 border-pink-500/20', announcements: 'text-indigo-400 bg-indigo-500/10 border-indigo-500/20', announcementsV2: 'text-purple-400 bg-purple-500/10 border-purple-500/20', rolePickers: 'text-cyan-400 bg-cyan-500/10 border-cyan-500/20', discordCards: 'text-sky-400 bg-sky-500/10 border-sky-500/20', cardMaker: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20', tickets: 'text-blue-400 bg-blue-500/10 border-blue-500/20', reviews: 'text-green-400 bg-green-500/10 border-green-500/20', analytics: 'text-yellow-400 bg-yellow-500/10 border-yellow-500/20', adminManagement: 'text-violet-400 bg-violet-500/10 border-violet-500/20' };
 
 function AdminManagementTab() {
@@ -2348,14 +2363,18 @@ function AdminManagementTab() {
                 <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Permissions</label>
                 <div className="glass rounded-xl p-4 space-y-2.5">
                   {PERM_KEYS.map((k) => (
-                    <label key={k} className="flex items-center gap-3 text-sm text-gray-300 cursor-pointer select-none">
+                    <label key={k} className="flex items-start gap-3 text-sm text-gray-300 cursor-pointer select-none">
                       <input type="checkbox" checked={!!form.permissions[k]}
                         onChange={(e) => setForm({ ...form, permissions: { ...form.permissions, [k]: e.target.checked } })}
-                        className="w-4 h-4 rounded accent-violet-500 cursor-pointer" />
-                      <span>{PERM_LABELS[k]}</span>
+                        className="w-4 h-4 mt-0.5 rounded accent-violet-500 cursor-pointer shrink-0" />
+                      <span>
+                        <span className="block">{PERM_LABELS[k]}</span>
+                        <span className="block text-[11px] text-gray-500 leading-snug">{PERM_HELP[k]}</span>
+                      </span>
                     </label>
                   ))}
                 </div>
+                <p className="text-[11px] text-gray-500 mt-2">Recordings, Puzzles and Site Settings are always yours only. Their servers only trust your account.</p>
               </div>
             </div>
             <div className="flex gap-3 mt-6">

@@ -12,6 +12,7 @@ import { GuestOrAccount, PickCursorBanner, guestChosen } from './AccountPrompt';
 import { useGallery, buildThemes, type Pic } from '@/puzzle/themes';
 import ThemePicker from './ThemePicker';
 import { VIVID_CSS } from '@/puzzle/gifPlayer';
+import { track } from '@/lib/analytics';
 
 const MAX_GIF = 12 * 1024 * 1024;
 const readDataUrl = (b: Blob) => new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
@@ -261,6 +262,7 @@ export default function CreatePuzzle() {
       });
       saveRoomKeys(res.id, { ownerKey: res.ownerKey, obsKey: res.obsKey });
       addRecentRoom(res.id);
+      track('puzzle_create', { label: `${chosen.cols * chosen.rows} pieces${gif ? ' · GIF' : ''}`, value: chosen.cols * chosen.rows });
       navigate(`/games/puzzles/${res.id}`);
     } catch (e) {
       setErr(e instanceof Error ? (e.message.includes('tainted') || e.name === 'SecurityError' ? 'That site doesn\'t allow its pictures to be used. Download it and use Upload instead.' : e.message) : 'Something went wrong.');

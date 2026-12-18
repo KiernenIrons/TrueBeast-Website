@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { CalendarDays, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import PageLayout from '@/components/layout/PageLayout';
 import { MEET_CSS } from './TimeGrid';
+import { track } from '@/lib/analytics';
 import {
   MAX_DATES, WEEKDAYS, addDays, allTimezones, createEvent, formatHour, isPermissionError,
   localTimezone, todayIso, type MeetMode,
@@ -129,6 +130,7 @@ export default function CreateMeet() {
         timezone,
         ...(discordSession ? { discordSession } : {}),
       });
+      track('meet_create', { label: mode });
       navigate(`/meet/${id}`);
     } catch (e) {
       setError(isPermissionError(e)

@@ -4,6 +4,7 @@ import {
   ArrowLeft, Download, LoaderCircle, CircleAlert, CircleCheck, Film, Music, Search, ClipboardPaste, X, Info, Volume2, VolumeX,
 } from 'lucide-react';
 import PageLayout from '@/components/layout/PageLayout';
+import { track } from '@/lib/analytics';
 import {
   ytInfo, ytPrepare, ytStartDownload, ytFastDownload, canFastDownload, watchTicket, formatBytes, formatDuration,
   type YtInfo, type YtTicket,
@@ -89,6 +90,7 @@ export default function YouTubeDownloader() {
         kind === 'audio' || sound,
       );
       patch(key, { ticketId: t.id, expected: t.expected });
+      track('yt_download', { label });
       // Fast path: pieces over several connections, saved through the service worker.
       if (t.parallel && canFastDownload()) {
         try {

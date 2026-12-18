@@ -4,8 +4,10 @@ rules_version = '2';
 // NOT deployed automatically: paste into Firebase console → Firestore → Rules.
 //
 // Since Dec 2026 anyone can create an account on the site, so "signed in" no
-// longer means "admin". Admin-only data checks isAdmin(); visitors only see
-// their own tickets. The Discord bot signs in as its own Firebase account
+// longer means "admin". Admin data checks can('<permission>'): an admin only
+// reaches the data behind the tabs ticked for them in Admin → Admin management
+// (Dec 2026; before that any admin could read every admin collection).
+// Visitors only see their own tickets. The Discord bot signs in as its own Firebase account
 // (discord-bot/firebase-auth.js, BOT_FIREBASE_EMAIL) and isBot() gives it
 // access to everything; its collections are closed to everyone else.
 
@@ -38,10 +40,19 @@ service cloud.firestore {
       return isSuperAdmin() || (signedIn() && myEmail() != null && exists(roleDoc())
         && get(roleDoc()).data.get('permissions', {}).values().hasAny([true]));
     }
+    // Each admin only reaches the data behind the tabs Kiernen ticked for them in
+    // Admin → Admin management (the keys are PERM_KEYS in src/pages/Admin.tsx).
+    // Kiernen (super admin) reaches everything.
+    function can(perm) {
+      return isSuperAdmin() || (signedIn() && myEmail() != null && exists(roleDoc())
+        && get(roleDoc()).data.get('permissions', {}).get(perm, false) == true);
+    }
+    function canCards() {
+      return can('discordCards') || can('cardMaker');
+    }
     // Admins whose role includes "Admin Mgmt".
     function canManageAdmins() {
-      return isSuperAdmin() || (isAdmin()
-        && get(roleDoc()).data.get('permissions', {}).get('adminManagement', false) == true);
+      return can('adminManagement');
     }
 
     // Bot: full access everywhere (it is a trusted server).
@@ -63,26 +74,26 @@ service cloud.firestore {
       allow create: if strongTicketId(ticketId)
         && (!('uid' in request.resource.data)
             || (signedIn() && request.resource.data.uid == request.auth.uid));
-      allow get:    if strongTicketId(ticketId) || isAdmin() || ownsTicket();
+      allow get:    if strongTicketId(ticketId) || can('tickets') || ownsTicket();
       // Owners list their own tickets; admins list everything.
-      allow list:   if isAdmin()
+      allow list:   if can('tickets')
         || (signedIn() && resource.data.uid == request.auth.uid)
         || (verifiedEmail() && resource.data.email == myEmail());
       // Whoever can open a ticket can add a reply; admins can change anything.
-      allow update: if isAdmin() ||
+      allow update: if can('tickets') ||
         ((strongTicketId(ticketId) || ownsTicket())
           && request.resource.data.diff(resource.data).affectedKeys()
                .hasOnly(['responses', 'updatedAt']));
-      allow delete: if isAdmin();
+      allow delete: if can('tickets');
     }
     match /reviews/{reviewId} {
       allow create:         if true;
       allow get, list:      if true;
-      allow update, delete: if isAdmin();
+      allow update, delete: if can('reviews');
     }
     match /announcements/{docId} {
       allow read:  if true;
-      allow write: if isAdmin();
+      allow write: if can('announcementsV2');
     }
     // Site analytics (src/lib/analytics.ts): anyone may add an event, but only
     // with the known fields and small sizes. Only admins can read them.
@@ -108,34 +119,35 @@ service cloud.firestore {
         && shortStr('sessionId', 60) && shortStr('referrer', 500) && shortStr('ua', 200) && shortStr('text', 200)
         && (!('value' in request.resource.data) || request.resource.data.value is number)
         && (!('seconds' in request.resource.data) || request.resource.data.seconds is number);
-      allow list, get: if isAdmin();
+      allow list, get: if can('analytics');
     }
     // One summary per finished day (UTC), written by the admin panel's Analytics tab.
     match /analyticsDaily/{day} {
-      allow read, write: if isAdmin();
+      allow read, write: if can('analytics');
     }
+    // Announcement presets
     match /webhookBackups/{docId} {
-      allow read, write: if isAdmin();
+      allow read, write: if can('announcementsV2');
     }
     match /adminRoles/{email} {
       // Each account may read its own role (the site checks it to show the
       // Admin panel link); only admin managers can see or change the rest.
-      allow get:   if (signedIn() && myEmail() == email) || isAdmin();
-      allow list:  if isAdmin();
+      allow get:   if (signedIn() && myEmail() == email) || canManageAdmins();
+      allow list:  if canManageAdmins();
       allow write: if canManageAdmins();
     }
     match /clout-clicker-saves/{uid} {
-      allow read, write: if (request.auth != null && request.auth.uid == uid) || isAdmin();
+      allow read, write: if (request.auth != null && request.auth.uid == uid) || canManageAdmins();
       match /backups/{backupId} {
         allow read, write: if request.auth != null && request.auth.uid == uid;
       }
     }
     match /clout-clicker-peak/{uid} {
-      allow read, write: if (request.auth != null && request.auth.uid == uid) || isAdmin();
+      allow read, write: if (request.auth != null && request.auth.uid == uid) || canManageAdmins();
     }
     match /clout-clicker-leaderboard/{uid} {
       allow read:  if true;
-      allow write: if (request.auth != null && request.auth.uid == uid) || isAdmin();
+      allow write: if (request.auth != null && request.auth.uid == uid) || canManageAdmins();
     }
     match /clout-clicker-events/{eventId} {
       allow read:  if true;
@@ -150,20 +162,20 @@ service cloud.firestore {
       allow update, delete: if false;
     }
     match /knowledgeBase/{doc} {
-      allow read, write: if isAdmin();
+      allow read, write: if isSuperAdmin(); // bot data, no admin tab uses it
     }
     match /unansweredQuestions/{docId} {
       allow create:      if true;
-      allow read, write: if isAdmin();
+      allow read, write: if isSuperAdmin();
     }
     match /taskCompletions/{doc} {
-      allow read, write: if isAdmin();
+      allow read, write: if isSuperAdmin(); // bot data, no admin tab uses it
     }
     match /userStreaks/{doc} {
-      allow read, write: if isAdmin();
+      allow read, write: if isSuperAdmin(); // bot data, no admin tab uses it
     }
     match /giveawayEntries/{doc} {
-      allow read, write: if isAdmin();
+      allow read, write: if isSuperAdmin(); // bot data, no admin tab uses it
     }
     // Profile photos (Account page): a small JPEG data URL per user ('' = the
     // user removed their photo). Anyone may view them; only the owner may set
@@ -184,50 +196,52 @@ service cloud.firestore {
       allow read:  if true;
       allow write: if isSuperAdmin()
         // Admin -> Giveaways: admins with the Giveaways permission may edit the giveaway list
-        || (doc == 'giveaways' && isAdmin()
-            && get(roleDoc()).data.get('permissions', {}).get('giveaways', false) == true);
+        || (doc == 'giveaways' && can('giveaways'));
     }
     match /botConfig/{doc} {
       // The home page reads the latest-videos list without signing in.
       allow get:         if doc == 'youtubeSlots';
-      allow read, write: if isAdmin();
+      allow read, write: if isSuperAdmin()
+        || (doc == 'rolePickers' && can('rolePickers'))
+        // Form buttons and select menus in announcements / role pickers (annform_<id>, announceSelect_<id>)
+        || ((doc.matches('annform_.*') || doc.matches('announceSelect_.*')) && (can('announcementsV2') || can('rolePickers')));
     }
     match /messageCounts/{userId} {
-      allow read, write: if isAdmin();
+      allow read, write: if isSuperAdmin(); // bot data, no admin tab uses it
     }
     match /messageDays/{userId} {
-      allow read, write: if isAdmin();
+      allow read, write: if isSuperAdmin(); // bot data, no admin tab uses it
     }
     match /voiceMinutes/{userId} {
-      allow read, write: if isAdmin();
+      allow read, write: if isSuperAdmin(); // bot data, no admin tab uses it
     }
     match /botTimers/{docId} {
-      allow read, write: if isAdmin();
+      allow read, write: if isSuperAdmin(); // bot data, no admin tab uses it
     }
     match /giveaway_entries/{entryId} {
       allow create:         if true;
       allow list, get:      if true;
-      allow update, delete: if isAdmin();
+      allow update, delete: if can('giveaways');
     }
     match /discordCards/{id} {
-      allow read, write: if isAdmin();
+      allow read, write: if canCards();
     }
     // Saved announcement drafts (Admin → Announcements → Drafts, kind 'v2draft')
     match /announceDrafts/{id} {
-      allow read, write: if isAdmin();
+      allow read, write: if can('announcementsV2');
     }
     match /cardSaves/{docId} {
-      allow read, write: if isAdmin();
+      allow read, write: if canCards();
     }
     match /counting/{doc} {
-      allow read, write: if isAdmin();
+      allow read, write: if isSuperAdmin(); // bot data, no admin tab uses it
     }
     match /rankAchievements/{userId} {
-      allow read, write: if isAdmin();
+      allow read, write: if isSuperAdmin(); // bot data, no admin tab uses it
     }
     match /cardCatalog/{cardId} {
       allow read:  if true;
-      allow write: if isAdmin();
+      allow write: if canCards();
     }
     match /meetEvents/{eventId} {
       allow read: if true;
@@ -252,13 +266,13 @@ service cloud.firestore {
     }
 
     match /announcementHistoryV1/{docId} {
-      allow read, write: if isAdmin();
+      allow read, write: if can('announcementsV2');
     }
     match /announcementHistoryV2/{docId} {
-      allow read, write: if isAdmin();
+      allow read, write: if can('announcementsV2');
     }
     match /announcementTemplatesV2/{docId} {
-      allow read, write: if isAdmin();
+      allow read, write: if can('announcementsV2');
     }
   }
 }

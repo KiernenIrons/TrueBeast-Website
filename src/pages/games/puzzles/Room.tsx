@@ -20,6 +20,7 @@ import OwnCursor from './OwnCursor';
 import { PickCursorBanner } from './AccountPrompt';
 import { softwareRendering } from '@/puzzle/gpu';
 import { panel, iconBtn, fieldCls, primaryBtn, ghostBtn, Modal, ProfileEditor, CursorSwatch, RANGE_CSS, Check2, Eyebrow, LivePicture } from './ui';
+import { track } from '@/lib/analytics';
 
 type Pop = 'menu' | 'org' | 'bg' | 'players' | 'share' | 'me' | null;
 const CURSOR_SEEN = 'tb-puzzle-cursor-seen';
@@ -255,7 +256,7 @@ export default function PuzzleRoom() {
       switch (e.type) {
         case 'toast': toast(e.text); break;
         case 'chat': if (!chatOpenRef.current && !e.msg.sys) setUnread(u => u + 1); break;
-        case 'done': setShowDone(true); break;
+        case 'done': setShowDone(true); track('puzzle_finish'); break;
         case 'preview': setShowPreview(p => !p); break;
         case 'focusChat': setChatOpen(true); setTimeout(() => chatInputRef.current?.focus(), 30); break;
         case 'action':

@@ -44,6 +44,8 @@ export interface DayStats {
   /** checkout_start value per currency */
   checkoutValue: Counts;
   ticketCategories: Counts;
+  /** `${type}|${label}` for the feature events (FEATURES): what people convert, download, make… */
+  features: Counts;
   errors: Counts;
   hours: number[];
   vids: string[];
@@ -52,7 +54,47 @@ export interface DayStats {
 
 export type RawEvent = Record<string, any> & { type: string; ts: string; page?: string };
 
-const SUMMARY_VERSION = 2;
+// 3 (Dec 2026): adds `features`. Bumping makes the dashboard re-summarise saved days once.
+const SUMMARY_VERSION = 3;
+
+/**
+ * Things people do on the site, beyond page views. Each is sent with track(type, { label })
+ * where the feature happens; the dashboard's "What people did" card lists them.
+ * Add new ones here (and track() them where they happen).
+ */
+export const FEATURES: Record<string, string> = {
+  file_convert: 'Files converted',
+  yt_download: 'YouTube downloads',
+  puzzle_create: 'Puzzles made',
+  puzzle_finish: 'Puzzles finished (per player there)',
+  meet_create: 'Meet schedules made',
+  twitch_connect: 'Twitch connected (supporter perks)',
+  ticket_submit: 'Support tickets sent',
+  review_submit: 'Reviews left',
+  sign_up: 'New accounts',
+  order_track: 'Parcel tracking lookups',
+};
+
+/**
+ * Pages with an ID in the address (one puzzle room, one Meet event…) grouped into one row,
+ * so a busy day of puzzle rooms doesn't push the real pages off the list.
+ */
+export function pageGroup(path: string): string {
+  const rules: [RegExp, string][] = [
+    [/^\/games\/puzzles\/groups\/[^/]+$/, 'Puzzle groups (each group)'],
+    [/^\/games\/puzzles\/(?!new$|groups$)[^/]+$/, 'Puzzle rooms (each room)'],
+    [/^\/meet\/[^/]+$/, 'Meet events (each event)'],
+    [/^\/cards\/u\/[^/]+$/, 'Card profiles (each profile)'],
+  ];
+  for (const [re, name] of rules) if (re.test(path)) return name;
+  return path;
+}
+/** Counts keyed by page path, regrouped with pageGroup. */
+export function groupPages(c: Counts): Counts {
+  const out: Counts = {};
+  for (const [k, v] of Object.entries(c || {})) { const g = pageGroup(k); out[g] = (out[g] || 0) + v; }
+  return out;
+}
 const PAGE = 5000;
 
 // ---------------------------------------------------------------------------
@@ -118,7 +160,7 @@ export function emptyStats(day: string): DayStats {
     day, views: 0, sessions: 0, visitors: 0, newVisitors: 0, bounces: 0, engagedSeconds: 0, signedInViews: 0,
     pages: {}, pageSeconds: {}, entries: {}, sources: {}, referrers: {}, countries: {}, devices: {}, browsers: {},
     os: {}, themes: {}, clicks: {}, outbound: {}, events: {}, items: {}, checkoutValue: {}, ticketCategories: {},
-    errors: {}, hours: Array(24).fill(0), vids: [], v: SUMMARY_VERSION,
+    features: {}, errors: {}, hours: Array(24).fill(0), vids: [], v: SUMMARY_VERSION,
   };
 }
 
@@ -171,6 +213,7 @@ export function summarise(day: string, events: RawEvent[]): DayStats {
       case 'ticket_submit': inc(s.ticketCategories, e.label || 'Other'); break;
       default: break;
     }
+    if (FEATURES[e.type]) inc(s.features, `${e.type}|${String(e.label || '').slice(0, 80)}`);
     if (ITEM_EVENTS.has(e.type)) {
       for (const item of String(e.item || '').split(',').filter(Boolean)) {
         inc(s.items, `${e.type}|${item}`, e.type === 'add_to_cart' ? Number(e.value) || 1 : 1);
@@ -207,6 +250,7 @@ export function summarise(day: string, events: RawEvent[]): DayStats {
   s.clicks = topN(s.clicks, 150);
   s.outbound = topN(s.outbound, 150);
   s.errors = topN(s.errors, 50);
+  s.features = topN(s.features, 200);
   return s;
 }
 
@@ -227,7 +271,7 @@ export function mergeStats(days: DayStats[], label = 'range'): DayStats {
   const vids = new Set<string>();
   let visitorFallback = 0;
   const countKeys = ['pages', 'pageSeconds', 'entries', 'sources', 'referrers', 'countries', 'devices', 'browsers',
-    'os', 'themes', 'clicks', 'outbound', 'events', 'items', 'checkoutValue', 'ticketCategories', 'errors'] as const;
+    'os', 'themes', 'clicks', 'outbound', 'events', 'items', 'checkoutValue', 'ticketCategories', 'features', 'errors'] as const;
   for (const d of days) {
     out.views += d.views; out.sessions += d.sessions; out.newVisitors += d.newVisitors;
     out.bounces += d.bounces; out.engagedSeconds += d.engagedSeconds; out.signedInViews += d.signedInViews;

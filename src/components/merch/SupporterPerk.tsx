@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { Twitch, Loader2, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSupporterOffers, useSupporterMe, connectTwitch, bestPct } from '@/lib/supporters';
+import { track } from '@/lib/analytics';
 
 const BACK_MSG: Record<string, [boolean, string]> = {
   ok: [true, 'Twitch connected and your sub is verified. Your supporter discount is applied in your cart.'],
@@ -30,6 +31,7 @@ export default function SupporterPerk({ handle }: { handle: string }) {
     const q = new URLSearchParams(window.location.search).get('twitch');
     if (!q || !BACK_MSG[q]) return;
     setNote(BACK_MSG[q]);
+    track('twitch_connect', { label: q });
     const u = new URL(window.location.href); u.searchParams.delete('twitch'); window.history.replaceState(null, '', u.toString());
   }, []);
 
