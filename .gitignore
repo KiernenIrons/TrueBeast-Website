@@ -7,3 +7,5 @@ dist/
 discord-bot/data/
 
 .og-build.json
+
+.tsbuildinfo

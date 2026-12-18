@@ -45,12 +45,26 @@ jobs:
         if: steps.modules.outputs.cache-hit != 'true'
         run: npm ci
 
+      # The type check only re-checks what changed since the last run (~4s instead of ~17s).
+      - name: Restore type check results
+        uses: actions/cache/restore@v4
+        with:
+          path: .tsbuildinfo
+          key: tsc-${{ github.run_id }}
+          restore-keys: tsc-
+
       # Same as `npm run build` (tsc && vite build), but the type check runs alongside the build.
       - name: Build
         run: |
-          npx tsc & TSC=$!
+          npx tsc --incremental --tsBuildInfoFile .tsbuildinfo & TSC=$!
           npx vite build
           wait $TSC
+
+      - name: Save type check results
+        uses: actions/cache/save@v4
+        with:
+          path: .tsbuildinfo
+          key: tsc-${{ github.run_id }}
 
       - name: Restore last link previews
         uses: actions/cache/restore@v4
