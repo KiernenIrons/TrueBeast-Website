@@ -1,5 +1,9 @@
 # Beast Bot Changelog
 
+## [2026-12-18] - Live drop countdowns on Discord
+- New `drop-countdown.js`: Admin → Store → Drops posts one Components v2 card per drop (the items releasing together). The countdown picture (blurred photos + DAYS/HRS/MIN, drawn with @napi-rs/canvas and Barlow Condensed from `fonts/`) is redrawn and swapped in every minute by shop.js's 15s ticker, next to a live `<t:..:R>` timestamp. 🔔 Remind me (`dcd:remind:<id>`) toggles a DM at release. At release the card turns into "Out now" with photos, prices and a shop link; cancelled drops say called off. No pings. State `/data/drop-countdowns.json`.
+- shop.js: `/api/shop/countdowns` (GET channels + live cards, POST, DELETE `/:id`).
+
 ## [2026-12-17] - Supporters: connect early, one Twitch per account
 - supporters.js: members can connect Twitch once the Twitch app is saved (before the channel/store are ready; their sub is checked when the channel connects). Twitch accounts are locked to the first TrueBeast account that connects them (`claims`, kept after Disconnect); `/admin/unlock` frees one. Switching Twitch accounts deletes the old codes.
 

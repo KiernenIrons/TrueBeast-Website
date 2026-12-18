@@ -1,0 +1,374 @@
+/**
+ * Live drop countdowns on Discord (Admin → Store → Drops & banner → "Post a live countdown").
+ *
+ * One card per drop: the items releasing at the same time. The bot posts a
+ * Components v2 card with a picture of the site's countdown (blurred photos,
+ * DAYS / HRS / MIN), redrawn and swapped in every minute, plus a Discord
+ * timestamp (<t:..:R>) that ticks live in everyone's client. Members press
+ * 🔔 Remind me to get a DM when it drops. At release the same message turns
+ * into "Out now" with the real photos, prices and a Shop button, and everyone
+ * who asked is DM'd. Cancelled drops turn into "called off".
+ * shop.js drives it: countdownTick(drops) every 15s.
+ *
+ * State: /data/drop-countdowns.json
+ *   { [id]: { productIds, channelId, messageId, remind: [userId], shown, done, createdAt } }
+ * customId prefix `dcd:`.
+ */
+
+const fs = require('fs');
+const fsp = fs.promises;
+const path = require('path');
+const crypto = require('crypto');
+const {
+    ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, ContainerBuilder, TextDisplayBuilder,
+    MediaGalleryBuilder, MediaGalleryItemBuilder, SeparatorBuilder, MessageFlags, AttachmentBuilder,
+} = require('discord.js');
+const { createCanvas, loadImage, GlobalFonts } = require('@napi-rs/canvas');
+
+for (const w of ['Bold', 'SemiBold']) {
+    try { GlobalFonts.registerFromPath(path.join(__dirname, 'fonts', `BarlowCondensed-${w}.ttf`), `Barlow ${w}`); } catch { /* system font */ }
+}
+
+const DATA_DIR = process.env.RECORDINGS_DIR || (fs.existsSync('/data') ? '/data' : path.join(__dirname, 'data'));
+const FILE = path.join(DATA_DIR, 'drop-countdowns.json');
+const SITE = 'https://truebeast.io';
+const ORANGE = 0xfb7c37;
+const V2 = MessageFlags.IsComponentsV2;
+const MIN = 60 * 1000;
+
+let client = null;
+let st = {};
+const loaded = (async () => {
+    try { st = JSON.parse(await fsp.readFile(FILE, 'utf8')); }
+    catch (e) { if (e.code !== 'ENOENT') console.error('[Countdown] could not read state:', e.message); }
+})();
+let saving = Promise.resolve();
+function save() {
+    saving = saving.then(async () => {
+        await fsp.mkdir(DATA_DIR, { recursive: true });
+        await fsp.writeFile(FILE + '.tmp', JSON.stringify(st, null, 1));
+        await fsp.rename(FILE + '.tmp', FILE);
+    }).catch(e => console.error('[Countdown] save failed:', e.message));
+    return saving;
+}
+
+function setCountdownClient(c) { client = c; }
+const guild = () => client?.guilds.cache.first() || null;
+
+function money(amount, currency) {
+    if (!amount) return '';
+    try { return new Intl.NumberFormat('en-IE', { style: 'currency', currency: currency || 'EUR' }).format(Number(amount)); }
+    catch { return `${amount} ${currency || ''}`.trim(); }
+}
+
+/** Where a countdown stands, from its items' drops. */
+function view(entry, drops) {
+    const items = entry.productIds.map(id => drops[id]).filter(Boolean);
+    const waiting = items.filter(d => d.status === 'scheduled');
+    const out = items.filter(d => d.status === 'released');
+    const times = waiting.map(d => d.releaseAt).filter(Boolean).sort();
+    const state = waiting.length ? 'scheduled' : out.length ? 'released' : 'cancelled';
+    // "Coming soon" (no date) items keep their names secret, like on the site.
+    const secret = state === 'scheduled' && !times.length;
+    return { items, waiting, out, state, releaseAt: times[0] || null, secret };
+}
+
+// ── The picture ──────────────────────────────────────────────────────────────
+const W = 1200, H = 630;
+const imgCache = new Map();
+async function photo(url) {
+    if (!url) return null;
+    if (imgCache.has(url)) return imgCache.get(url);
+    let im = null;
+    try {
+        const u = new URL(url); u.searchParams.set('width', '96'); // Shopify resizes; a blur needs very little
+        const r = await fetch(u.toString(), { signal: AbortSignal.timeout(8000) });
+        if (r.ok) im = await loadImage(Buffer.from(await r.arrayBuffer()));
+    } catch { /* plain background */ }
+    if (imgCache.size > 40) imgCache.clear();
+    imgCache.set(url, im);
+    return im;
+}
+
+function parts(ms) {
+    const mins = Math.max(0, Math.ceil(ms / MIN)); // the last minute shows 00 00 01, never 00 00 00 before it's out
+    return { d: Math.floor(mins / 1440), h: Math.floor(mins / 60) % 24, m: mins % 60 };
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+
+async function renderCountdown(images, releaseAt) {
+    const c = createCanvas(W, H);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#120a11';
+    ctx.fillRect(0, 0, W, H);
+
+    // Photos side by side, drawn tiny then stretched (smooth = blur): shapes and colours, no details.
+    const ims = (await Promise.all(images.slice(0, 4).map(photo))).filter(Boolean);
+    if (ims.length) {
+        const small = createCanvas(48, 25);
+        const s = small.getContext('2d');
+        s.fillStyle = '#120a11'; s.fillRect(0, 0, 48, 25);
+        const cw = 48 / ims.length;
+        ims.forEach((im, i) => {
+            const k = Math.max(cw / im.width, 25 / im.height);
+            const w = im.width * k, h = im.height * k;
+            s.drawImage(im, i * cw + (cw - w) / 2, (25 - h) / 2, w, h);
+        });
+        const tiny = createCanvas(16, 9);
+        tiny.getContext('2d').drawImage(small, 0, 0, 16, 9);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(tiny, -60, -40, W + 120, H + 80);
+    }
+    const g = ctx.createRadialGradient(W / 2, H / 2, 80, W / 2, H / 2, W * 0.7);
+    g.addColorStop(0, 'rgba(10,6,12,0.5)');
+    g.addColorStop(1, 'rgba(10,6,12,0.85)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.textAlign = 'center';
+    const pill = releaseAt ? 'DROPS IN' : 'COMING SOON';
+    ctx.font = '34px "Barlow Bold"';
+    ctx.letterSpacing = '3px';
+    const pw = ctx.measureText(pill).width + 100, ph = 64, px = (W - pw) / 2, py = 112;
+    roundRect(ctx, px, py, pw, ph, ph / 2);
+    ctx.fillStyle = '#fb7c37';
+    ctx.fill();
+    const lx = px + 34, ly = py + ph / 2; // padlock
+    ctx.strokeStyle = '#1b1019'; ctx.lineWidth = 3.5;
+    roundRect(ctx, lx - 11, ly - 3, 22, 17, 3); ctx.stroke();
+    ctx.beginPath(); ctx.arc(lx, ly - 4, 7, Math.PI, 0); ctx.stroke();
+    ctx.fillStyle = '#1b1019';
+    ctx.fillText(pill, px + pw / 2 + 18, py + 45);
+
+    if (releaseAt) {
+        const { d, h, m } = parts(new Date(releaseAt).getTime() - Date.now());
+        const gap = 300, x0 = W / 2 - gap;
+        [[d, 'DAYS'], [h, 'HRS'], [m, 'MIN']].forEach(([v, label], i) => {
+            const x = x0 + i * gap;
+            ctx.letterSpacing = '0px';
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '210px "Barlow Bold"';
+            ctx.fillText(String(v).padStart(2, '0'), x, 400);
+            ctx.font = '34px "Barlow SemiBold"';
+            ctx.letterSpacing = '4px';
+            ctx.fillStyle = '#d6c9d3';
+            ctx.fillText(label, x, 462);
+        });
+        ctx.fillStyle = 'rgba(255,255,255,0.35)';
+        for (const x of [x0 + gap / 2, x0 + gap * 1.5]) {
+            ctx.beginPath(); ctx.arc(x, 285, 9, 0, Math.PI * 2); ctx.arc(x, 345, 9, 0, Math.PI * 2); ctx.fill();
+        }
+    } else {
+        ctx.letterSpacing = '2px';
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '150px "Barlow Bold"';
+        ctx.fillText('STAY TUNED', W / 2, 380);
+    }
+    ctx.letterSpacing = '3px';
+    ctx.font = '30px "Barlow SemiBold"';
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    ctx.fillText('TRUEBEAST.IO/MERCH', W / 2, 565);
+    return c.encode('jpeg', 88);
+}
+
+// ── The message ──────────────────────────────────────────────────────────────
+const td = s => new TextDisplayBuilder().setContent(s);
+const shopUrl = items => items.length === 1 ? `${SITE}/merch/${items[0].handle}` : `${SITE}/merch`;
+const priceOf = d => d.price ? ` · ${money(d.price, d.currency)}${d.compareAt ? ` ~~${money(d.compareAt, d.currency)}~~` : ''}` : '';
+
+async function buildMessage(id, entry, drops) {
+    const v = view(entry, drops);
+    const c = new ContainerBuilder().setAccentColor(ORANGE);
+    const files = [];
+
+    if (v.state === 'released') {
+        const head = v.out.length === 1 ? `## 🛍️ Out now: ${v.out[0].title}` : '## 🛍️ The drop is live!';
+        const one = v.out[0];
+        const list = v.out.length > 1
+            ? '\n' + v.out.map(d => `- [**${d.title}**](${SITE}/merch/${d.handle})${priceOf(d)}`).join('\n')
+            : one.price ? `\n**${money(one.price, one.currency)}**${one.compareAt ? ` ~~${money(one.compareAt, one.currency)}~~` : ''}` : '';
+        c.addTextDisplayComponents(td(`${head}\nIt just dropped. Go get it before it's gone!${list}`.slice(0, 3900)));
+        const pics = v.out.filter(d => d.image).slice(0, 10);
+        if (pics.length) c.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(...pics.map(d => new MediaGalleryItemBuilder().setURL(d.image).setDescription(d.title.slice(0, 1000)))));
+        c.addActionRowComponents(new ActionRowBuilder().addComponents(
+            new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(v.out.length === 1 ? 'Buy now' : 'Shop the drop').setEmoji('🛒').setURL(shopUrl(v.out))));
+        return { components: [c], files };
+    }
+    if (v.state === 'cancelled') {
+        c.addTextDisplayComponents(td('## This drop has been called off\nKeep an eye on the store for what\'s next.'));
+        c.addActionRowComponents(new ActionRowBuilder().addComponents(
+            new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('See the store').setURL(`${SITE}/merch`)));
+        return { components: [c], files };
+    }
+
+    const name = `countdown-${crypto.randomBytes(3).toString('hex')}.jpg`; // new name each time: Discord never shows a cached old picture
+    files.push(new AttachmentBuilder(await renderCountdown(v.waiting.map(d => d.image).filter(Boolean), v.releaseAt), { name }));
+    const t = v.releaseAt ? Math.floor(new Date(v.releaseAt).getTime() / 1000) : null;
+    const head = v.secret ? '## 👀 Something new is coming'
+        : v.waiting.length === 1 ? `## 🔒 New drop: ${v.waiting[0].title}` : `## 🔒 New drop: ${v.waiting.length} new pieces`;
+    const when = t ? `Drops **<t:${t}:R>** · <t:${t}:F> (your time)` : 'Date coming soon.';
+    const list = !v.secret && v.waiting.length > 1 ? '\n' + v.waiting.map(d => `- ${d.title}`).join('\n') : '';
+    c.addTextDisplayComponents(td(`${head}\n${when}${list}`.slice(0, 3900)));
+    c.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(`attachment://${name}`)));
+    c.addSeparatorComponents(new SeparatorBuilder().setDivider(false));
+    c.addTextDisplayComponents(td('-# Press 🔔 Remind me and the bot DMs you the moment it drops.'));
+    const n = entry.remind?.length || 0;
+    c.addActionRowComponents(new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`dcd:remind:${id}`).setStyle(ButtonStyle.Primary).setEmoji('🔔').setLabel(n ? `Remind me (${n} waiting)` : 'Remind me'),
+        new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(v.secret ? 'See the store' : 'See the teaser').setURL(v.secret ? `${SITE}/merch` : shopUrl(v.waiting))));
+    return { components: [c], files };
+}
+
+/** What the card shows right now; the message is only edited when this changes. */
+function shownKey(entry, drops) {
+    const v = view(entry, drops);
+    if (v.state !== 'scheduled') return `end:${v.state}:${v.out.map(d => d.productId).join(',')}`;
+    const p = v.releaseAt ? parts(new Date(v.releaseAt).getTime() - Date.now()) : null;
+    return [v.releaseAt || 'soon', p ? `${p.d}:${p.h}:${p.m}` : '', v.waiting.map(d => `${d.title}|${d.image}`).join(','), entry.remind?.length || 0].join('|');
+}
+
+async function fetchMessage(entry) {
+    const ch = await client.channels.fetch(entry.channelId).catch(() => null);
+    if (!ch?.isTextBased()) return { ch: null, msg: null };
+    const msg = await ch.messages.fetch(entry.messageId).catch(() => null);
+    return { ch, msg };
+}
+
+async function remindEveryone(entry, drops) {
+    const ids = [...new Set(entry.remind || [])];
+    entry.remind = [];
+    await save();
+    const v = view(entry, drops);
+    const what = v.out.length === 1 ? `**${v.out[0].title}** just dropped!` : 'The TrueBeast merch drop is live!';
+    for (const id of ids) {
+        try {
+            const u = await client.users.fetch(id);
+            await u.send({
+                content: `🛍️ ${what} You asked for a heads-up, so here it is.`,
+                components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(v.out.length === 1 ? 'Buy now' : 'Shop the drop').setEmoji('🛒').setURL(shopUrl(v.out)))],
+            });
+        } catch { /* DMs closed */ }
+        await new Promise(r => setTimeout(r, 300));
+    }
+    console.log(`[Countdown] Reminded ${ids.length} people`);
+}
+
+// ── Driven by shop.js ────────────────────────────────────────────────────────
+let busy = false;
+async function countdownTick(drops) {
+    if (busy || !client?.isReady()) return;
+    busy = true;
+    try {
+        await loaded;
+        for (const [id, entry] of Object.entries(st)) {
+            if (entry.done) continue;
+            try {
+                const key = shownKey(entry, drops);
+                if (entry.shown === key) continue;
+                const { msg } = await fetchMessage(entry);
+                if (!msg) { entry.done = true; await save(); continue; } // deleted by hand: stop
+                const wasCounting = !entry.shown.startsWith('end:');
+                await msg.edit({ ...(await buildMessage(id, entry, drops)), attachments: [] });
+                entry.shown = key;
+                if (key.startsWith('end:')) {
+                    entry.done = true;
+                    if (wasCounting && key.startsWith('end:released') && entry.remind?.length) remindEveryone(entry, drops).catch(e => console.error('[Countdown] reminders:', e.message));
+                }
+                await save();
+            } catch (e) { console.error('[Countdown]', id, e.message); }
+        }
+    } finally { busy = false; }
+}
+
+// ── Admin (shop.js routes) ───────────────────────────────────────────────────
+async function countdownChannels() {
+    const g = guild();
+    if (!g) return { online: false, channels: [] };
+    const channels = g.channels.cache
+        .filter(c => c.type === ChannelType.GuildText || c.type === ChannelType.GuildAnnouncement)
+        .sort((a, b) => (a.parent?.position ?? -1) - (b.parent?.position ?? -1) || a.position - b.position)
+        .map(c => ({ id: c.id, name: c.name, category: c.parent?.name || '' }));
+    return { online: true, channels };
+}
+
+/** Live countdowns, for the admin list. */
+async function countdownList() {
+    await loaded;
+    const g = guild();
+    return Object.entries(st).filter(([, e]) => !e.done).map(([id, e]) => ({
+        id, productIds: e.productIds, channelId: e.channelId, waiting: e.remind?.length || 0,
+        url: g ? `https://discord.com/channels/${g.id}/${e.channelId}/${e.messageId}` : '',
+    }));
+}
+
+async function postCountdown(productIds, channelId, drops) {
+    await loaded;
+    const g = guild();
+    if (!g) throw new Error('The Discord bot isn\'t online yet. Try again in a minute.');
+    const ids = [...new Set(productIds)].filter(id => drops[id]?.status === 'scheduled');
+    if (!ids.length) throw new Error('Pick at least one scheduled drop.');
+    const ch = g.channels.cache.get(channelId);
+    if (!ch?.isTextBased()) throw new Error('Pick a text channel.');
+    // Re-posting the same items replaces their old card and keeps the people already waiting.
+    const remind = new Set();
+    for (const [oid, e] of Object.entries(st)) {
+        if (e.done || !e.productIds.some(p => ids.includes(p))) continue;
+        (e.remind || []).forEach(u => remind.add(u));
+        const { msg } = await fetchMessage(e);
+        if (msg) await msg.delete().catch(() => {});
+        delete st[oid];
+    }
+    const id = crypto.randomBytes(5).toString('hex');
+    const entry = { productIds: ids, channelId: ch.id, messageId: '', remind: [...remind], shown: '', done: false, createdAt: new Date().toISOString() };
+    const msg = await ch.send({ ...(await buildMessage(id, entry, drops)), flags: V2 });
+    entry.messageId = msg.id;
+    entry.shown = shownKey(entry, drops);
+    st[id] = entry;
+    await save();
+    return countdownList();
+}
+
+async function removeCountdown(id) {
+    await loaded;
+    const e = st[id];
+    if (!e) return countdownList();
+    if (!e.done) { const { msg } = await fetchMessage(e); if (msg) await msg.delete().catch(() => {}); }
+    delete st[id];
+    await save();
+    return countdownList();
+}
+
+// ── Button ───────────────────────────────────────────────────────────────────
+const isCountdownInteraction = i => i.isButton() && i.customId.startsWith('dcd:');
+let getDrops = () => ({});
+function setDropsSource(fn) { getDrops = fn; }
+
+async function handleCountdownInteraction(i) {
+    await loaded;
+    const entry = st[i.customId.split(':')[2]];
+    const v = entry ? view(entry, getDrops()) : null;
+    if (!entry || entry.done || v.state !== 'scheduled') {
+        return i.reply({ content: v?.state === 'released' ? `It's already out! ${shopUrl(v.out)}` : 'This drop isn\'t happening anymore.', flags: 64 });
+    }
+    entry.remind = entry.remind || [];
+    const at = entry.remind.indexOf(i.user.id);
+    if (at >= 0) entry.remind.splice(at, 1); else entry.remind.push(i.user.id);
+    await save();
+    // The "N waiting" count on the button catches up on the next tick (≤15s), so button spam can't spam edits.
+    return i.reply({
+        content: at >= 0 ? '🔕 OK, no DM for this one. Press the button again if you change your mind.'
+            : '🔔 You\'re on the list! I\'ll DM you the moment it drops (make sure DMs from server members are on). Press again to cancel.',
+        flags: 64,
+    });
+}
+
+module.exports = {
+    setCountdownClient, setDropsSource, countdownTick, countdownChannels, countdownList, postCountdown, removeCountdown,
+    isCountdownInteraction, handleCountdownInteraction, renderCountdown,
+};

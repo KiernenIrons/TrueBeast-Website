@@ -510,7 +510,108 @@ function DropsSection({ call, status, onChanged, goProducts }: { call: Call; sta
         </div>
         {saved && <p className="text-sm text-gray-300 mt-3 flex gap-2"><CheckCircle2 className="w-4 h-4 text-orange-300" />{saved}</p>}
       </Card>
+
+      {status.drops.length > 0 && <CountdownCard call={call} drops={status.drops} />}
     </div>
+  );
+}
+
+// Live countdown card on Discord (discord-bot/drop-countdown.js): one message per drop,
+// redrawn every minute, turns into "Out now" at release and DMs everyone who pressed Remind me.
+interface Countdown { id: string; productIds: string[]; channelId: string; waiting: number; url: string }
+interface CountdownData { online: boolean; channels: { id: string; name: string; category: string }[]; countdowns: Countdown[] }
+
+function CountdownCard({ call, drops }: { call: Call; drops: Drop[] }) {
+  const [data, setData] = useState<CountdownData | null>(null);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [channelId, setChannelId] = useState(() => localStorage.getItem('tb-countdown-channel') || '');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [msg, setMsg] = useState('');
+
+  const load = useCallback(() => { call<CountdownData>('/countdowns').then(setData).catch((e) => setErr(e.message)); }, [call]);
+  useEffect(() => { load(); }, [load]);
+  // Default pick: everything dropping at the earliest time (one drop = one card).
+  useEffect(() => {
+    const first = drops.map((d) => d.releaseAt).filter(Boolean).sort()[0] ?? null;
+    setPicked(drops.filter((d) => d.releaseAt === first).map((d) => d.productId));
+  }, [drops]);
+
+  const title = (id: string) => drops.find((d) => d.productId === id)?.title || 'An item that has already dropped';
+  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  const run = async (fn: () => Promise<void>, ok: string) => {
+    setBusy(true); setErr(''); setMsg('');
+    try { await fn(); setMsg(ok); } catch (e) { setErr(e instanceof Error ? e.message : 'Failed.'); } finally { setBusy(false); }
+  };
+  const post = () => run(async () => {
+    localStorage.setItem('tb-countdown-channel', channelId);
+    const r = await call<{ countdowns: Countdown[] }>('/countdowns', { method: 'POST', body: JSON.stringify({ productIds: picked, channelId }) });
+    setData((d) => (d ? { ...d, countdowns: r.countdowns } : d));
+  }, 'Posted. It updates every minute by itself and turns into "Out now" the moment it drops.');
+  const remove = (c: Countdown) => {
+    if (!window.confirm('Delete this countdown message from Discord? People waiting won\'t get their DM.')) return;
+    run(async () => {
+      const r = await call<{ countdowns: Countdown[] }>(`/countdowns/${c.id}`, { method: 'DELETE' });
+      setData((d) => (d ? { ...d, countdowns: r.countdowns } : d));
+    }, 'Countdown deleted.');
+  };
+
+  return (
+    <Card title="Live countdown on Discord" icon={<Clock className="w-4 h-4" />} className="xl:col-span-2">
+      <p className="text-sm text-gray-400 mb-4 max-w-3xl">
+        Posts the countdown from the drop page into a Discord channel: the blurred photos and a timer that the bot redraws every minute, plus
+        Discord&apos;s own live &quot;in 5 days&quot; time. People press <span className="text-white">🔔 Remind me</span> to get a DM when it drops.
+        At release the same message turns into &quot;Out now&quot; with the photos, prices and a shop button. It doesn&apos;t ping anyone.
+      </p>
+
+      {data?.countdowns.length ? (
+        <div className="mb-5">
+          <p className={label}>Live now</p>
+          {data.countdowns.map((c) => (
+            <div key={c.id} className="flex flex-wrap items-center gap-3 py-2.5 border-b border-white/10 last:border-0 text-sm">
+              <span className="text-white flex-1 min-w-[12rem]">{c.productIds.map(title).join(', ')}</span>
+              <span className="text-gray-400">#{data.channels.find((ch) => ch.id === c.channelId)?.name ?? 'channel'} · 🔔 {c.waiting} waiting</span>
+              {c.url && <a href={c.url} target="_blank" rel="noreferrer" className="btn-secondary rounded-xl !py-1.5 text-sm"><ExternalLink className="w-4 h-4" /> Open</a>}
+              <button type="button" disabled={busy} onClick={() => remove(c)} className="btn-secondary rounded-xl !py-1.5 text-sm"><Trash2 className="w-4 h-4" /> Delete</button>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      {!data ? (
+        !err && <p className="text-sm text-gray-400 flex gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Loading…</p>
+      ) : !data.online ? (
+        <p className="text-sm text-orange-200">The Discord bot isn&apos;t online right now. Try again in a minute.</p>
+      ) : (
+        <div className="grid md:grid-cols-2 gap-5">
+          <div>
+            <p className={label}>Items in this drop</p>
+            <div className="flex flex-col gap-1.5">
+              {drops.map((d) => (
+                <label key={d.productId} className="flex items-center gap-2.5 text-sm text-gray-200 cursor-pointer">
+                  <input type="checkbox" checked={picked.includes(d.productId)} onChange={() => toggle(d.productId)} className="accent-orange-500 w-4 h-4" />
+                  <span className="flex-1">{d.title}</span>
+                  <span className="text-gray-500 text-xs">{d.releaseAt ? when(d.releaseAt) : 'Coming soon'}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+          <div>
+            <label className={label} htmlFor="cd-channel">Channel</label>
+            <select id="cd-channel" className={input} value={channelId} onChange={(e) => setChannelId(e.target.value)}>
+              <option value="">Pick a channel…</option>
+              {data.channels.map((c) => <option key={c.id} value={c.id}>#{c.name}{c.category ? ` (${c.category})` : ''}</option>)}
+            </select>
+            <button type="button" onClick={post} disabled={busy || !channelId || !picked.length} className="btn-primary rounded-xl !py-2 text-sm mt-3">
+              {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Rocket className="w-4 h-4" />} Post countdown
+            </button>
+            <p className="text-xs text-gray-500 mt-2">Posting the same items again replaces their old card and keeps everyone who&apos;s waiting.</p>
+          </div>
+        </div>
+      )}
+      {msg && <p className="text-sm text-gray-300 mt-3 flex gap-2"><CheckCircle2 className="w-4 h-4 text-orange-300" />{msg}</p>}
+      {err && <p className="text-sm text-red-300 mt-3 flex gap-2"><AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />{err}</p>}
+    </Card>
   );
 }
 

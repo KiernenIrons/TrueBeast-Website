@@ -47,6 +47,7 @@ const { startSessions, isSessionInteraction, handleSessionInteraction, handleSes
 const { vcPingCommands, isVcPingCommand, handleVcPingCommand, startVcPing, flushVcPing } = require('./vcping');
 const { recorderCommands, isRecorderCommand, handleRecorderCommand, isRecorderInteraction, handleRecorderInteraction, startRecorder, flushRecorder, postRecordingStation } = require('./recorder');
 const { setDropsClient, isDropInteraction, handleDropInteraction } = require('./drops-discord');
+const { setCountdownClient, isCountdownInteraction, handleCountdownInteraction } = require('./drop-countdown');
 const { startAnnounceScheduler } = require('./announce-scheduler');
 const { streakCommands, isStreakCommand, isStreakButton, handleStreakCommand, handleStreakAutocomplete, handleStreakButton, streakTick, initStreaks, serializeStreaks, saveStreakMirror } = require('./streaks');
 // Words that must never be used by the Unscramble game (checked at pick time, so they stay
@@ -401,6 +402,7 @@ async function partyReact(msg) {
 
 // ── Latest update notes (shown via /bot-updates) ─────────────────────────────
 const UPDATE_NOTES = [
+    { name: '⏳ Live drop countdowns', value: 'Merch drops now get a live countdown card right here on Discord. Press 🔔 Remind me on it and the bot DMs you the moment the drop goes live.' },
     { name: '🏠 Home button in puzzles', value: 'The top-left of every puzzle now has a Home button that takes you back to all puzzles. The menu moved to the ⋮ button next to the puzzle name.' },
     { name: '🗑️ Delete your puzzles', value: 'Made a puzzle? Delete it any time from the ⋮ menu at the top of the puzzle, the finish screen, or Account → Puzzles on truebeast.io.' },
     { name: '📊 Your puzzle stats', value: 'Your account page on truebeast.io now has a Puzzles section: every puzzle you took part in (even after it closes), plus pieces connected, time played, puzzles finished and your fastest and biggest finishes.' },
@@ -7478,6 +7480,8 @@ client.once('clientReady', async () => {
 
     // Merch drops: old Notify me buttons in #drops still work (drops-discord.js); drops no longer post by themselves
     setDropsClient(client);
+    // Live drop countdown cards posted from Admin → Store → Drops (drop-countdown.js, driven by shop.js's ticker)
+    setCountdownClient(client);
 
     // Scheduled announcements from Admin → Announcements (announce-scheduler.js)
     startAnnounceScheduler(client);
@@ -10584,6 +10588,13 @@ client.on('interactionCreate', async (interaction) => {
         return handleDropInteraction(interaction).catch(e => {
             console.error('[Drops] button failed:', e.message);
             if (!interaction.replied && !interaction.deferred) interaction.reply({ content: 'Could not change your Drops role, try again in a moment.', flags: 64 }).catch(() => {});
+        });
+    }
+    // Live drop countdown cards: 🔔 Remind me
+    if (isCountdownInteraction(interaction)) {
+        return handleCountdownInteraction(interaction).catch(e => {
+            console.error('[Countdown] button failed:', e.message);
+            if (!interaction.replied && !interaction.deferred) interaction.reply({ content: 'That didn\'t work, try again in a moment.', flags: 64 }).catch(() => {});
         });
     }
 

@@ -30,6 +30,7 @@ const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
 const crypto = require('crypto');
+const countdown = require('./drop-countdown');
 // Drops no longer post to Discord (Kiernen announces them by hand, Dec 2026,
 // with Admin → Announcements' scheduler).
 
@@ -399,6 +400,8 @@ async function tick() {
             await saveState();
             syncPublic();
         }
+        // Live countdown cards on Discord (drop-countdown.js): redraw each minute, flip to "Out now" at release.
+        await countdown.countdownTick(state.drops).catch(e => console.error('[Shop] countdown:', e.message));
     } finally { ticking = false; }
 }
 
@@ -721,6 +724,15 @@ async function handleShopHttp(req, res, url) {
             return send(res, 200, { ok: true });
         }
 
+        // Live countdowns on Discord
+        if (p === '/countdowns' && req.method === 'GET') return send(res, 200, { ...(await countdown.countdownChannels()), countdowns: await countdown.countdownList() });
+        if (p === '/countdowns' && req.method === 'POST') {
+            const ids = (Array.isArray(body.productIds) ? body.productIds : []).map(String);
+            return send(res, 200, { countdowns: await countdown.postCountdown(ids, String(body.channelId || ''), state.drops) });
+        }
+        m = /^\/countdowns\/([a-f0-9]{10})$/.exec(p);
+        if (m && req.method === 'DELETE') return send(res, 200, { countdowns: await countdown.removeCountdown(m[1]) });
+
         if (p === '/discounts' && req.method === 'GET') return send(res, 200, { discounts: await listDiscounts() });
         if (p === '/discounts' && req.method === 'POST') return send(res, 200, { id: await createDiscount(body) });
         m = /^\/discounts\/(DiscountCodeNode|DiscountAutomaticNode)\/(\d+)(?:\/(activate|deactivate))?$/.exec(p);
@@ -744,6 +756,7 @@ async function startShop() {
     if (started) return;
     started = true;
     await loadState();
+    countdown.setDropsSource(() => state.drops);
     if (isConnected()) {
         syncPublic();
         // Older drops were saved without the sale price; fill it in.
