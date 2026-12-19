@@ -13,9 +13,9 @@ jobs:
   build-windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
 
@@ -41,7 +41,7 @@ jobs:
         run: Compress-Archive -Path dist\ButtonBoard.exe -DestinationPath ButtonBoard-windows.zip
         working-directory: tools/buttonboard/companion
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ButtonBoard-windows
           path: tools/buttonboard/companion/ButtonBoard-windows.zip
@@ -49,9 +49,9 @@ jobs:
   build-mac:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
 
@@ -77,7 +77,7 @@ jobs:
         run: zip -j ButtonBoard-mac.zip dist/ButtonBoard
         working-directory: tools/buttonboard/companion
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ButtonBoard-mac
           path: tools/buttonboard/companion/ButtonBoard-mac.zip
@@ -86,12 +86,12 @@ jobs:
     needs: [build-windows, build-mac]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: ButtonBoard-windows
           path: ./artifacts
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: ButtonBoard-mac
           path: ./artifacts

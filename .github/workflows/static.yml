@@ -29,19 +29,19 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 24
 
       - name: Restore node_modules
         id: modules
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: node_modules
-          key: modules-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
+          key: modules-${{ runner.os }}-node24-${{ hashFiles('package-lock.json') }}
 
       - name: Install dependencies
         if: steps.modules.outputs.cache-hit != 'true'
@@ -49,7 +49,7 @@ jobs:
 
       # The type check only re-checks what changed since the last run (~4s instead of ~17s).
       - name: Restore type check results
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: .tsbuildinfo
           key: tsc-${{ github.run_id }}
@@ -63,13 +63,13 @@ jobs:
           wait $TSC
 
       - name: Save type check results
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: .tsbuildinfo
           key: tsc-${{ github.run_id }}
 
       - name: Restore last link previews
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: dist/og
           key: og-${{ github.run_id }}
@@ -83,10 +83,10 @@ jobs:
           done
 
       - name: Setup Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
 
       - name: Upload site
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: dist
           name: site
@@ -94,14 +94,14 @@ jobs:
       - name: Deploy site
         id: deployment
         continue-on-error: true
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
         with:
           artifact_name: site
 
       # Pages sometimes refuses a deploy for a moment (one failed on 18 Dec 2026); try once more.
       - name: Deploy site (retry)
         if: steps.deployment.outcome == 'failure'
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
         with:
           artifact_name: site
 
@@ -122,20 +122,20 @@ jobs:
 
       - name: Save link previews for next time
         if: steps.shots.outcome == 'success'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: dist/og
           key: og-${{ github.run_id }}
 
       - name: Upload site with fresh previews
         if: steps.shots.outcome == 'success'
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: dist
           name: site-previews
 
       - name: Deploy site with fresh previews
         if: steps.shots.outcome == 'success'
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
         with:
           artifact_name: site-previews
