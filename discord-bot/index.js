@@ -404,6 +404,7 @@ async function partyReact(msg) {
 
 // ── Latest update notes (shown via /bot-updates) ─────────────────────────────
 const UPDATE_NOTES = [
+    { name: '🛡️ Fewer false spam alarms', value: 'Sharing the same link in two channels no longer gets you flagged for spam. When the spam filter does act, the mod log now shows exactly which messages set it off or were deleted.' },
     { name: '🧠 Smarter Beast Bot', value: 'The AI chat got a big brain upgrade: a much smarter model, it remembers things about you between chats (see or wipe it with /ai-memory), follows the conversation better, can look at images you post and can search the web for game updates, patch notes and news.' },
     { name: '⏳ Live drop countdowns', value: 'Merch drops now get a live countdown card right here on Discord. Press 🔔 Remind me on it and the bot DMs you the moment the drop goes live.' },
     { name: '🏠 Home button in puzzles', value: 'The top-left of every puzzle now has a Home button that takes you back to all puzzles. The menu moved to the ⋮ button next to the puzzle name.' },
@@ -2407,9 +2408,44 @@ async function checkQuarantineExpiry() {
 // ── Security containment + media-unlock helpers ───────────────────────────────
 // Shared by /security restrict and every automatic spam-containment trigger, so mods and
 // automation produce the exact same durable, reviewable case.
-async function applySecurityRestriction(member, reason, { durationMs = securityConfig.restrictDurationMs, triggerSource = 'auto', modId = null } = {}) {
+// Lists the messages that set off a trigger, for the logs + incident alert:
+// "• #channel (deleted) — "text" [jump]". items = [{ channelId, messageId, content, deleted }].
+function describeFlaggedMessages(guildId, items, max = 10) {
+    const lines = [];
+    for (const m of items.slice(0, max)) {
+        let text = String(m.content || '').replace(/`/g, 'ˋ').replace(/\s+/g, ' ').trim();
+        if (text.length > 120) text = text.slice(0, 120) + '…';
+        const link = m.deleted ? '' : ` [jump](https://discord.com/channels/${guildId}/${m.channelId}/${m.messageId})`;
+        lines.push(`• <#${m.channelId}>${m.deleted ? ' (deleted)' : ''} — ${text ? '`' + text + '`' : '*(no text)*'}${link}`);
+    }
+    if (items.length > max) lines.push(`…and ${items.length - max} more`);
+    return lines.join('\n');
+}
+
+// Logs exactly which messages the bot deleted, so mods can see what was removed.
+async function logDeletedSpam(guild, user, items) {
+    if (!items.length) return;
+    await sendLog(guild, buildLogEmbed({
+        color: 0xFF0000, user,
+        description: `🗑️ Deleted **${items.length}** message${items.length === 1 ? '' : 's'} from <@${user.id}>:\n${describeFlaggedMessages(guild.id, items, 15)}`,
+    })).catch(() => {});
+}
+
+// The server owner and admins can't be timed out by the bot, and their own posts
+// (sharing a link in two channels) kept opening bogus incidents. Auto triggers skip them.
+function isSpamTriggerExempt(member) {
+    if (!member) return false;
+    return member.id === member.guild?.ownerId || member.permissions?.has(PermissionFlagsBits.Administrator);
+}
+
+async function applySecurityRestriction(member, reason, { durationMs = securityConfig.restrictDurationMs, triggerSource = 'auto', modId = null, messages = [] } = {}) {
     const guild  = member.guild;
     const userId = member.id;
+    if (triggerSource === 'auto' && isSpamTriggerExempt(member)) {
+        console.log(`[Security] Skipped auto-restrict for owner/admin ${member.user?.tag || userId}: ${reason}`);
+        return null;
+    }
+    const msgList = messages.length ? describeFlaggedMessages(guild.id, messages) : '';
     let timeoutOk = true;
     try {
         await member.timeout(Math.min(durationMs, 28 * 24 * 60 * 60 * 1000), reason);
@@ -2436,12 +2472,13 @@ async function applySecurityRestriction(member, reason, { durationMs = securityC
         await saveSecurityCases();
     }
 
-    await postOrUpdateIncidentAlert(guild, member, caseObj, reason);
+    await postOrUpdateIncidentAlert(guild, member, caseObj, reason, [], msgList);
     await sendLog(guild, buildLogEmbed({
         color: 0xFF6B00, user: member.user,
-        description: modId
+        description: (modId
             ? `🔒 <@${userId}> was **restricted** by <@${modId}>\nReason: ${reason}`
-            : `🔒 <@${userId}> was **auto-restricted**\nReason: ${reason}${timeoutOk ? '' : ' (timeout failed — see above)'}`,
+            : `🔒 <@${userId}> was **auto-restricted**\nReason: ${reason}${timeoutOk ? '' : ' (timeout failed — see above)'}`) +
+            (msgList ? `\n\n**Messages that set it off** (not deleted):\n${msgList}` : ''),
     })).catch(() => {});
 
     return caseObj;
@@ -2449,7 +2486,7 @@ async function applySecurityRestriction(member, reason, { durationMs = securityC
 
 // Posts a fresh incident embed, or edits the existing one for this member — de-dupes
 // multiple automatic triggers firing for the same person into a single alert.
-async function postOrUpdateIncidentAlert(guild, member, caseObj, reason, extraMessageIds = []) {
+async function postOrUpdateIncidentAlert(guild, member, caseObj, reason, extraMessageIds = [], details = '') {
     if (!MOD_CHANNEL_ID) return;
     const userId = member.id;
     const modCh  = await client.channels.fetch(MOD_CHANNEL_ID).catch(() => null);
@@ -2463,6 +2500,7 @@ async function postOrUpdateIncidentAlert(guild, member, caseObj, reason, extraMe
     if (incident && incident.caseId === caseObj.id) {
         incident.reasons.add(reason);
         for (const id of extraMessageIds) incident.messageIds.add(id);
+        if (details) incident.details = details;
         try {
             const msg = await modCh.messages.fetch(incident.alertMessageId);
             await msg.edit({
@@ -2471,6 +2509,7 @@ async function postOrUpdateIncidentAlert(guild, member, caseObj, reason, extraMe
                     description: `🚨 <@${userId}> — **security incident** (case \`${caseObj.id}\`)\n` +
                         [...incident.reasons].map(r => `• ${r}`).join('\n') +
                         (incident.messageIds.size ? `\nMessages flagged: ${incident.messageIds.size}` : '') +
+                        (incident.details ? `\n\n**Messages:**\n${incident.details}` : '') +
                         `\n\nClick Release below once reviewed.`,
                 })],
                 components: [row],
@@ -2482,12 +2521,13 @@ async function postOrUpdateIncidentAlert(guild, member, caseObj, reason, extraMe
     const sent = await modCh.send({
         embeds: [buildLogEmbed({
             color: 0xFF6B00, user: member.user,
-            description: `🚨 <@${userId}> — **security incident** (case \`${caseObj.id}\`)\nReason: ${reason}\n\nClick Release below once reviewed.`,
+            description: `🚨 <@${userId}> — **security incident** (case \`${caseObj.id}\`)\nReason: ${reason}` +
+                (details ? `\n\n**Messages:**\n${details}` : '') + `\n\nClick Release below once reviewed.`,
         })],
         components: [row],
     }).catch(() => null);
     if (sent) {
-        openSecurityIncidents.set(userId, { caseId: caseObj.id, alertMessageId: sent.id, reasons: new Set([reason]), messageIds: new Set(extraMessageIds) });
+        openSecurityIncidents.set(userId, { caseId: caseObj.id, alertMessageId: sent.id, reasons: new Set([reason]), messageIds: new Set(extraMessageIds), details });
     }
 }
 
@@ -14557,7 +14597,7 @@ client.on('messageCreate', async (message) => {
 
             // Purge messages outside the rate window — store {ts, id, channelId} so we can delete them
             track.msgs = track.msgs.filter(m => now - m.ts < RATE_WINDOW_MS);
-            track.msgs.push({ ts: now, id: message.id, channelId: message.channelId });
+            track.msgs.push({ ts: now, id: message.id, channelId: message.channelId, content: message.content });
 
             // Track unique mentions within 2-min window
             const mentionedNow = [...message.mentions.users.keys()].filter(id => id !== uid);
@@ -14576,16 +14616,21 @@ client.on('messageCreate', async (message) => {
                     if (!byChannel.has(m.channelId)) byChannel.set(m.channelId, []);
                     byChannel.get(m.channelId).push(m.id);
                 }
+                const gone = new Set();
                 for (const [chId, ids] of byChannel) {
                     const ch = message.guild.channels.cache.get(chId)
                         || await message.guild.channels.fetch(chId).catch(() => null);
                     if (!ch?.isTextBased()) continue;
                     if (ids.length >= 2) {
-                        await ch.bulkDelete(ids, true).catch(() => {});
+                        const res = await ch.bulkDelete(ids, true).catch(() => null);
+                        if (res) for (const id of res.keys()) gone.add(id);
                     } else {
-                        await ch.messages.fetch(ids[0]).then(m => m.delete()).catch(() => {});
+                        const ok = await ch.messages.fetch(ids[0]).then(m => m.delete()).then(() => true).catch(() => false);
+                        if (ok) gone.add(ids[0]);
                     }
                 }
+                await logDeletedSpam(message.guild, message.author,
+                    track.msgs.filter(m => gone.has(m.id)).map(m => ({ channelId: m.channelId, messageId: m.id, content: m.content, deleted: true })));
             };
 
             // Flag: rapid message flooding (15+ in 60s)
@@ -14607,7 +14652,10 @@ client.on('messageCreate', async (message) => {
                     if (dmSoliciting.test(content)) {
                         await quarantineUser(message.guild, message.member,
                             `Unusual DM activity: DM-soliciting content from new account (${Math.floor(accountAgeDays * 24)}h old)`);
-                        await message.delete().catch(() => {});
+                        if (await message.delete().then(() => true).catch(() => false)) {
+                            await logDeletedSpam(message.guild, message.author,
+                                [{ channelId: message.channelId, messageId: message.id, content: message.content, deleted: true }]);
+                        }
                     }
                 }
             }
@@ -14623,14 +14671,14 @@ client.on('messageCreate', async (message) => {
                 // Trigger: N messages within a short window (default 5/10s)
                 let flood = spamMsgWindow.get(uid) || [];
                 flood = flood.filter(m => now - m.ts < securityConfig.floodWindowMs);
-                flood.push({ ts: now, channelId: message.channelId, messageId: message.id });
+                flood.push({ ts: now, channelId: message.channelId, messageId: message.id, content: message.content });
                 spamMsgWindow.set(uid, flood);
                 if (flood.length >= securityConfig.floodMsgCount) {
                     containmentTriggered = true;
                     spamMsgWindow.delete(uid);
                     await applySecurityRestriction(message.member,
                         `Message flooding: ${flood.length} messages within ${Math.round(securityConfig.floodWindowMs / 1000)}s`,
-                        { triggerSource: 'auto' }).catch(() => {});
+                        { triggerSource: 'auto', messages: flood }).catch(() => {});
                 }
 
                 // Trigger: N near-identical messages across 2+ channels within a short window
@@ -14638,8 +14686,8 @@ client.on('messageCreate', async (message) => {
                     const normalizedDup = message.content.trim().toLowerCase().replace(/\s+/g, ' ');
                     if (normalizedDup) {
                         let dup = dupContentTrack.get(uid) || [];
-                        dup = dup.filter(m => now - m.ts < securityConfig.dupWindowMs);
-                        dup.push({ ts: now, channelId: message.channelId, hash: normalizedDup, messageId: message.id });
+                        dup = dup.filter(m => now - m.ts < securityConfig.dupWindowMs && m.messageId !== message.id);
+                        dup.push({ ts: now, channelId: message.channelId, hash: normalizedDup, messageId: message.id, content: message.content });
                         dupContentTrack.set(uid, dup);
                         const matching = dup.filter(m => m.hash === normalizedDup);
                         const distinctChannels = new Set(matching.map(m => m.channelId));
@@ -14648,7 +14696,7 @@ client.on('messageCreate', async (message) => {
                             dupContentTrack.delete(uid);
                             await applySecurityRestriction(message.member,
                                 `Cross-channel duplicate spam: ${matching.length} identical messages across ${distinctChannels.size} channels`,
-                                { triggerSource: 'auto' }).catch(() => {});
+                                { triggerSource: 'auto', messages: matching }).catch(() => {});
                         }
                     }
                 }
@@ -15212,13 +15260,20 @@ client.on('messageUpdate', async (oldMessage, newMessage) => {
         if (SPAM_EXEMPT_CHANNEL_IDS.has(newMessage.channelId)) return;
         const uid = newMessage.author.id;
         if (quarantinedUsers.has(uid) || restrictedMembers.has(uid)) return;
+        // Discord also fires messageUpdate when it adds a link preview, pins a message, etc.
+        // Only a real text edit counts, and one message only ever counts once (an edit
+        // replaces that message's earlier entry) — a link preview used to count as a 2nd copy.
+        if (!newMessage.editedTimestamp) return;
+        if (!oldMessage.partial && oldMessage.content === newMessage.content) return;
         const normalized = (newMessage.content || '').trim().toLowerCase().replace(/\s+/g, ' ');
         if (!normalized) return;
 
         const now = Date.now();
         let dup = dupContentTrack.get(uid) || [];
-        dup = dup.filter(m => now - m.ts < securityConfig.dupWindowMs);
-        dup.push({ ts: now, channelId: newMessage.channelId, hash: normalized, messageId: newMessage.id });
+        const before = dup.find(m => m.messageId === newMessage.id);
+        if (before && before.hash === normalized) return;
+        dup = dup.filter(m => now - m.ts < securityConfig.dupWindowMs && m.messageId !== newMessage.id);
+        dup.push({ ts: now, channelId: newMessage.channelId, hash: normalized, messageId: newMessage.id, content: newMessage.content });
         dupContentTrack.set(uid, dup);
 
         const matching = dup.filter(m => m.hash === normalized);
@@ -15229,7 +15284,7 @@ client.on('messageUpdate', async (oldMessage, newMessage) => {
             if (member) {
                 await applySecurityRestriction(member,
                     `Cross-channel duplicate spam (via edits): ${matching.length} identical messages across ${distinctChannels.size} channels`,
-                    { triggerSource: 'auto' });
+                    { triggerSource: 'auto', messages: matching });
             }
         }
     } catch (e) {

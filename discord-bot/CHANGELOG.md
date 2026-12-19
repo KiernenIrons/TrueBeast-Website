@@ -1,5 +1,10 @@
 # Beast Bot Changelog
 
+## [2026-12-19] - Spam trigger fix + messages in the security logs
+- Cross-channel duplicate trigger: a message now counts once. The `messageUpdate` listener ignores updates without `editedTimestamp` (link previews, pins) and unchanged text, and an edit replaces that message's earlier entry. Before, posting a link in two channels tripped it (the link preview counted as a third copy).
+- Automatic triggers (`applySecurityRestriction` with `triggerSource: 'auto'`) skip the server owner and Administrators (the bot can't time them out anyway).
+- Flood and duplicate incidents list the messages that set them off (channel, text, jump link) in the log and the mod-channel incident alert. Quarantine clean-ups (`bulkDeleteTracked`, DM-soliciting delete) log every message they actually deleted (`logDeletedSpam`).
+
 ## [2026-12-18] - Live countdown picture for hand-made announcements
 - drop-countdown.js: public `GET /api/countdown/at-<unix>.jpg` (countdown, or OUT NOW with real photos after release) and `/api/countdown/keys` (upcoming drop times). Any bot message holding that picture is watched and re-edited each minute with a new `?m=` so Discord refetches it. `dcd:remind:at-<unix>` buttons keep a reminder list per drop time and DM it at release. State `/data/drop-countdown-live.json`.
 
