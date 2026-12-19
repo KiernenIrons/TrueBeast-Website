@@ -1,0 +1,20 @@
+name = "truebeast-deck"
+main = "worker.js"
+compatibility_date = "2026-03-05"
+
+# TrueBeast Deck relay: PCs, Deck helpers and phones all connect OUT to this,
+# so nobody needs IP addresses, port forwarding or Bluetooth.
+# Deploy: npx wrangler deploy (from this folder).
+
+[[durable_objects.bindings]]
+name = "DECK"
+class_name = "Deck"
+
+[[durable_objects.bindings]]
+name = "DIR"
+class_name = "Directory"
+
+# SQLite-backed Durable Objects are on the Workers free plan.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Deck", "Directory"]

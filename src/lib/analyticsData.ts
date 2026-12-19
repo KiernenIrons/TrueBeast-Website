@@ -73,6 +73,8 @@ export const FEATURES: Record<string, string> = {
   review_submit: 'Reviews left',
   sign_up: 'New accounts',
   order_track: 'Parcel tracking lookups',
+  deck_setup: 'Decks set up (PCs)',
+  deck_pair: 'Deck devices paired',
 };
 
 /**

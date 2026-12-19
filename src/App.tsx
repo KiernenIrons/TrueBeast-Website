@@ -18,7 +18,8 @@ const Admin = lazyPage(() => import('./pages/Admin'))
 const Account = lazyPage(() => import('./pages/Account'))
 const ResumeBuilder = lazyPage(() => import('./pages/tools/ResumeBuilder'))
 const MultiChat = lazyPage(() => import('./pages/tools/MultiChat'))
-const ButtonBoard = lazyPage(() => import('./pages/tools/ButtonBoard'))
+const DeckPc = lazyPage(() => import('./pages/tools/deck/DeckPc'))
+const DeckRemote = lazyPage(() => import('./pages/tools/deck/DeckRemote'))
 const QRGenerator = lazyPage(() => import('./pages/tools/QRGenerator'))
 const Ripple = lazyPage(() => import('./pages/tools/Ripple'))
 const SocialsRotator = lazyPage(() => import('./pages/tools/SocialsRotator'))
@@ -62,7 +63,10 @@ export default function App() {
         <Route path="/tools" element={<Tools />} />
         <Route path="/tools/resume-builder" element={<ResumeBuilder />} />
         <Route path="/tools/multichat" element={<MultiChat />} />
-        <Route path="/tools/buttonboard" element={<ButtonBoard />} />
+        <Route path="/deck" element={<DeckPc />} />
+        <Route path="/d" element={<DeckRemote />} />
+        <Route path="/tools/buttonboard" element={<Navigate to="/deck" replace />} />
+        <Route path="/tools/deck" element={<Navigate to="/deck" replace />} />
         <Route path="/tools/qr-generator" element={<QRGenerator />} />
         <Route path="/tools/ripple" element={<Ripple />} />
         <Route path="/tools/socials-rotator" element={<SocialsRotator />} />

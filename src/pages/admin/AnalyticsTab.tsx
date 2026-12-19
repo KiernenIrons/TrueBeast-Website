@@ -294,6 +294,8 @@ function describe(e: RawEvent): string {
     case 'puzzle_create': return `Made a puzzle (${e.label || '?'})`;
     case 'puzzle_finish': return 'Finished a puzzle';
     case 'meet_create': return 'Made a Meet schedule';
+    case 'deck_setup': return 'Set up a Deck on a PC';
+    case 'deck_pair': return `Paired a Deck device (${e.label || '?'})`;
     case 'twitch_connect': return `Twitch connect: ${e.label || '?'}`;
     case 'js_error': return `Error: ${e.label}`;
     default: return `${e.type} on ${where}`;

@@ -14,7 +14,7 @@
       "https://www.twitch.tv/realtruebeast"
     ]
   },
-  "noindex": ["account", "my-tickets", "ticket", "merch/track", "admin", "overlay", "rec", "meet/*", "games/puzzles/*", "cards/u/*"],
+  "noindex": ["d", "account", "my-tickets", "ticket", "merch/track", "admin", "overlay", "rec", "meet/*", "games/puzzles/*", "cards/u/*"],
   "noindexExcept": ["games/puzzles/new", "games/puzzles/groups"],
   "pages": {
     "": {
@@ -106,11 +106,11 @@
       "schema": "app",
       "category": "MultimediaApplication"
     },
-    "tools/buttonboard": {
-      "title": "ButtonBoard: Free Stream Deck Alternative in Your Browser | TrueBeast",
-      "description": "Build your own stream control panel with buttons and hotkeys, right in the browser. A free alternative to a Stream Deck.",
-      "h1": "ButtonBoard",
-      "intro": "Build a customisable stream control panel with hotkey-triggered actions. Free, runs in your browser.",
+    "deck": {
+      "title": "TrueBeast Deck: Free Stream Deck on Your Phone | TrueBeast",
+      "description": "Turn your phone, tablet or any browser into a free Stream Deck. Scan a QR code: OBS scenes, go live, Twitch clips, mic mute, music. No app store, no IP addresses.",
+      "h1": "TrueBeast Deck",
+      "intro": "A free Stream Deck alternative that runs in your browser. Open truebeast.io/deck on your PC, scan the code with your phone and you have buttons for OBS, Twitch, Discord, your mic and music.",
       "schema": "app",
       "category": "MultimediaApplication"
     },

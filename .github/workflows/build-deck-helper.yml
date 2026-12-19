@@ -1,0 +1,84 @@
+name: Build TrueBeast Deck helper
+
+# Builds the tray app for Windows and macOS and puts it on the "deck-helper" release,
+# which truebeast.io/deck links to (releases/download/deck-helper/...).
+on:
+  push:
+    paths:
+      - 'deck-helper/**'
+      - '.github/workflows/build-deck-helper.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: deck-helper
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install
+        run: pip install -r requirements.txt pyinstaller==6.11.1
+      - name: Check it loads
+        run: python -c "import main; print('helper', main.VERSION, 'ok')"
+      - name: Build
+        run: pyinstaller --onefile --noconsole --name TrueBeastDeck --hidden-import pystray._win32 --hidden-import pycaw.pycaw --collect-submodules comtypes main.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: deck-helper/dist/TrueBeastDeck.exe
+
+  build-mac:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: deck-helper
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install
+        run: pip install -r requirements.txt pyinstaller==6.11.1
+      - name: Check it loads
+        run: python -c "import main; print('helper', main.VERSION, 'ok')"
+      - name: Build
+        run: |
+          pyinstaller --windowed --name TrueBeastDeck --osx-bundle-identifier io.truebeast.deck --hidden-import pystray._darwin main.py
+          /usr/libexec/PlistBuddy -c "Add :LSUIElement bool true" dist/TrueBeastDeck.app/Contents/Info.plist
+          cd dist && ditto -c -k --keepParent TrueBeastDeck.app TrueBeastDeck-mac.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mac
+          path: deck-helper/dist/TrueBeastDeck-mac.zip
+
+  release:
+    needs: [build-windows, build-mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: ./artifacts
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: deck-helper
+          name: TrueBeast Deck helper
+          make_latest: true
+          body: |
+            The TrueBeast Deck helper: a small tray app for the buttons a browser can't do (keys, typing, volume and media keys, mic mute, opening apps and websites, OBS).
+
+            1. Download it for your computer and run it.
+            2. It opens truebeast.io/deck in your browser and links itself. That's it: it lives in your tray and starts with your computer.
+
+            Windows: if it says "Windows protected your PC", click More info, then Run anyway.
+            Mac: unzip, move TrueBeast Deck to Applications, right-click it, Open. Allow it under System Settings, Privacy & Security, Accessibility so it can press keys.
+          files: |
+            ./artifacts/TrueBeastDeck.exe
+            ./artifacts/TrueBeastDeck-mac.zip
