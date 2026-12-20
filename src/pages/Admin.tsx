@@ -37,9 +37,10 @@ import AnalyticsTab from './admin/AnalyticsTab';
 import StoreTab from './admin/StoreTab';
 import { nextRun, describeRepeat, type RepeatRule } from '@/lib/repeat';
 import GiveawaysTab from './admin/GiveawaysTab';
+import ToolsTab from './admin/ToolsTab';
 import PuzzlesTab from './admin/PuzzlesTab';
 import { ANALYTICS_OPTOUT_KEY, setAnalyticsOptOut } from '@/lib/analytics';
-import { Settings as SettingsIcon, PanelLeftClose, PanelLeftOpen, ShoppingBag as ShopIcon, Gift as GiftIcon, Puzzle as PuzzleIcon } from 'lucide-react';
+import { Settings as SettingsIcon, PanelLeftClose, PanelLeftOpen, ShoppingBag as ShopIcon, Gift as GiftIcon, Puzzle as PuzzleIcon, Wrench as WrenchIcon } from 'lucide-react';
 import { Tabs, TabList, TabPanel, Tab } from '@/components/application/tabs/tabs';
 import { Button } from '@/components/base/buttons/button';
 import { GlassCard } from '@/components/shared/GlassCard';
@@ -2038,8 +2039,8 @@ function ReviewsTab() {
 // Admin Management Tab
 // ═══════════════════════════════════════════════════════════════════════════
 
-const PERM_KEYS = ['announcementsV2', 'rolePickers', 'discordCards', 'cardMaker', 'tickets', 'reviews', 'analytics', 'merch', 'giveaways', 'adminManagement'] as const;
-const PERM_LABELS: Record<string, string> = { announcementsV2: 'Announcements', rolePickers: 'Role Pickers', discordCards: 'Discord Cards', cardMaker: 'Card Maker', tickets: 'Tickets', reviews: 'Reviews', analytics: 'Analytics', merch: 'Store', giveaways: 'Giveaways', adminManagement: 'Admin Mgmt' };
+const PERM_KEYS = ['announcementsV2', 'rolePickers', 'discordCards', 'cardMaker', 'tickets', 'reviews', 'analytics', 'merch', 'giveaways', 'tools', 'adminManagement'] as const;
+const PERM_LABELS: Record<string, string> = { announcementsV2: 'Announcements', rolePickers: 'Role Pickers', discordCards: 'Discord Cards', cardMaker: 'Card Maker', tickets: 'Tickets', reviews: 'Reviews', analytics: 'Analytics', merch: 'Store', giveaways: 'Giveaways', tools: 'Tools', adminManagement: 'Admin Mgmt' };
 // What each permission opens. The same keys are checked by firestore.rules (can('<key>')),
 // the email worker (ADMIN_ROUTES) and the bot (shop.js whoIs: merch), so ticking one only
 // ever gives that section's data. Keep all of them in step when adding a tab.
@@ -2053,9 +2054,10 @@ const PERM_HELP: Record<string, string> = {
   analytics: 'Site visits and activity.',
   merch: 'The Shopify store: products, drops, discounts, orders and supporter perks.',
   giveaways: 'Add, open and end giveaways and pick winners.',
+  tools: 'Edit the Toolkit page: recommended tools and the wording of the built ones.',
   adminManagement: 'Give and take away admin access, and list, disable or delete site accounts. Only give this to people you fully trust.',
 };
-const PERM_COLORS: Record<string, string> = { merch: 'text-orange-400 bg-orange-500/10 border-orange-500/20', giveaways: 'text-pink-400 bg-pink-500/10 border-pink-500/20', announcements: 'text-indigo-400 bg-indigo-500/10 border-indigo-500/20', announcementsV2: 'text-purple-400 bg-purple-500/10 border-purple-500/20', rolePickers: 'text-cyan-400 bg-cyan-500/10 border-cyan-500/20', discordCards: 'text-sky-400 bg-sky-500/10 border-sky-500/20', cardMaker: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20', tickets: 'text-blue-400 bg-blue-500/10 border-blue-500/20', reviews: 'text-green-400 bg-green-500/10 border-green-500/20', analytics: 'text-yellow-400 bg-yellow-500/10 border-yellow-500/20', adminManagement: 'text-violet-400 bg-violet-500/10 border-violet-500/20' };
+const PERM_COLORS: Record<string, string> = { merch: 'text-orange-400 bg-orange-500/10 border-orange-500/20', giveaways: 'text-pink-400 bg-pink-500/10 border-pink-500/20', tools: 'text-teal-400 bg-teal-500/10 border-teal-500/20', announcements: 'text-indigo-400 bg-indigo-500/10 border-indigo-500/20', announcementsV2: 'text-purple-400 bg-purple-500/10 border-purple-500/20', rolePickers: 'text-cyan-400 bg-cyan-500/10 border-cyan-500/20', discordCards: 'text-sky-400 bg-sky-500/10 border-sky-500/20', cardMaker: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20', tickets: 'text-blue-400 bg-blue-500/10 border-blue-500/20', reviews: 'text-green-400 bg-green-500/10 border-green-500/20', analytics: 'text-yellow-400 bg-yellow-500/10 border-yellow-500/20', adminManagement: 'text-violet-400 bg-violet-500/10 border-violet-500/20' };
 
 function AdminManagementTab() {
   const { user } = useAuth();
@@ -6304,6 +6306,7 @@ const TAB_ITEMS = [
   { id: 'recordings',       label: 'Recordings',       permKey: 'recordings',      group: 'Insights', blurb: 'Voice chat recordings made by the bot.', superOnly: true }, // the bot's admin API only trusts the super admin
   { id: 'store',            label: 'Store',            permKey: 'merch',           group: 'Site', blurb: 'Products, release countdowns, discounts and orders.' },
   { id: 'giveaways',        label: 'Giveaways',        permKey: 'giveaways',       group: 'Site', blurb: 'Add, open and end giveaways, and pick winners.' },
+  { id: 'tools',            label: 'Tools',            permKey: 'tools',           group: 'Site', blurb: 'The Toolkit page: recommended tools and your own.' },
   { id: 'puzzles',          label: 'Puzzles',          permKey: 'puzzles',         group: 'Site', blurb: 'Gallery pictures, game sounds and every puzzle on the server.', superOnly: true }, // the puzzle server only trusts the super admin
   { id: 'admin',            label: 'Admin',            permKey: 'adminManagement', group: 'Site', blurb: 'Who can use the admin panel, and what they can see.' },
   { id: 'site-settings',    label: 'Site Settings',    permKey: 'siteSettings',    group: 'Site', blurb: 'Seasonal effects and site-wide switches.', superOnly: true }, // Kiernen only (firestore.rules: isSuperAdmin)
@@ -6311,6 +6314,7 @@ const TAB_ITEMS = [
 
 const ADMIN_TAB_KEY = 'tb_admin_tab';
 const ADMIN_COLLAPSE_KEY = 'tb-admin-sidebar';
+const ADMIN_GROUPS_KEY = 'tb-admin-groups-closed'; // sidebar categories the admin folded away
 
 const TAB_PANELS: Record<string, () => React.ReactNode> = {
   'announcements':    () => <AnnouncementsV2Tab />,
@@ -6325,6 +6329,7 @@ const TAB_PANELS: Record<string, () => React.ReactNode> = {
   'site-settings':    () => <SiteSettingsTab />,
   'store':            () => <StoreTab />,
   'giveaways':        () => <GiveawaysTab />,
+  'tools':            () => <ToolsTab />,
   'puzzles':          () => <PuzzlesTab />,
 };
 
@@ -6339,6 +6344,14 @@ function AdminDashboard() {
     return saved && TAB_ITEMS.some((t) => t.id === saved) ? saved : 'announcements';
   });
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(ADMIN_COLLAPSE_KEY) === '1');
+  const [closedGroups, setClosedGroups] = useState<string[]>(() => {
+    try { const v = JSON.parse(localStorage.getItem(ADMIN_GROUPS_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
+  });
+  const toggleGroup = (name: string) => setClosedGroups((list) => {
+    const next = list.includes(name) ? list.filter((n) => n !== name) : [...list, name];
+    localStorage.setItem(ADMIN_GROUPS_KEY, JSON.stringify(next));
+    return next;
+  });
   const [rolePerms, setRolePerms] = useState<Record<string, boolean> | null>(null);
   const [roleLoading, setRoleLoading] = useState(true);
 
@@ -6424,6 +6437,7 @@ function AdminDashboard() {
     'site-settings':    <SettingsIcon className={ic} />,
     'store':            <ShopIcon className={ic} />,
     'giveaways':        <GiftIcon className={ic} />,
+    'tools':            <WrenchIcon className={ic} />,
     'puzzles':          <PuzzleIcon className={ic} />,
   };
 
@@ -6488,9 +6502,21 @@ function AdminDashboard() {
                       {collapsed ? (
                         i > 0 && <span className="hidden lg:block w-6 h-px bg-white/10 my-1.5" aria-hidden />
                       ) : (
-                        <p className={`hidden lg:block px-3.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-500 ${i > 0 ? 'pt-3' : 'pt-1'}`}>{g.name}</p>
+                        <button
+                          type="button"
+                          onClick={() => toggleGroup(g.name)}
+                          aria-expanded={!closedGroups.includes(g.name)}
+                          className={`hidden lg:flex items-center justify-between w-full px-3.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-500 hover:text-gray-300 transition-colors ${i > 0 ? 'pt-3' : 'pt-1'}`}
+                        >
+                          {g.name}
+                          <ChevronDown className={`w-3.5 h-3.5 transition-transform ${closedGroups.includes(g.name) ? '-rotate-90' : ''}`} />
+                        </button>
                       )}
-                      {g.tabs.map(navBtn)}
+                      {g.tabs.map((t) => {
+                        // A folded category still shows the tab you're on. Folding only applies to the desktop sidebar.
+                        const folded = !collapsed && closedGroups.includes(g.name) && t.id !== current?.id;
+                        return folded ? <div key={t.id} className="contents lg:hidden">{navBtn(t)}</div> : navBtn(t);
+                      })}
                     </div>
                   ))}
                 </nav>

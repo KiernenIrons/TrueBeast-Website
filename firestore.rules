@@ -196,7 +196,9 @@ service cloud.firestore {
       allow read:  if true;
       allow write: if isSuperAdmin()
         // Admin -> Giveaways: admins with the Giveaways permission may edit the giveaway list
-        || (doc == 'giveaways' && can('giveaways'));
+        || (doc == 'giveaways' && can('giveaways'))
+        // Admin -> Tools: admins with the Tools permission may edit the Toolkit page
+        || (doc == 'tools' && can('tools'));
     }
     match /botConfig/{doc} {
       // The home page reads the latest-videos list without signing in.
