@@ -237,7 +237,7 @@ export default function MerchProduct() {
               </div>
               {addError && <p className="text-red-400 text-sm -mt-3">{addError}</p>}
 
-              <SupporterPerk handle={product.handle} />
+              <SupporterPerk handle={product.handle} price={variant?.price} />
 
               <p className="flex items-center gap-2 text-xs text-gray-500 -mt-2">
                 <Lock className="w-3.5 h-3.5" />

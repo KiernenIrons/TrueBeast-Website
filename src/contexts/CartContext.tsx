@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { X, Minus, Plus, ShoppingBag, Lock, Loader2, ShieldCheck, Twitch } from 'lucide-react';
+import { X, Minus, Plus, ShoppingBag, Lock, Loader2, ShieldCheck, Twitch, Tag } from 'lucide-react';
 import {
   type Cart,
   isShopifyConfigured,
@@ -33,6 +33,9 @@ interface CartContextValue {
   addToCart: (variantId: string, quantity: number) => Promise<void>;
   setLineQuantity: (lineId: string, quantity: number) => Promise<void>;
   checkout: () => Promise<void>;
+  /** Adds a discount code the visitor typed; resolves to an error message, or null when it applied. */
+  applyCode: (code: string, lineId?: string) => Promise<string | null>;
+  removeCode: (code: string) => Promise<void>;
 }
 
 const CartContext = createContext<CartContextValue | null>(null);
@@ -161,6 +164,30 @@ export function CartProvider({ children }: { children: ReactNode }) {
     window.location.href = url;
   }, [cart, syncCart]);
 
+  // Codes typed in the cart. Shopify codes belong to the whole cart, so a code typed on one item
+  // also covers any other item it's valid for; it's kept only if Shopify accepts it.
+  const applyCode = useCallback(async (raw: string, lineId?: string): Promise<string | null> => {
+    const code = raw.trim();
+    if (!cart || !code) return 'Enter a code.';
+    if (cart.discountCodes.some((x) => x.toLowerCase() === code.toLowerCase())) return 'That code is already added.';
+    if (code.toUpperCase().startsWith('TB-SUB-')) return 'Supporter codes are added for you when you\'re signed in with the account that connected Twitch.';
+    setBusy(true);
+    try {
+      const next = await setCartDiscountCodes(cart.id, [...cart.discountCodes, code]);
+      const ok = next.codes.find((x) => x.code.toLowerCase() === code.toLowerCase())?.applicable;
+      const onLine = !lineId || next.lines.find((l) => l.id === lineId)?.discounts.some((d) => d.code?.toLowerCase() === code.toLowerCase());
+      if (!ok) { save(await setCartDiscountCodes(cart.id, cart.discountCodes)); return 'That code isn\'t valid, or doesn\'t work for this item.'; }
+      save(next);
+      return onLine ? null : 'Added, but it doesn\'t take anything off this item. It applies to other items in your cart.';
+    } catch (e) {
+      return e instanceof Error ? e.message : 'Couldn\'t add that code.';
+    } finally { setBusy(false); }
+  }, [cart]);
+  const removeCode = useCallback(async (code: string) => {
+    if (!cart) return;
+    await run(() => setCartDiscountCodes(cart.id, cart.discountCodes.filter((x) => x !== code))).catch(() => {});
+  }, [cart, run]);
+
   const value: CartContextValue = {
     cart,
     count: cart?.totalQuantity ?? 0,
@@ -172,6 +199,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
     addToCart,
     setLineQuantity,
     checkout,
+    applyCode,
+    removeCode,
   };
 
   return (
@@ -186,35 +215,64 @@ export function CartProvider({ children }: { children: ReactNode }) {
 // Drawer
 // ---------------------------------------------------------------------------
 
-/** Supporter discounts in the cart: "applied" for subs, or a nudge to connect Twitch. */
+/** One plain line for Twitch subs who haven't connected yet. Applied codes show on each item. */
 function CartSupporterNote({ lines, onNavigate }: { lines: Cart['lines']; onNavigate: () => void }) {
   const { user, openAuth } = useAuth();
   const offers = useSupporterOffers();
   const me = useSupporterMe();
-  if (!offers?.ready) return null;
-  const handles = [...new Set(lines.map((l) => l.productHandle))];
-  const mine = (me?.active ? me.codes ?? [] : []).filter((c) => handles.includes(c.handle));
-  if (mine.length) {
-    return (
-      <div className="rounded-xl border border-violet-400/30 bg-violet-500/10 px-3.5 py-3 text-xs text-gray-300">
-        <p className="flex items-center gap-1.5 text-white font-semibold mb-1"><Twitch className="w-3.5 h-3.5 text-violet-300" /> Supporter discount added</p>
-        {mine.map((c) => <span key={c.code} className="block">{c.pct}% off {c.title}</span>)}
-        <span className="block mt-1 text-gray-400">{lines.some((l) => Number(l.total.amount) < Number(l.price.amount) * l.quantity - 0.005) ? 'Already taken off the prices above.' : 'Being added to your cart now.'} Keep <span className="text-gray-200">{me?.email}</span> as the email at checkout, as the discount only works with your account.</span>
-      </div>
-    );
-  }
-  const best = Math.max(0, ...handles.map((h) => bestPct(offers.offers[h])));
-  if (!best || (me?.connected && me.active)) return null;
+  if (!offers?.ready || me?.active) return null;
+  const best = Math.max(0, ...[...new Set(lines.map((l) => l.productHandle))].map((h) => bestPct(offers.offers[h])));
+  if (!best) return null;
+  const link = 'text-orange-300 hover:text-orange-200 underline underline-offset-2';
   return (
-    <div className="rounded-xl border border-violet-400/30 bg-violet-500/10 px-3.5 py-3 text-xs text-gray-300">
-      <p className="flex items-center gap-1.5 text-white font-semibold mb-1"><Twitch className="w-3.5 h-3.5 text-violet-300" /> Twitch subscriber? Get up to {best}% off</p>
-      {!user ? (
-        <button type="button" onClick={() => openAuth('signin')} className="text-violet-200 hover:text-white font-semibold underline">Sign in, then connect Twitch</button>
-      ) : me?.connected ? (
-        <span>No sub found on {me.twitchLogin}. <Link to="/account#perks" onClick={onNavigate} className="text-violet-200 hover:text-white underline">Check again</Link></span>
+    <p className="text-xs text-gray-400 flex items-start gap-1.5">
+      <Twitch className="w-3.5 h-3.5 mt-px shrink-0 text-gray-500" />
+      <span>
+        Twitch subs get up to {best}% off.{' '}
+        {!user ? <button type="button" onClick={() => openAuth('signin')} className={link}>Sign in and connect Twitch</button>
+          : me?.connected ? <>No sub found on {me.twitchLogin}. <Link to="/account#perks" onClick={onNavigate} className={link}>Check again</Link></>
+          : <Link to="/account#perks" onClick={onNavigate} className={link}>Connect Twitch</Link>}
+      </span>
+    </p>
+  );
+}
+
+/** Under each cart item: the codes taking money off it, and a box to add one. */
+function LineCodes({ line }: { line: Cart['lines'][number] }) {
+  const { busy, applyCode, removeCode } = useCart();
+  const [open, setOpen] = useState(false);
+  const [code, setCode] = useState('');
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const applied = line.discounts.filter((d) => d.code);
+  const submit = async () => {
+    const err = await applyCode(code, line.id);
+    if (err && !err.startsWith('Added')) { setMsg({ ok: false, text: err }); return; }
+    setMsg(err ? { ok: true, text: err } : null);
+    setCode(''); setOpen(false);
+  };
+  return (
+    <div className="mt-2 text-xs">
+      {applied.map((d) => (
+        <p key={d.code} className="flex items-center gap-1.5 text-gray-400">
+          <Tag className="w-3 h-3 shrink-0 text-gray-500" />
+          <span className="truncate">{d.code!.startsWith('TB-SUB-') ? 'Supporter discount' : d.code}</span>
+          <span className="text-gray-300 whitespace-nowrap">−{formatMoney(d.amount)}</span>
+          {!d.code!.startsWith('TB-SUB-') && (
+            <button type="button" disabled={busy} onClick={() => removeCode(d.code!)} aria-label={`Remove code ${d.code}`} className="text-gray-500 hover:text-white"><X className="w-3 h-3" /></button>
+          )}
+        </p>
+      ))}
+      {open ? (
+        <form className="flex items-center gap-1.5 mt-1.5" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+          <input autoFocus value={code} onChange={(e) => { setCode(e.target.value); setMsg(null); }} placeholder="Discount code" aria-label="Discount code"
+            className="flex-1 min-w-0 bg-white/5 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder:text-gray-500 focus:outline-none focus:border-orange-400/60" />
+          <button type="submit" disabled={busy || !code.trim()} className="rounded-lg border border-white/10 px-2.5 py-1.5 text-gray-200 hover:text-white hover:bg-white/5 disabled:opacity-40">Apply</button>
+          <button type="button" onClick={() => { setOpen(false); setMsg(null); }} aria-label="Cancel" className="text-gray-500 hover:text-white"><X className="w-3.5 h-3.5" /></button>
+        </form>
       ) : (
-        <Link to="/account#perks" onClick={onNavigate} className="text-violet-200 hover:text-white font-semibold underline">Connect Twitch in your account</Link>
+        <button type="button" onClick={() => setOpen(true)} className="mt-1 text-gray-500 hover:text-gray-200 underline underline-offset-2">Add discount code</button>
       )}
+      {msg && <p className={`mt-1 ${msg.ok ? 'text-gray-400' : 'text-red-300'}`}>{msg.text}</p>}
     </div>
   );
 }
@@ -305,7 +363,7 @@ function CartDrawer() {
                       {Number(line.total.amount) < fullOf(line) - 0.005 ? (
                         <span className="text-right leading-tight">
                           <span className="block text-gray-500 text-xs line-through">{formatMoney({ amount: String(fullOf(line)), currencyCode: line.price.currencyCode })}</span>
-                          <span className="block text-violet-200 text-sm font-semibold">{formatMoney(line.total)}</span>
+                          <span className="block text-white text-sm font-semibold">{formatMoney(line.total)}</span>
                         </span>
                       ) : (
                         <span className="text-white text-sm font-semibold">
@@ -313,6 +371,7 @@ function CartDrawer() {
                         </span>
                       )}
                     </div>
+                    <LineCodes line={line} />
                   </div>
                 </li>
               ))}

@@ -4,9 +4,10 @@ import { Twitch, Loader2, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSupporterOffers, useSupporterMe, connectTwitch, bestPct } from '@/lib/supporters';
 import { track } from '@/lib/analytics';
+import { formatMoney, type Money } from '@/lib/shopify';
 
 const BACK_MSG: Record<string, [boolean, string]> = {
-  ok: [true, 'Twitch connected and your sub is verified. Your supporter discount is applied in your cart.'],
+  ok: [true, 'Twitch connected and your sub is verified. Your supporter discount comes off in your cart.'],
   notsub: [false, 'Twitch connected, but we couldn\'t find a sub to TrueBeast on that account.'],
   taken: [false, 'That Twitch account belongs to a different TrueBeast account. Each Twitch account can only be used on one.'],
   cancelled: [false, 'Twitch connection cancelled.'],
@@ -18,7 +19,7 @@ const BACK_MSG: Record<string, [boolean, string]> = {
  * "Twitch subs get X% off" on a product page, with the step that's missing:
  * sign in → connect Twitch → (subscribed) your price, applied in the cart automatically.
  */
-export default function SupporterPerk({ handle }: { handle: string }) {
+export default function SupporterPerk({ handle, price }: { handle: string; price?: Money }) {
   const { user, openAuth } = useAuth();
   const offers = useSupporterOffers();
   const me = useSupporterMe();
@@ -47,46 +48,39 @@ export default function SupporterPerk({ handle }: { handle: string }) {
     try { await connectTwitch(user, pathname); } catch (e) { setNote([false, e instanceof Error ? e.message : 'Couldn\'t open Twitch.']); setBusy(false); }
   };
 
+  const link = 'text-orange-300 hover:text-orange-200 underline underline-offset-2 font-medium';
+  const priceAfter = myCode && price ? formatMoney({ amount: String(Number(price.amount) * (1 - myCode.pct / 100)), currencyCode: price.currencyCode }) : null;
+
+  // Plain text on purpose (Kiernen found the boxed version too much).
   return (
-    <div className="rounded-2xl border border-violet-400/30 bg-violet-500/10 p-4 -mt-1">
+    <div className="-mt-2 text-sm text-gray-400 flex flex-col gap-1.5">
       {myCode ? (
-        <>
-          <p className="text-sm text-white font-semibold flex items-center gap-2">
-            <Twitch className="w-4 h-4 text-violet-300" /> Your supporter price: {myCode.pct}% off
-          </p>
-          <p className="text-sm text-gray-300 mt-1">
-            Thanks for subscribing, {me?.twitchLogin}! It&apos;s applied in your cart automatically. Sign in at checkout with <span className="text-white">{me?.email}</span> so
-            it counts. Your code: <span className="font-mono text-violet-200">{myCode.code}</span>
-          </p>
-        </>
+        <p className="flex items-start gap-2">
+          <Twitch className="w-4 h-4 mt-0.5 shrink-0 text-gray-500" />
+          <span>
+            <span className="text-white font-semibold">Your supporter price{priceAfter ? `: ${priceAfter}` : ''}</span> ({myCode.pct}% off). Taken off in your cart automatically.
+          </span>
+        </p>
       ) : (
-        <>
-          <p className="text-sm text-white font-semibold flex items-center gap-2">
-            <Twitch className="w-4 h-4 text-violet-300" /> Subscribed to TrueBeast on Twitch? Get up to {best}% off this.
-          </p>
-          <p className="text-xs text-gray-400 mt-1">{tiers}</p>
-          {!user ? (
-            <div className="mt-3 flex flex-wrap items-center gap-3">
-              <button type="button" onClick={() => openAuth('signin')} className="btn-secondary rounded-xl !py-2 text-sm">Sign in to connect Twitch</button>
-              <span className="text-xs text-gray-500">Free account, takes a few seconds.</span>
-            </div>
-          ) : !me ? (
-            <p className="text-xs text-gray-400 mt-3 flex items-center gap-2"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Checking…</p>
-          ) : !me.connected ? (
-            <button type="button" onClick={connect} disabled={busy} className="btn-secondary rounded-xl !py-2 text-sm mt-3">
-              {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Twitch className="w-4 h-4" />} Connect Twitch
-            </button>
-          ) : !me.active ? (
-            <p className="text-sm text-gray-300 mt-2">
-              We couldn&apos;t find a sub on <span className="text-white">{me.twitchLogin}</span>. Subscribe on Twitch, then check again in{' '}
-              <Link to="/account#perks" className="text-violet-200 hover:text-white underline">Account → Supporter perks</Link>.
-            </p>
-          ) : (
-            <p className="text-sm text-gray-300 mt-2">Your tier (Tier {me.tier}) doesn&apos;t have a discount on this item.</p>
-          )}
-        </>
+        <p className="flex items-start gap-2">
+          <Twitch className="w-4 h-4 mt-0.5 shrink-0 text-gray-500" />
+          <span>
+            Twitch subs get up to {best}% off this <span className="text-gray-500">({tiers})</span>.{' '}
+            {!user ? (
+              <button type="button" onClick={() => openAuth('signin')} className={link}>Sign in to connect Twitch</button>
+            ) : !me ? (
+              <Loader2 className="inline w-3.5 h-3.5 animate-spin" />
+            ) : !me.connected ? (
+              <button type="button" onClick={connect} disabled={busy} className={link}>{busy ? 'Opening Twitch…' : 'Connect Twitch'}</button>
+            ) : !me.active ? (
+              <>No sub found on {me.twitchLogin}. <Link to="/account#perks" className={link}>Check again</Link></>
+            ) : (
+              <>Your tier (Tier {me.tier}) has no discount on this item.</>
+            )}
+          </span>
+        </p>
       )}
-      {note && <div className="mt-3"><Note note={note} /></div>}
+      {note && <Note note={note} />}
     </div>
   );
 }

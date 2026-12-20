@@ -77,6 +77,8 @@ export interface CartLine {
   price: Money;
   /** What this line costs after discounts (supporter codes etc.), from Shopify. */
   total: Money;
+  /** Discounts on this line; code is set for discount codes (supporter codes included). */
+  discounts: { code: string | null; amount: Money }[];
   image: ShopImage | null;
   productTitle: string;
   productHandle: string;
@@ -88,6 +90,8 @@ export interface Cart {
   totalQuantity: number;
   subtotal: Money;
   discountCodes: string[];
+  /** The same codes with whether Shopify accepted them for anything in the cart. */
+  codes: { code: string; applicable: boolean }[];
   /** Email checkout is pre-filled with (a signed-in visitor's), or null. */
   buyerEmail: string | null;
   lines: CartLine[];
@@ -274,6 +278,7 @@ const CART_FIELDS = `
     nodes {
       id quantity
       cost { totalAmount { amount currencyCode } }
+      discountAllocations { discountedAmount { amount currencyCode } ... on CartCodeDiscountAllocation { code } }
       merchandise {
         ... on ProductVariant {
           id title
@@ -294,12 +299,14 @@ function toCart(c: any): Cart {
     subtotal: c.cost.subtotalAmount,
     discountCodes: (c.discountCodes ?? []).map((d: any) => d.code as string),
     buyerEmail: c.buyerIdentity?.email ?? null,
+    codes: (c.discountCodes ?? []).map((d: any) => ({ code: d.code as string, applicable: !!d.applicable })),
     lines: c.lines.nodes.map((l: any) => ({
       id: l.id,
       quantity: l.quantity,
       variantId: l.merchandise.id,
       variantTitle: l.merchandise.title,
       price: l.merchandise.price,
+      discounts: (l.discountAllocations ?? []).map((a: any) => ({ code: a.code ?? null, amount: a.discountedAmount })),
       total: l.cost?.totalAmount ?? { amount: String(Number(l.merchandise.price.amount) * l.quantity), currencyCode: l.merchandise.price.currencyCode },
       image: l.merchandise.image,
       productTitle: l.merchandise.product.title,
