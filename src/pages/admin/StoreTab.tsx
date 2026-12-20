@@ -295,11 +295,22 @@ function ProductRow({ p, currency, busy, open, onToggle, patch, call, reload, ad
             {p.tracksInventory && p.totalInventory !== null ? ` · ${p.totalInventory} in stock` : ''}
           </p>
         </div>
-        <label className="flex items-center gap-2.5 text-sm text-gray-300">
-          On website
-          <Switch label={`Show ${p.title} on the website`} on={!!live} disabled={busy || p.onSite === null}
-            onChange={(v) => patch(v ? { status: 'ACTIVE', onSite: true } : { onSite: false })} />
-        </label>
+        {p.drop ? (
+          // Scheduled releases show a countdown and go on sale by themselves; the switch used to
+          // cancel the release (selling early) and switching back hid the product. Manage only.
+          <span className="text-sm text-gray-400 flex items-center gap-1.5" title="Change the release from Manage">
+            <Clock className="w-4 h-4 text-orange-300" /> Countdown on website
+          </span>
+        ) : (
+          <label className="flex items-center gap-2.5 text-sm text-gray-300">
+            On website
+            <Switch label={`Show ${p.title} on the website`} on={!!live} disabled={busy || p.onSite === null}
+              onChange={(v) => {
+                if (!v && !window.confirm(`Hide ${p.title} from the website? Nobody can see or buy it until you switch it back on.`)) return;
+                patch(v ? { status: 'ACTIVE', onSite: true } : { onSite: false });
+              }} />
+          </label>
+        )}
         {busy && <Loader2 className="w-4 h-4 animate-spin text-orange-300" />}
         <button type="button" onClick={onToggle} className="btn-secondary !py-2 !px-3 rounded-xl text-sm" aria-expanded={open}>
           Manage {open ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}

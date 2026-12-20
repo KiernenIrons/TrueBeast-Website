@@ -282,10 +282,11 @@ async function updateProduct(id, body) {
         if (state.drops[id]?.status === 'scheduled') await refreshDrop(state.drops[id]).catch(() => {});
     }
     if (typeof body.onSite === 'boolean') {
-        if (body.onSite && state.drops[id]?.status === 'scheduled') {
-            state.drops[id].status = 'cancelled';
-            await saveState();
-            syncPublic();
+        // A product with a scheduled release is shown as a countdown and goes on sale by itself.
+        // The switch used to cancel the release (selling it early), and switching back off then
+        // hid it with its countdown gone (Dec 2026). Releases are only changed from Manage now.
+        if (state.drops[id]?.status === 'scheduled') {
+            throw new Error('This product has a scheduled release, so the website shows its countdown. Use Manage → Release now or Cancel release to change that.');
         }
         await setOnSite(id, body.onSite);
     }

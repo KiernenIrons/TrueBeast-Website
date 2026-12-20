@@ -1,5 +1,9 @@
 # Beast Bot Changelog
 
+## [2026-12-20] - Store: the On website switch can't cancel a scheduled release
+- shop.js `updateProduct`: `onSite` on a product with a scheduled drop is refused (it used to cancel the drop and publish it, so it went on sale early; switching back off then hid it with no countdown). Releases change only via Manage (Release now / Cancel release). The admin row shows "Countdown on website" instead of the switch, and hiding a product asks to confirm.
+- Restored the Black Fleeced Boxy Hoodie's Dec 24 drop, which the switch had cancelled.
+
 ## [2026-12-20] - Supporter price floor counts VAT; rename products
 - supporters.js: the price floor now takes Irish VAT (23%, prices include it: `taxesIncluded`) and a cautious card fee (2.9% + €0.30) off the discounted price before comparing with TapStitch's cost + shipping. Before, it only subtracted cost + shipping from the VAT-inclusive price, so a "max" discount could sell at a loss. Each item also gets `suggest` (T3 = biggest % leaving €2 profit, max 50%; T2 ≈ 65%, T1 ≈ 45% of that) and `profit` (what's kept per sale), and the admin view sends `floor` for the tab's live maths.
 - Supporter discounts set for every product (from the suggested numbers).
