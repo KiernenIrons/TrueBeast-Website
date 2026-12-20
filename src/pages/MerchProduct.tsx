@@ -8,6 +8,7 @@ import { type Product, type ProductVariant, formatMoney, getProduct, percentOff 
 import { useShopPublic, dropFor } from '@/lib/shopConfig';
 import { DropHero } from '@/components/merch/DropTeaser';
 import SupporterPerk from '@/components/merch/SupporterPerk';
+import ProductDescription from '@/components/merch/ProductDescription';
 import { useLocale } from '@/lib/locale';
 
 function findVariant(product: Product, selected: Record<string, string>): ProductVariant | undefined {
@@ -245,15 +246,8 @@ export default function MerchProduct() {
 
               {/* Description from Shopify (written by the store owner) */}
               {product.descriptionHtml && (
-                <div
-                  className="border-t border-white/10 pt-6 text-gray-400 text-sm leading-relaxed
-                             [&_p]:mb-3 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:mb-3 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:mb-3
-                             [&_li]:mb-1 [&_strong]:text-gray-200 [&_h1]:text-white [&_h2]:text-white [&_h3]:text-white
-                             [&_h1]:font-semibold [&_h2]:font-semibold [&_h3]:font-semibold [&_h1]:mb-2 [&_h2]:mb-2 [&_h3]:mb-2
-                             [&_table]:w-full [&_table]:my-3 [&_td]:border [&_td]:border-white/10 [&_td]:px-2 [&_td]:py-1
-                             [&_th]:border [&_th]:border-white/10 [&_th]:px-2 [&_th]:py-1 [&_th]:text-gray-200 [&_a]:text-green-300 [&_a]:underline"
-                  dangerouslySetInnerHTML={{ __html: product.descriptionHtml }}
-                />
+                <ProductDescription html={product.descriptionHtml}
+                  selectedSize={Object.entries(selected).find(([k]) => /size/i.test(k))?.[1]} />
               )}
             </div>
           </div>

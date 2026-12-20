@@ -9,11 +9,13 @@ type Tier = 't1' | 't2' | 't3';
 interface Item {
   productId: string; title: string; handle: string; image: string | null;
   price: string; cost: string | null; costKnown: boolean; maxPct: number; pcts: Partial<Record<Tier, number>>;
+  suggest?: Record<Tier, number>;
 }
+interface Floor { keep: number; feeFixed: number; vat: number; feePct: number; suggestProfit: number }
 interface AdminView {
   storeConnected: boolean; error: string; missingScopes: string[];
   twitch: { appSet: boolean; clientId: string; channel: string; connected: boolean; redirectUri: string };
-  shipping: string; currency: string; items: Item[];
+  shipping: string; currency: string; items: Item[]; floor?: Floor;
   supporters: { twitchId: string; twitchLogin: string; active: boolean; tier: number; codes: number; checkedAt?: string }[];
   locked?: { twitchId: string; twitchLogin: string }[];
 }
@@ -84,12 +86,19 @@ export default function SupportersSection({ canConnect }: { canConnect: boolean 
   }
 
   const ship = Number(shipping.replace(',', '.')) || 0;
-  // Live limit while typing a new shipping cost (the server checks again on save).
+  // Prices include VAT, so VAT and the card fee come off a discounted price before you
+  // see any of it. Same maths as the bot (which checks again on save).
+  const fl: Floor = view.floor ?? { keep: 1 / 1.23 - 0.029, feeFixed: 0.3, vat: 0.23, feePct: 0.029, suggestProfit: 2 };
+  const youKeep = (i: Item, pct: number) => i.cost === null ? 0 : Number(i.price) * (1 - pct / 100) * fl.keep - fl.feeFixed - Number(i.cost) - ship;
   const maxFor = (i: Item) => {
     if (!i.costKnown || i.cost === null) return 0;
     const p = Number(i.price);
-    return p > 0 ? Math.max(0, Math.floor(((p - Number(i.cost) - ship) / p) * 100)) : 0;
+    const lowest = (Number(i.cost) + ship + fl.feeFixed) / fl.keep;
+    return p > 0 ? Math.max(0, Math.floor((1 - lowest / p) * 100 + 1e-9)) : 0;
   };
+  const fillSuggested = () => setPcts(Object.fromEntries(view.items.map((i) => [i.productId,
+    Object.fromEntries(TIERS.map(({ k }) => { const s = Math.min(i.suggest?.[k] ?? 0, maxFor(i)); return [k, s > 0 ? String(s) : '']; }))])));
+  const keepClass = (n: number) => (n < 0 ? 'text-red-300' : n < 1 ? 'text-orange-300' : 'text-gray-500');
   const tooHigh = view.items.some((i) => TIERS.some(({ k }) => Number(pcts[i.productId]?.[k] || 0) > maxFor(i)));
 
   const saveSettings = () => run(() => call<AdminView>('/admin/settings', {
@@ -148,10 +157,15 @@ export default function SupportersSection({ canConnect }: { canConnect: boolean 
       {/* Discounts per item */}
       <section className="glass rounded-2xl p-5 sm:p-6">
         <h3 className="text-white font-semibold mb-1">Discount per item</h3>
+        <p className="text-sm text-gray-400 mb-2 max-w-3xl">
+          Leave a box empty for no discount at that tier. Your prices include {Math.round(fl.vat * 100)}% VAT, so on every sale VAT comes off first, then the card fee
+          (counted as {(fl.feePct * 100).toFixed(1)}% + {money(fl.feeFixed, view.currency)} to be safe), then what TapStitch charges you (Shopify&apos;s &quot;Cost per item&quot;) and shipping.
+          {' '}<span className="text-white">You keep</span> is what&apos;s left for you. A discount is never allowed to make that go below zero: &quot;Max&quot; is the most each item can take,
+          and if a sale lowers the price later, supporters&apos; codes drop to the new max by themselves.
+        </p>
         <p className="text-sm text-gray-400 mb-4 max-w-3xl">
-          Leave a box empty for no discount at that tier. A discount can never take an item below <span className="text-white">TapStitch&apos;s cost + shipping</span>
-          {' '}(the cost comes from Shopify&apos;s &quot;Cost per item&quot;, which TapStitch fills in). &quot;Max&quot; is the most each item can take. If a sale lowers the price later,
-          supporters&apos; codes drop to the new max by themselves.
+          <span className="text-white">Use suggested %</span> fills in the biggest discount for Tier 3 that still leaves you about {money(fl.suggestProfit, view.currency)} per sale (50% at most),
+          then gives Tier 2 about two-thirds and Tier 1 about half of that, since a Tier 3 sub costs about five times a Tier 1. Press Save discounts after.
         </p>
         <div className="max-w-xs mb-5">
           <label className={label} htmlFor="sup-ship">Shipping cost TapStitch charges you, per item ({view.currency})</label>
@@ -164,6 +178,7 @@ export default function SupportersSection({ canConnect }: { canConnect: boolean 
                 <th className="font-semibold pb-2 pr-3">Item</th>
                 <th className="font-semibold pb-2 pr-3">Price</th>
                 <th className="font-semibold pb-2 pr-3">Cost + ship</th>
+                <th className="font-semibold pb-2 pr-3">You keep</th>
                 <th className="font-semibold pb-2 pr-3">Max</th>
                 {TIERS.map((t) => <th key={t.k} className="font-semibold pb-2 pr-3 w-24">{t.label} %</th>)}
               </tr>
@@ -181,6 +196,7 @@ export default function SupportersSection({ canConnect }: { canConnect: boolean 
                     </td>
                     <td className="py-2.5 pr-3 text-gray-300 whitespace-nowrap">{money(i.price, view.currency)}</td>
                     <td className="py-2.5 pr-3 text-gray-300 whitespace-nowrap">{i.cost === null ? <span className="text-red-300">No cost in Shopify</span> : money(Number(i.cost) + ship, view.currency)}</td>
+                    <td className="py-2.5 pr-3 text-gray-300 whitespace-nowrap">{i.cost === null ? '–' : money(youKeep(i, 0), view.currency)}</td>
                     <td className="py-2.5 pr-3 text-gray-300">{max}%</td>
                     {TIERS.map(({ k }) => {
                       const v = pcts[i.productId]?.[k] ?? '';
@@ -191,7 +207,12 @@ export default function SupportersSection({ canConnect }: { canConnect: boolean 
                           <input className={`${input} !py-1.5 !px-2.5 w-20 ${bad ? '!border-red-400' : ''}`} inputMode="numeric" value={v} disabled={max === 0} placeholder="–"
                             aria-label={`${i.title} ${k} percent`}
                             onChange={(e) => setPcts({ ...pcts, [i.productId]: { ...pcts[i.productId], [k]: e.target.value.replace(/[^0-9]/g, '').slice(0, 3) } })} />
-                          {after !== null && <div className={`text-[11px] mt-1 ${bad ? 'text-red-300' : 'text-gray-500'}`}>{bad ? `Max ${max}%` : money(after, view.currency)}</div>}
+                          {after !== null && (bad
+                            ? <div className="text-[11px] mt-1 text-red-300">Max {max}%</div>
+                            : <div className="text-[11px] mt-1 leading-tight whitespace-nowrap">
+                                <span className="text-gray-400">{money(after, view.currency)}</span><br />
+                                <span className={keepClass(youKeep(i, Number(v)))}>you keep {money(youKeep(i, Number(v)), view.currency)}</span>
+                              </div>)}
                         </td>
                       );
                     })}
@@ -201,8 +222,11 @@ export default function SupportersSection({ canConnect }: { canConnect: boolean 
             </tbody>
           </table>
         </div>
-        <button type="button" disabled={busy || tooHigh} onClick={saveSettings} className="btn-primary rounded-xl !py-2 text-sm mt-5">Save discounts</button>
-        {tooHigh && <span className="text-sm text-red-300 ml-3">Some discounts are above the max.</span>}
+        <div className="flex flex-wrap items-center gap-3 mt-5">
+          <button type="button" disabled={busy || tooHigh} onClick={saveSettings} className="btn-primary rounded-xl !py-2 text-sm">Save discounts</button>
+          <button type="button" disabled={busy} onClick={fillSuggested} className="btn-secondary rounded-xl !py-2 text-sm">Use suggested %</button>
+          {tooHigh && <span className="text-sm text-red-300">Some discounts are above the max.</span>}
+        </div>
       </section>
 
       {/* Supporters */}

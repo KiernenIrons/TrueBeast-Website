@@ -322,8 +322,15 @@ function ProductManage({ p, currency, patch, call, reload, adminUrl, busy }: {
 
   const run = async (fn: () => Promise<string | void>, ok: string) => {
     setWorking(true); setErr(''); setMsg('');
-    try { const extra = await fn(); setMsg(extra ? ` $extra` : ok); } catch (e) { setErr(e instanceof Error ? e.message : 'Something went wrong.'); }
+    try { const extra = await fn(); setMsg(extra || ok); } catch (e) { setErr(e instanceof Error ? e.message : 'Something went wrong.'); }
     finally { setWorking(false); }
+  };
+
+  const [name, setName] = useState(p.title);
+  const cleanName = name.replace(/\s+/g, ' ').trim();
+  const saveName = () => {
+    if (!cleanName) { setErr('The name can\'t be empty.'); return; }
+    return run(() => patch({ title: cleanName }), 'Renamed. The website and Shopify both show the new name now.');
   };
 
   const savePrices = () => run(() => patch({
@@ -362,6 +369,18 @@ function ProductManage({ p, currency, patch, call, reload, adminUrl, busy }: {
 
   return (
     <div className="border-t border-white/10 p-4 sm:p-5 grid xl:grid-cols-3 gap-5">
+      {/* Name */}
+      <div className="xl:col-span-3">
+        <label className="text-white font-semibold mb-1 block" htmlFor={`name-${p.id}`}>Name</label>
+        <p className="text-xs text-gray-400 mb-3">Changes the name on the website and in Shopify together. The product's link stays the same, so links you've already shared keep working.</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <input id={`name-${p.id}`} className={`${input} !py-2 flex-1 min-w-[14rem] max-w-xl`} value={name} maxLength={255}
+            onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && cleanName !== p.title) saveName(); }} />
+          <button type="button" onClick={saveName} disabled={working || busy || !cleanName || cleanName === p.title} className="btn-primary rounded-xl !py-2 text-sm">Save name</button>
+          {cleanName !== p.title && <button type="button" onClick={() => setName(p.title)} className="btn-secondary rounded-xl !py-2 text-sm">Undo</button>}
+        </div>
+      </div>
+
       {/* Prices */}
       <div className="xl:col-span-2">
         <p className="text-white font-semibold mb-1">Prices</p>

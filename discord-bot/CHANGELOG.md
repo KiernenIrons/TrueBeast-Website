@@ -1,5 +1,10 @@
 # Beast Bot Changelog
 
+## [2026-12-20] - Supporter price floor counts VAT; rename products
+- supporters.js: the price floor now takes Irish VAT (23%, prices include it: `taxesIncluded`) and a cautious card fee (2.9% + €0.30) off the discounted price before comparing with TapStitch's cost + shipping. Before, it only subtracted cost + shipping from the VAT-inclusive price, so a "max" discount could sell at a loss. Each item also gets `suggest` (T3 = biggest % leaving €2 profit, max 50%; T2 ≈ 65%, T1 ≈ 45% of that) and `profit` (what's kept per sale), and the admin view sends `floor` for the tab's live maths.
+- Supporter discounts set for every product (from the suggested numbers).
+- shop.js: `PATCH /api/shop/products/:id` accepts `title` (rename in Shopify; handle kept so links don't break).
+
 ## [2026-12-19] - Spam trigger fix + messages in the security logs
 - Cross-channel duplicate trigger: a message now counts once. The `messageUpdate` listener ignores updates without `editedTimestamp` (link previews, pins) and unchanged text, and an edit replaces that message's earlier entry. Before, posting a link in two channels tripped it (the link preview counted as a third copy).
 - Automatic triggers (`applySecurityRestriction` with `triggerSource: 'auto'`) skip the server owner and Administrators (the bot can't time them out anyway).

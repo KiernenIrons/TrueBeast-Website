@@ -256,6 +256,16 @@ async function listProducts() {
 }
 
 async function updateProduct(id, body) {
+    // Rename: only the title changes. The handle (the /merch/<handle> link) stays, so
+    // links already shared keep working. The site reads titles from Shopify, so it follows.
+    if (typeof body.title === 'string') {
+        const title = body.title.replace(/\s+/g, ' ').trim();
+        if (!title) throw new Error('The name can\'t be empty.');
+        if (title.length > 255) throw new Error('That name is too long (255 characters max).');
+        const d = await gql('mutation($p: ProductUpdateInput!) { productUpdate(product: $p) { userErrors { field message } } }', { p: { id, title } });
+        userErrors(d.productUpdate.userErrors);
+        if (state.drops[id]) { state.drops[id].title = title; await saveState().catch(() => {}); }
+    }
     if (body.status && ['ACTIVE', 'DRAFT', 'ARCHIVED'].includes(body.status)) {
         const d = await gql('mutation($p: ProductUpdateInput!) { productUpdate(product: $p) { userErrors { field message } } }', { p: { id, status: body.status } });
         userErrors(d.productUpdate.userErrors);
