@@ -364,7 +364,7 @@ export async function updateCartLine(cartId: string, lineId: string, quantity: n
 /** Replaces the cart's discount codes (supporter codes are applied this way). */
 export async function setCartDiscountCodes(cartId: string, codes: string[]): Promise<Cart> {
   const data = await storefront<any>(
-    `mutation Codes($cartId: ID!, $codes: [String!]) {
+    `mutation Codes($cartId: ID!, $codes: [String!]!) {
       cartDiscountCodesUpdate(cartId: $cartId, discountCodes: $codes) { cart { ${CART_FIELDS} } userErrors { message } }
     }`,
     { cartId, codes },
