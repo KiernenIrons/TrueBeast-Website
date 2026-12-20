@@ -75,6 +75,8 @@ export interface CartLine {
   variantId: string;
   variantTitle: string;
   price: Money;
+  /** What this line costs after discounts (supporter codes etc.), from Shopify. */
+  total: Money;
   image: ShopImage | null;
   productTitle: string;
   productHandle: string;
@@ -86,6 +88,8 @@ export interface Cart {
   totalQuantity: number;
   subtotal: Money;
   discountCodes: string[];
+  /** Email checkout is pre-filled with (a signed-in visitor's), or null. */
+  buyerEmail: string | null;
   lines: CartLine[];
 }
 
@@ -265,9 +269,11 @@ const CART_FIELDS = `
   id checkoutUrl totalQuantity
   cost { subtotalAmount { amount currencyCode } }
   discountCodes { code applicable }
+  buyerIdentity { email }
   lines(first: 100) {
     nodes {
       id quantity
+      cost { totalAmount { amount currencyCode } }
       merchandise {
         ... on ProductVariant {
           id title
@@ -287,12 +293,14 @@ function toCart(c: any): Cart {
     totalQuantity: c.totalQuantity,
     subtotal: c.cost.subtotalAmount,
     discountCodes: (c.discountCodes ?? []).map((d: any) => d.code as string),
+    buyerEmail: c.buyerIdentity?.email ?? null,
     lines: c.lines.nodes.map((l: any) => ({
       id: l.id,
       quantity: l.quantity,
       variantId: l.merchandise.id,
       variantTitle: l.merchandise.title,
       price: l.merchandise.price,
+      total: l.cost?.totalAmount ?? { amount: String(Number(l.merchandise.price.amount) * l.quantity), currencyCode: l.merchandise.price.currencyCode },
       image: l.merchandise.image,
       productTitle: l.merchandise.product.title,
       productHandle: l.merchandise.product.handle,
@@ -363,6 +371,17 @@ export async function setCartDiscountCodes(cartId: string, codes: string[]): Pro
   );
   firstUserError(data.cartDiscountCodesUpdate.userErrors);
   return toCart(data.cartDiscountCodesUpdate.cart);
+}
+/** Pre-fills checkout with a signed-in visitor's email (carts made before signing in don't have it). */
+export async function setCartBuyerEmail(cartId: string, email: string): Promise<Cart> {
+  const data = await storefront<any>(
+    `mutation Buyer($cartId: ID!, $buyerIdentity: CartBuyerIdentityInput!) {
+      cartBuyerIdentityUpdate(cartId: $cartId, buyerIdentity: $buyerIdentity) { cart { ${CART_FIELDS} } userErrors { message } }
+    }`,
+    { cartId, buyerIdentity: { email, ...(marketCountry() ? { countryCode: marketCountry() } : {}) } },
+  );
+  firstUserError(data.cartBuyerIdentityUpdate.userErrors);
+  return toCart(data.cartBuyerIdentityUpdate.cart);
 }
 /** Moves the cart to the visitor's market (currency) so checkout charges in it. */
 export async function updateCartCountry(cartId: string): Promise<Cart | null> {

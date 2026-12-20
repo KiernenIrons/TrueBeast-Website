@@ -13,6 +13,7 @@ import {
   isEstimate,
   updateCartCountry,
   setCartDiscountCodes,
+  setCartBuyerEmail,
 } from '@/lib/shopify';
 import { useSupporterMe, useSupporterOffers, bestPct } from '@/lib/supporters';
 import { useAuth } from '@/contexts/AuthContext';
@@ -31,6 +32,7 @@ interface CartContextValue {
   closeCart: () => void;
   addToCart: (variantId: string, quantity: number) => Promise<void>;
   setLineQuantity: (lineId: string, quantity: number) => Promise<void>;
+  checkout: () => Promise<void>;
 }
 
 const CartContext = createContext<CartContextValue | null>(null);
@@ -125,21 +127,39 @@ export function CartProvider({ children }: { children: ReactNode }) {
     [cart, run],
   );
 
-  // Supporter codes (Twitch subs): keep one in the cart for each item they have a code for.
-  // Other codes the visitor typed at checkout are left alone.
+  // Supporter codes (Twitch subs): keep one in the cart for each item they have a code for, and
+  // the signed-in visitor's email on it (pre-fills checkout). Other codes the visitor typed at
+  // checkout are left alone. Runs in the background and again, awaited, when Checkout is pressed,
+  // so a background attempt that failed can't send a supporter to checkout at full price.
   const me = useSupporterMe();
-  const cartKey = cart ? `${cart.id}|${cart.lines.map((l) => l.productHandle).join(',')}|${cart.discountCodes.join(',')}` : '';
+  const syncCart = useCallback(async (c: Cart): Promise<Cart> => {
+    let next = c;
+    const email = user?.email ?? null;
+    if (email && next.buyerEmail?.toLowerCase() !== email.toLowerCase()) next = await setCartBuyerEmail(next.id, email);
+    const handles = new Set(next.lines.map((l) => l.productHandle));
+    const mine = (me?.active ? me.codes ?? [] : []).filter((x) => handles.has(x.handle)).map((x) => x.code);
+    const others = next.discountCodes.filter((x) => !x.startsWith('TB-SUB-'));
+    const want = [...others, ...mine];
+    const same = want.length === next.discountCodes.length && want.every((x) => next.discountCodes.includes(x));
+    if (!same) next = await setCartDiscountCodes(next.id, want);
+    return next;
+  }, [me, user]);
+  const cartKey = cart ? `${cart.id}|${cart.lines.map((l) => l.productHandle).join(',')}|${cart.discountCodes.join(',')}|${cart.buyerEmail ?? ''}` : '';
   useEffect(() => {
     if (!cart) return;
-    const handles = new Set(cart.lines.map((l) => l.productHandle));
-    const mine = (me?.active ? me.codes ?? [] : []).filter((c) => handles.has(c.handle)).map((c) => c.code);
-    const others = cart.discountCodes.filter((c) => !c.startsWith('TB-SUB-'));
-    const want = [...others, ...mine];
-    const same = want.length === cart.discountCodes.length && want.every((c) => cart.discountCodes.includes(c));
-    if (same) return;
-    setCartDiscountCodes(cart.id, want).then(save).catch(() => {});
+    syncCart(cart).then((c) => { if (c !== cart) save(c); }).catch((e) => console.warn('[Cart] supporter code/email sync failed:', e));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cartKey, me]);
+  }, [cartKey, syncCart]);
+
+  // Checkout: make sure the codes + email are really on the cart first, then leave for Shopify.
+  const checkout = useCallback(async () => {
+    if (!cart) return;
+    setBusy(true);
+    let url = cart.checkoutUrl;
+    try { const c = await syncCart(cart); save(c); url = c.checkoutUrl; }
+    catch (e) { console.warn('[Cart] sync before checkout failed:', e); }
+    window.location.href = url;
+  }, [cart, syncCart]);
 
   const value: CartContextValue = {
     cart,
@@ -151,6 +171,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     closeCart: () => setIsOpen(false),
     addToCart,
     setLineQuantity,
+    checkout,
   };
 
   return (
@@ -178,7 +199,7 @@ function CartSupporterNote({ lines, onNavigate }: { lines: Cart['lines']; onNavi
       <div className="rounded-xl border border-violet-400/30 bg-violet-500/10 px-3.5 py-3 text-xs text-gray-300">
         <p className="flex items-center gap-1.5 text-white font-semibold mb-1"><Twitch className="w-3.5 h-3.5 text-violet-300" /> Supporter discount added</p>
         {mine.map((c) => <span key={c.code} className="block">{c.pct}% off {c.title}</span>)}
-        <span className="block mt-1 text-gray-400">It comes off at checkout once you sign in there with <span className="text-gray-200">{me?.email}</span>.</span>
+        <span className="block mt-1 text-gray-400">{lines.some((l) => Number(l.total.amount) < Number(l.price.amount) * l.quantity - 0.005) ? 'Already taken off the prices above.' : 'Being added to your cart now.'} Keep <span className="text-gray-200">{me?.email}</span> as the email at checkout, as the discount only works with your account.</span>
       </div>
     );
   }
@@ -200,8 +221,11 @@ function CartSupporterNote({ lines, onNavigate }: { lines: Cart['lines']; onNavi
 
 function CartDrawer() {
   useLocale(); // re-render when the visitor changes currency
-  const { cart, isOpen, busy, error, closeCart, setLineQuantity } = useCart();
+  const { cart, isOpen, busy, error, closeCart, setLineQuantity, checkout } = useCart();
   const lines = cart?.lines ?? [];
+  // Full price before discounts, to show crossed out when a supporter code takes money off.
+  const fullOf = (l: Cart['lines'][number]) => Number(l.price.amount) * l.quantity;
+  const fullSubtotal = lines.reduce((n, l) => n + fullOf(l), 0);
 
   return (
     <div
@@ -278,9 +302,16 @@ function CartDrawer() {
                           <Plus className="w-3.5 h-3.5" />
                         </button>
                       </div>
-                      <span className="text-white text-sm font-semibold">
-                        {formatMoney({ amount: String(Number(line.price.amount) * line.quantity), currencyCode: line.price.currencyCode })}
-                      </span>
+                      {Number(line.total.amount) < fullOf(line) - 0.005 ? (
+                        <span className="text-right leading-tight">
+                          <span className="block text-gray-500 text-xs line-through">{formatMoney({ amount: String(fullOf(line)), currencyCode: line.price.currencyCode })}</span>
+                          <span className="block text-violet-200 text-sm font-semibold">{formatMoney(line.total)}</span>
+                        </span>
+                      ) : (
+                        <span className="text-white text-sm font-semibold">
+                          {formatMoney({ amount: String(fullOf(line)), currencyCode: line.price.currencyCode })}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </li>
@@ -295,7 +326,12 @@ function CartDrawer() {
             {error && <p className="text-red-400 text-sm">{error}</p>}
             <div className="flex items-center justify-between">
               <span className="text-gray-400">Subtotal</span>
-              <span className="text-white font-bold text-lg">{formatMoney(cart.subtotal)}</span>
+              <span className="text-right">
+                {Number(cart.subtotal.amount) < fullSubtotal - 0.005 && (
+                  <span className="text-gray-500 text-sm line-through mr-2">{formatMoney({ amount: String(fullSubtotal), currencyCode: cart.subtotal.currencyCode })}</span>
+                )}
+                <span className="text-white font-bold text-lg">{formatMoney(cart.subtotal)}</span>
+              </span>
             </div>
             {isEstimate(cart.subtotal) && (
               <p className="text-gray-400 text-xs notranslate" translate="no">
@@ -306,7 +342,11 @@ function CartDrawer() {
             <CartSupporterNote lines={lines} onNavigate={closeCart} />
             <a
               href={cart.checkoutUrl}
-              onClick={() => track('checkout_start', { value: Number(cart.subtotal.amount) || 0, label: cart.subtotal.currencyCode, item: lines.map((l) => l.productHandle).join(',') })}
+              onClick={(e) => {
+                e.preventDefault();
+                track('checkout_start', { value: Number(cart.subtotal.amount) || 0, label: cart.subtotal.currencyCode, item: lines.map((l) => l.productHandle).join(',') });
+                checkout();
+              }}
               className={`inline-flex items-center justify-center gap-2 bg-green-500 hover:bg-green-400 text-green-950 font-bold rounded-xl py-4 transition-all hover:shadow-lg hover:shadow-green-500/25 ${busy ? 'pointer-events-none opacity-60' : ''}`}
             >
               <Lock className="w-4 h-4" />
