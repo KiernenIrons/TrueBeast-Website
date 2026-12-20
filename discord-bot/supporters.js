@@ -14,7 +14,7 @@
  *
  * Price floor: a % is never allowed to bring an item below what TapStitch
  * charges (Shopify's "Cost per item", which TapStitch fills in) + the shipping
- * cost Kiernen enters, counted after VAT (prices include 23%) and the card fee
+ * cost Kiernen enters, counted after the card fee (and 23% VAT for options with Charge tax on)
  * come off the discounted price. Checked when saving, and again on every sync
  * (so a sale started later can't push a code under the floor: the code's % drops).
  * Each item also gets suggested %s (tier 3 keeps SUGGEST_PROFIT per sale).
@@ -39,8 +39,8 @@ const SELF =process.env.PUBLIC_URL || 'https://truebeast-beast-bot.fly.dev';
 const REDIRECT_URI = `${SELF}/api/supporters/twitch/callback`;
 const MIN = 60 * 1000;
 const TIERS = ['t1', 't2', 't3'];
-// Price floor maths. The store only sells to Ireland: standard VAT 23%, and Shopify's
-// prices include it. The card fee is a cautious guess at Shopify Payments (it's lower in
+// Price floor maths. Kiernen isn't VAT-registered (Dec 2026), so "Charge tax" is off and he keeps the
+// whole price; an option with it on is counted as paying 23% Irish VAT. The card fee is a cautious guess at Shopify Payments (it's lower in
 // practice), so the floor errs on the safe side.
 const VAT_RATE = 0.23;
 const CARD_FEE_PCT = 0.029, CARD_FEE_FIXED = 0.30;
@@ -171,20 +171,22 @@ async function productsInfo(force) {
     if (!force && infoCache.data && Date.now() - infoCache.at < 2 * MIN) return infoCache.data;
     const d = await gql(`{ products(first: 100, query: "status:active") { nodes {
         id title handle featuredMedia { preview { image { url } } }
-        variants(first: 100) { nodes { price inventoryItem { unitCost { amount } } } }
+        variants(first: 100) { nodes { price taxable inventoryItem { unitCost { amount } } } }
     } } shop { currencyCode taxesIncluded } }`);
     const ship = Number(st.shipping) || 0;
-    // Shopify prices include VAT (taxesIncluded), so a discounted price still has VAT taken
-    // out of it before anything reaches Kiernen. maxPctAt = the biggest % that keeps every
-    // option at or above cost + shipping + `profit`, after VAT and the card fee.
-    const keep = (d.shop.taxesIncluded ? 1 / (1 + VAT_RATE) : 1) - CARD_FEE_PCT;
+    // Kiernen isn't VAT-registered, so his products have "Charge tax" off and he keeps the whole
+    // price. An option that still has it on (TapStitch ticks it on new products) is counted as
+    // paying 23% VAT out of its VAT-inclusive price, to be safe. `keep` = share of a price left
+    // after VAT (if charged) and the card fee's %.
+    const keepOf = v => (v.taxable ? (d.shop.taxesIncluded ? 1 / (1 + VAT_RATE) : 1) : 1) - CARD_FEE_PCT;
+    // The biggest % that keeps every option at or above cost + shipping + `profit`.
     const maxPctAt = (vs, profit) => Math.max(0, Math.min(...vs.map(v => {
         if (!(v.price > 0)) return 0;
-        const lowest = (v.cost + ship + profit + CARD_FEE_FIXED) / keep; // lowest price that still covers it
+        const lowest = (v.cost + ship + profit + CARD_FEE_FIXED) / v.keep; // lowest price that still covers it
         return Math.floor((1 - lowest / v.price) * 100 + 1e-9);
     })));
     const items = d.products.nodes.map(p => {
-        const vs = p.variants.nodes.map(v => ({ price: Number(v.price), cost: v.inventoryItem?.unitCost ? Number(v.inventoryItem.unitCost.amount) : null }));
+        const vs = p.variants.nodes.map(v => ({ price: Number(v.price), keep: keepOf(v), taxed: !!v.taxable, cost: v.inventoryItem?.unitCost ? Number(v.inventoryItem.unitCost.amount) : null }));
         const costKnown = vs.length > 0 && vs.every(v => v.cost !== null);
         const maxPct = costKnown ? maxPctAt(vs, 0) : 0;
         // Suggested %: tier 3 gets the most while still leaving SUGGEST_PROFIT per sale (capped
@@ -192,14 +194,15 @@ async function productsInfo(force) {
         const t3 = costKnown ? Math.min(SUGGEST_MAX, maxPctAt(vs, SUGGEST_PROFIT)) : 0;
         const suggest = { t1: Math.floor(t3 * 0.45), t2: Math.floor(t3 * 0.65), t3 };
         // What Kiernen keeps per sale at full price and at each suggested % (cheapest-margin option).
-        const keepAt = pct => costKnown ? Math.min(...vs.map(v => v.price * (1 - pct / 100) * keep - CARD_FEE_FIXED - v.cost - ship)) : null;
+        const keepAt = pct => costKnown ? Math.min(...vs.map(v => v.price * (1 - pct / 100) * v.keep - CARD_FEE_FIXED - v.cost - ship)) : null;
         return {
             productId: p.id, title: p.title, handle: p.handle, image: p.featuredMedia?.preview?.image?.url || null,
             price: Math.min(...vs.map(v => v.price)), cost: costKnown ? Math.max(...vs.map(v => v.cost)) : null, costKnown, maxPct,
+            taxed: vs.some(v => v.taxed), keep: vs.length ? Math.min(...vs.map(v => v.keep)) : 1 - CARD_FEE_PCT,
             suggest, profit: costKnown ? { full: keepAt(0), t1: keepAt(suggest.t1), t2: keepAt(suggest.t2), t3: keepAt(suggest.t3) } : null,
         };
     });
-    infoCache = { at: Date.now(), data: { currency: d.shop.currencyCode, keep, items, byId: Object.fromEntries(items.map(i => [i.productId, i])) } };
+    infoCache = { at: Date.now(), data: { currency: d.shop.currencyCode, keep: 1 - CARD_FEE_PCT, items, byId: Object.fromEntries(items.map(i => [i.productId, i])) } };
     return infoCache.data;
 }
 

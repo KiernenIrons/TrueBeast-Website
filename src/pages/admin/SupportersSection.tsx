@@ -9,7 +9,7 @@ type Tier = 't1' | 't2' | 't3';
 interface Item {
   productId: string; title: string; handle: string; image: string | null;
   price: string; cost: string | null; costKnown: boolean; maxPct: number; pcts: Partial<Record<Tier, number>>;
-  suggest?: Record<Tier, number>;
+  suggest?: Record<Tier, number>; taxed?: boolean; keep?: number;
 }
 interface Floor { keep: number; feeFixed: number; vat: number; feePct: number; suggestProfit: number }
 interface AdminView {
@@ -88,12 +88,12 @@ export default function SupportersSection({ canConnect }: { canConnect: boolean 
   const ship = Number(shipping.replace(',', '.')) || 0;
   // Prices include VAT, so VAT and the card fee come off a discounted price before you
   // see any of it. Same maths as the bot (which checks again on save).
-  const fl: Floor = view.floor ?? { keep: 1 / 1.23 - 0.029, feeFixed: 0.3, vat: 0.23, feePct: 0.029, suggestProfit: 2 };
-  const youKeep = (i: Item, pct: number) => i.cost === null ? 0 : Number(i.price) * (1 - pct / 100) * fl.keep - fl.feeFixed - Number(i.cost) - ship;
+  const fl: Floor = view.floor ?? { keep: 1 - 0.029, feeFixed: 0.3, vat: 0.23, feePct: 0.029, suggestProfit: 2 };
+  const youKeep = (i: Item, pct: number) => i.cost === null ? 0 : Number(i.price) * (1 - pct / 100) * (i.keep ?? fl.keep) - fl.feeFixed - Number(i.cost) - ship;
   const maxFor = (i: Item) => {
     if (!i.costKnown || i.cost === null) return 0;
     const p = Number(i.price);
-    const lowest = (Number(i.cost) + ship + fl.feeFixed) / fl.keep;
+    const lowest = (Number(i.cost) + ship + fl.feeFixed) / (i.keep ?? fl.keep);
     return p > 0 ? Math.max(0, Math.floor((1 - lowest / p) * 100 + 1e-9)) : 0;
   };
   const fillSuggested = () => setPcts(Object.fromEntries(view.items.map((i) => [i.productId,
@@ -158,8 +158,9 @@ export default function SupportersSection({ canConnect }: { canConnect: boolean 
       <section className="glass rounded-2xl p-5 sm:p-6">
         <h3 className="text-white font-semibold mb-1">Discount per item</h3>
         <p className="text-sm text-gray-400 mb-2 max-w-3xl">
-          Leave a box empty for no discount at that tier. Your prices include {Math.round(fl.vat * 100)}% VAT, so on every sale VAT comes off first, then the card fee
-          (counted as {(fl.feePct * 100).toFixed(1)}% + {money(fl.feeFixed, view.currency)} to be safe), then what TapStitch charges you (Shopify&apos;s &quot;Cost per item&quot;) and shipping.
+          Leave a box empty for no discount at that tier. You&apos;re not VAT-registered, so you keep the whole price. On every sale the card fee comes off
+          (counted as {(fl.feePct * 100).toFixed(1)}% + {money(fl.feeFixed, view.currency)} to be safe), then what TapStitch charges you (Shopify&apos;s &quot;Cost per item&quot;) and shipping. A product that still has Shopify&apos;s &quot;Charge tax&quot; ticked (new products usually come with it ticked) is marked
+          {' '}<span className="text-orange-300">VAT on</span> and counted as losing {Math.round(fl.vat * 100)}% VAT too: untick it in Shopify (Products → the product → each option → Charge tax) to give it the bigger discount.
           {' '}<span className="text-white">You keep</span> is what&apos;s left for you. A discount is never allowed to make that go below zero: &quot;Max&quot; is the most each item can take,
           and if a sale lowers the price later, supporters&apos; codes drop to the new max by themselves.
         </p>
@@ -192,6 +193,7 @@ export default function SupportersSection({ canConnect }: { canConnect: boolean 
                       <div className="flex items-center gap-3">
                         <div className="w-10 h-10 rounded-lg overflow-hidden bg-white/5 shrink-0">{i.image && <img src={i.image} alt="" className="w-full h-full object-cover" />}</div>
                         <span className="text-white font-medium">{i.title}</span>
+                        {i.taxed && <span className="text-[11px] font-semibold text-orange-300 border border-orange-400/40 rounded-md px-1.5 py-0.5 whitespace-nowrap" title="Charge tax is ticked in Shopify">VAT on</span>}
                       </div>
                     </td>
                     <td className="py-2.5 pr-3 text-gray-300 whitespace-nowrap">{money(i.price, view.currency)}</td>
