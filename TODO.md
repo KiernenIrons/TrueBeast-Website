@@ -14,7 +14,8 @@ Store → Drops & banner → Discord drops → "Make #drops" creates the channel
 ## Small, optional
 
 - Announcements: a "new random reactions every time" option on templates (offered, not asked for yet).
-- Paste the latest `firestore.rules` into the Firebase console. Only needed so admins other than Kiernen can edit giveaways.
+- Paste the latest `firestore.rules` into the Firebase console. Only needed so admins other than Kiernen can edit giveaways and the Toolkit page (Admin → Tools).
+- Add `https://truebeast.io/deck` to the Twitch app's OAuth Redirect URLs (dev.twitch.tv → Your Console → the supporter-perks app), so Deck buttons for clips/markers/chat can sign in to Twitch.
 
 ## Giveaways: maybe later
 
