@@ -405,6 +405,12 @@ const TIER_INFO: [ImageCursor['tier'], string, string][] = [
 const newCursorId = () => 'c' + Array.from(crypto.getRandomValues(new Uint8Array(12)), b => 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'[b % 62]).join('');
 
 /** Big first frame of a cursor; click to set where its tip (hotspot) is. */
+/** The height a cursor really shows at on a normal screen (pixel cursors snap to whole-number scales, see drawImageCursor). */
+function shownSize(c: ImageCursor) {
+  const art = Math.max(c.fw, c.fh), want = c.size / art;
+  if (want < (art <= 48 ? 0.75 : 0.98)) return c.size;
+  return Math.max(1, Math.round(want)) * art;
+}
 function HotspotPicker({ c, onHot }: { c: ImageCursor; onHot: (h: [number, number]) => void }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const k = Math.max(1, Math.floor(128 / Math.max(c.fw, c.fh)));
@@ -517,8 +523,9 @@ function CursorsSection() {
                     <HotspotPicker c={c} onHot={hot => patch(c.id, { hot })} />
                   </div>
                   <label className="block">
-                    <div className="flex justify-between text-xs mb-1"><span className="text-gray-400">Size on the table</span><span className="text-orange-400 font-semibold">{c.size}px</span></div>
+                    <div className="flex justify-between text-xs mb-1"><span className="text-gray-400">Size on the table</span><span className="text-orange-400 font-semibold">{shownSize(c)}px</span></div>
                     <input type="range" min={12} max={96} step={1} value={c.size} onChange={e => patch(c.id, { size: Number(e.target.value) })} className="w-full accent-orange-500" />
+                    {Math.max(c.fw, c.fh) <= 48 && <div className="text-[11px] text-gray-500 mt-1">Pixel cursors jump in whole steps ({Math.max(c.fw, c.fh)}px, {Math.max(c.fw, c.fh) * 2}px…) so every pixel stays sharp.</div>}
                   </label>
                 </div>
               )}

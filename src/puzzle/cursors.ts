@@ -139,8 +139,23 @@ function drawImageCursor(ctx: CanvasRenderingContext2D, c: ImageCursor, size: nu
     x.globalCompositeOperation = 'source-over';
     src = shadeCv; sx = 0;
   }
-  ctx.imageSmoothingEnabled = k < 1; // pixel art stays crisp when it's drawn bigger
-  ctx.drawImage(src, sx, 0, c.fw, c.fh, -c.hot[0] * k, -c.hot[1] * k, c.fw * k, c.fh * k);
+  // Pixel-perfect: draw in real screen pixels at a whole-number scale (1x, 2x, 3x...) so every art pixel comes
+  // out the same size and the outline stays sharp. (At 28px a 24px cursor is 1.17x: some pixels 1 wide, some 2.)
+  const m = ctx.getTransform(), dev = Math.hypot(m.a, m.b) || 1, want = k * dev;
+  // smaller than its art: small pixel art still snaps to 1x down to 0.75 (so a slightly smaller remote cursor stays sharp),
+  // big detailed pictures are scaled down smoothly
+  if (want < (Math.max(c.fw, c.fh) <= 48 ? 0.75 : 0.98)) {
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(src, sx, 0, c.fw, c.fh, -c.hot[0] * k, -c.hot[1] * k, c.fw * k, c.fh * k);
+    return;
+  }
+  let n = Math.max(1, Math.round(want));
+  if (dark && n >= 3) n -= 1; // pressed: one step smaller, still pixel-perfect (at 1x-2x only the darkening shows)
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, Math.round(m.e), Math.round(m.f));
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(src, sx, 0, c.fw, c.fh, -c.hot[0] * n, -c.hot[1] * n, c.fw * n, c.fh * n);
+  ctx.restore();
 }
 
 /** Click state for a cursor: down = held right now; at = when the last press started (performance.now ms). */
@@ -202,6 +217,10 @@ export function drawCursor(ctx: CanvasRenderingContext2D, def: CursorDef, x: num
     }
     ctx.globalAlpha = 1;
   }
+  { // the tip on a whole screen pixel, so edges don't land between pixels and blur
+    const m = ctx.getTransform(), s = Math.hypot(m.a, m.b) || 1;
+    x = Math.round(x * s) / s; y = Math.round(y * s) / s;
+  }
   ctx.translate(x, y);
   // pressed: a ring pops out of the tip, and the cursor squeezes in towards its tip (and darkens) while held
   if (press?.at) {
@@ -214,7 +233,7 @@ export function drawCursor(ctx: CanvasRenderingContext2D, def: CursorDef, x: num
     }
   }
   const down = !!press?.down;
-  if (down) ctx.scale(PRESS_SCALE, PRESS_SCALE);
+  if (down && def.kind !== 'image') ctx.scale(PRESS_SCALE, PRESS_SCALE); // pictures handle it themselves (pixel-perfect)
 
   if (def.kind === 'image' && def.img) {
     drawImageCursor(ctx, def.img, size, time, down);
