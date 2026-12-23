@@ -1,5 +1,8 @@
 # Beast Bot Changelog
 
+## [2026-12-23] - Puzzle sounds: random pitch, natural pitch, EQ, louder volume
+- puzzles.js `cleanSounds`: both kinds of sound accept `vary` (random pitch per play, 0..6 semitones, default 0.35) and `eq` (5 bands of [Hz 20..20000, dB -18..18, Q 0.3..12]); `vol` now goes up to 3 (300%). Samples also keep `tape` (false = natural pitch that keeps the length) and `boost` (1..64, gain the baked WAV was scaled down by).
+
 ## [2026-12-23] - Puzzles: built-in pixel-art cursor set
 - puzzles.js: on first start (no `cursors.json`) installs the 16 cursors in `discord-bot/puzzle-cursors/` (made by `scripts/make-puzzle-cursors.cjs`): Twinkly tree, Present, Snow globe, Candy cane (Christmas); Aurora, Galaxy, Lava, Gold, Rainbow, Neon, Frost, Slime (pick); TrueBeast orange, Snow white, Midnight, Bubblegum (free).
 

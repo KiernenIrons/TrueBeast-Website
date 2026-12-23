@@ -364,7 +364,8 @@ function SoundsSection() {
           setMsg('Getting your sounds ready…');
           const buf = await loadSfx(r.src);
           if (!buf) throw new Error('One of your sound files couldn\'t be read. Pick it again.');
-          sounds[k] = { ...r, bake: await uploadSfx(await bakeSample(buf, r), 'part.wav', t) };
+          const baked = await bakeSample(buf, r);
+          sounds[k] = { ...r, bake: await uploadSfx(baked.blob, 'part.wav', t), boost: baked.boost };
         }
       }
       const r = await api<{ sounds: unknown; library?: SfxFile[] }>('/api/puzzle-sounds', { method: 'PUT', body: { sounds, library: state?.library ?? server?.library ?? [] }, token: t });

@@ -6,14 +6,27 @@
 import { useSyncExternalStore } from 'react';
 import { getSettings } from './settings';
 import { PUZZLE_API } from './api';
+import { pitchShift } from './pitchShift';
 
 export type PuzzleSound = 'pick' | 'drop' | 'snap' | 'frame' | 'sort' | 'chat' | 'party' | 'join';
 export type SynthType = 'wood' | 'pop' | 'click' | 'bubble' | 'chime' | 'horn';
-/** pitch in Hz, length in ms, bright/body/vol 0..1 */
-export interface SynthParams { type: SynthType; pitch: number; length: number; bright: number; body: number; vol: number }
+/** One EQ band: [frequency Hz, gain dB -18..18, width Q 0.3..12]. */
+export type EqBand = [number, number, number];
+/** The EQ: 5 bands; the first is a low shelf (everything below it), the last a high shelf, the rest bells. */
+export type Tone = EqBand[];
+export const EQ_BANDS = 5;
+export const FLAT: Tone = [[90, 0, 0.7], [300, 0, 1], [1200, 0, 1], [4000, 0, 1], [11000, 0, 0.7]];
+export const flatEq = (): Tone => FLAT.map(b => [...b] as EqBand);
+export const bandType = (i: number): BiquadFilterType => i === 0 ? 'lowshelf' : i === EQ_BANDS - 1 ? 'highshelf' : 'peaking';
+/** Shared by both kinds: vol 0..3 (over 1 = louder than the original, softly limited); vary = random pitch per play,
+ *  up to ± that many semitones (0 = always the same); eq = tone. */
+interface Common { vol: number; vary: number; eq: Tone }
+/** pitch in Hz, length in ms, bright/body 0..1 */
+export interface SynthParams extends Common { type: SynthType; pitch: number; length: number; bright: number; body: number }
 /** Part of an uploaded file: src = the original, bake = the rendered WAV players get ('' = not rendered yet);
- *  start (s) and length (ms) are in the original's time; semis = pitch shift (also changes speed); fades in ms. */
-export interface SampleParams { type: 'sample'; src: string; bake: string; start: number; length: number; semis: number; vol: number; fadeIn: number; fadeOut: number }
+ *  start (s) and length (ms) are in the original's time; semis = pitch shift; tape = the old way (pitch also changes
+ *  speed and length), otherwise the length is kept; fades in ms; boost = gain the bake was scaled down by to fit (>= 1). */
+export interface SampleParams extends Common { type: 'sample'; src: string; bake: string; start: number; length: number; semis: number; tape: boolean; fadeIn: number; fadeOut: number; boost: number }
 export type SoundRecipe = SynthParams | SampleParams;
 export const isSample = (r: SoundRecipe): r is SampleParams => r.type === 'sample';
 
@@ -37,7 +50,8 @@ export const SOUND_ACTIONS: [PuzzleSound, string, string][] = [
   ['party', 'Puzzle finished', 'The last piece goes in'],
 ];
 
-const P = (type: SynthType, pitch: number, length: number, bright: number, body: number, vol: number): SynthParams => ({ type, pitch, length, bright, body, vol });
+const VARY = 0.35; // the small default variety (about ±2%), same as before random pitch could be set
+const P = (type: SynthType, pitch: number, length: number, bright: number, body: number, vol: number): SynthParams => ({ type, pitch, length, bright, body, vol, vary: VARY, eq: flatEq() });
 
 /** Ready-made sounds shown on the picker page. */
 export const SOUND_PRESETS: [string, SynthParams][] = [
@@ -75,12 +89,18 @@ export const DEFAULT_SOUNDS: Record<PuzzleSound, SynthParams> = {
 // ── Shared picks (same for every player) ────────────────────────────────────
 const TYPES = new Set(SYNTH_TYPES.map(t => t[0]));
 const clamp = (v: unknown, lo: number, hi: number, d: number) => typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d;
+export const MAX_VOL = 3, MAX_VARY = 6, MAX_EQ = 18;
+export function cleanEq(v: unknown): Tone {
+  const a = Array.isArray(v) ? v : [];
+  return FLAT.map((d, i) => { const b = Array.isArray(a[i]) ? a[i] : []; return [clamp(b[0], 20, 20000, d[0]), clamp(b[1], -MAX_EQ, MAX_EQ, 0), clamp(b[2], 0.3, 12, d[2])] as EqBand; });
+}
 export function cleanParams(raw: unknown, d: SynthParams): SynthParams {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<SynthParams>;
   return {
     type: TYPES.has(r.type as SynthType) ? r.type as SynthType : d.type,
     pitch: clamp(r.pitch, 80, 5000, d.pitch), length: clamp(r.length, 5, 2000, d.length),
-    bright: clamp(r.bright, 0, 1, d.bright), body: clamp(r.body, 0, 1, d.body), vol: clamp(r.vol, 0, 1, d.vol),
+    bright: clamp(r.bright, 0, 1, d.bright), body: clamp(r.body, 0, 1, d.body), vol: clamp(r.vol, 0, MAX_VOL, d.vol),
+    vary: clamp(r.vary, 0, MAX_VARY, d.vary), eq: r.eq ? cleanEq(r.eq) : cleanEq(d.eq),
   };
 }
 const FILE_RE = /^[A-Za-z0-9]{10,20}\.(mp3|wav|ogg|webm|m4a|flac)$/;
@@ -89,7 +109,10 @@ export function cleanSample(raw: Partial<SampleParams>): SampleParams | null {
   return {
     type: 'sample', src: raw.src!, bake: /^[A-Za-z0-9]{10,20}\.wav$/.test(raw.bake || '') ? raw.bake! : '',
     start: clamp(raw.start, 0, 3600, 0), length: clamp(raw.length, 20, 5000, 500), semis: clamp(raw.semis, -24, 24, 0),
-    vol: clamp(raw.vol, 0, 1, 0.8), fadeIn: clamp(raw.fadeIn, 0, 2000, 0), fadeOut: clamp(raw.fadeOut, 0, 2000, 30),
+    vol: clamp(raw.vol, 0, MAX_VOL, 0.8), fadeIn: clamp(raw.fadeIn, 0, 2000, 0), fadeOut: clamp(raw.fadeOut, 0, 2000, 30),
+    vary: clamp(raw.vary, 0, MAX_VARY, VARY), eq: cleanEq(raw.eq), boost: clamp(raw.boost, 1, 64, 1),
+    // sounds saved before natural pitch existed were made the tape way; keep them sounding the same
+    tape: typeof raw.tape === 'boolean' ? raw.tape : raw.vary === undefined,
   };
 }
 export type SoundSet = Record<PuzzleSound, SoundRecipe>;
@@ -126,46 +149,88 @@ export function loadSfx(file: string): Promise<AudioBuffer | null> {
 /** Remember an already-decoded buffer (the admin page after uploading a file). */
 export function putSfx(file: string, buf: AudioBuffer) { buffers.set(file, buf); }
 function readySfx(file: string) { const b = buffers.get(file); return b && !(b instanceof Promise) ? b : null; }
-function preloadBakes(set: SoundSet) { for (const r of Object.values(set)) if (isSample(r) && r.bake) loadSfx(r.bake); }
+function preloadBakes(set: SoundSet) { for (const r of Object.values(set)) if (isSample(r) && r.bake) loadSfx(r.bake).then(() => sampleVariants(r)); }
 
-/** Plays part of an original file with the recipe's trim, pitch and fades into dest at time t. Returns its length (s). */
-export function renderSample(a: BaseAudioContext, buf: AudioBuffer, p: SampleParams, dest: AudioNode, t: number) {
-  const rate = Math.pow(2, p.semis / 12);
+/** The EQ's filters in front of dest; returns the node to connect the sound into (dest itself when flat). */
+export function eqChain(a: BaseAudioContext, eq: Tone, dest: AudioNode): AudioNode {
+  let next = dest;
+  for (let i = eq.length - 1; i >= 0; i--) {
+    const [freq, gain, q] = eq[i];
+    if (Math.abs(gain) < 0.05) continue;
+    const f = a.createBiquadFilter(); f.type = bandType(i); f.frequency.value = freq; f.gain.value = gain; f.Q.value = q;
+    f.connect(next); next = f;
+  }
+  return next;
+}
+
+/** Renders a recipe from the original file: trim, tone, pitch (natural keeps the length) and fades.
+ *  Returns the samples at 44.1 kHz, peak-limited to fit a WAV, and the gain taken off to fit (boost >= 1). */
+export async function renderSampleData(buf: AudioBuffer, p: SampleParams): Promise<{ data: Float32Array; sr: number; boost: number }> {
+  const sr = 44100, rate = p.tape ? Math.pow(2, p.semis / 12) : 1;
   const start = Math.min(p.start, Math.max(0, buf.duration - 0.01));
   const len = Math.min(p.length / 1000, buf.duration - start);
-  const out = len / rate;
-  const src = a.createBufferSource(); src.buffer = buf; src.playbackRate.value = rate;
-  const g = a.createGain();
-  const fi = Math.min(p.fadeIn / 1000, out / 2), fo = Math.min(p.fadeOut / 1000, out / 2);
-  g.gain.setValueAtTime(fi > 0 ? 0 : 1, t);
-  if (fi > 0) g.gain.linearRampToValueAtTime(1, t + fi);
-  g.gain.setValueAtTime(1, t + out - fo);
-  g.gain.linearRampToValueAtTime(fo > 0 ? 0 : 1, t + out);
-  src.connect(g); g.connect(dest);
-  src.start(t, start, len);
-  return out;
+  const n = Math.max(1, Math.ceil((len / rate) * sr));
+  const off = new OfflineAudioContext(1, n, sr);
+  const src = off.createBufferSource(); src.buffer = buf; src.playbackRate.value = rate;
+  src.connect(eqChain(off, p.eq, off.destination)); src.start(0, start, len);
+  let data: Float32Array = (await off.startRendering()).getChannelData(0);
+  if (!p.tape && Math.abs(p.semis) >= 0.01) data = pitchShift(data, sr, p.semis);
+  else data = data.slice();
+  const fi = Math.min(Math.round((p.fadeIn / 1000) * sr), data.length >> 1), fo = Math.min(Math.round((p.fadeOut / 1000) * sr), data.length >> 1);
+  for (let i = 0; i < fi; i++) data[i] *= i / fi;
+  for (let i = 0; i < fo; i++) data[data.length - 1 - i] *= i / fo;
+  let peak = 0; for (let i = 0; i < data.length; i++) { const v = Math.abs(data[i]); if (v > peak) peak = v; }
+  const boost = peak > 0.98 ? peak / 0.98 : 1;
+  if (boost > 1) for (let i = 0; i < data.length; i++) data[i] /= boost;
+  return { data, sr, boost };
 }
-/** Admin preview: plays the recipe straight from the original file. */
-export function previewSample(buf: AudioBuffer, p: SampleParams, vol = 0.9) {
+/** Admin preview: renders the recipe exactly like the bake and plays it (with one random pitch pick). */
+export async function previewSample(buf: AudioBuffer, p: SampleParams, vol = 0.9) {
   const a = ac(); if (!a) return;
-  const out = a.createGain(); out.gain.value = vol * p.vol; out.connect(a.destination);
-  renderSample(a, buf, p, out, a.currentTime + 0.01);
+  const { data, sr, boost } = await renderSampleData(buf, p);
+  let d = data;
+  const v = randSemis(p.vary);
+  if (Math.abs(v) >= 0.05 && !p.tape) d = pitchShift(d, sr, v);
+  const b = a.createBuffer(1, d.length, sr); b.getChannelData(0).set(d);
+  const s = a.createBufferSource(); s.buffer = b;
+  if (p.tape) s.playbackRate.value = Math.pow(2, v / 12);
+  s.connect(outFor(a, vol * p.vol * boost)); s.start(a.currentTime + 0.01);
 }
 /** Renders the recipe into a mono 16-bit WAV (what players download). */
-export async function bakeSample(buf: AudioBuffer, p: SampleParams): Promise<Blob> {
-  const rate = Math.pow(2, p.semis / 12), sr = 44100;
-  const len = Math.min(p.length / 1000, buf.duration - Math.min(p.start, buf.duration)) / rate;
-  const n = Math.max(1, Math.ceil(len * sr));
-  const off = new OfflineAudioContext(1, n, sr);
-  renderSample(off, buf, p, off.destination, 0);
-  const data = (await off.startRendering()).getChannelData(0);
+export async function bakeSample(buf: AudioBuffer, p: SampleParams): Promise<{ blob: Blob; boost: number }> {
+  const { data, sr, boost } = await renderSampleData(buf, p);
+  const n = data.length;
   const wav = new DataView(new ArrayBuffer(44 + n * 2));
   const str = (o: number, s: string) => { for (let i = 0; i < s.length; i++) wav.setUint8(o + i, s.charCodeAt(i)); };
   str(0, 'RIFF'); wav.setUint32(4, 36 + n * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
   wav.setUint32(16, 16, true); wav.setUint16(20, 1, true); wav.setUint16(22, 1, true); wav.setUint32(24, sr, true);
   wav.setUint32(28, sr * 2, true); wav.setUint16(32, 2, true); wav.setUint16(34, 16, true); str(36, 'data'); wav.setUint32(40, n * 2, true);
   for (let i = 0; i < n; i++) { const v = Math.max(-1, Math.min(1, data[i])); wav.setInt16(44 + i * 2, v < 0 ? v * 0x8000 : v * 0x7fff, true); }
-  return new Blob([wav.buffer], { type: 'audio/wav' });
+  return { blob: new Blob([wav.buffer], { type: 'audio/wav' }), boost };
+}
+/** A random pitch offset in semitones within ±vary. */
+const randSemis = (vary: number) => vary > 0 ? (Math.random() * 2 - 1) * vary : 0;
+// Natural-pitch random variety for uploaded sounds: a few copies of the baked clip shifted across ±vary,
+// made once in the background, and one picked at random per play.
+const variants = new Map<string, AudioBuffer[]>();
+const VARIANTS = 7;
+function sampleVariants(p: SampleParams): AudioBuffer[] | null {
+  if (p.tape || p.vary < 0.05 || !p.bake) return null;
+  const key = p.bake + '|' + p.vary, have = variants.get(key);
+  if (have) return have.length ? have : null;
+  const base = readySfx(p.bake); if (!base) return null;
+  const list: AudioBuffer[] = []; variants.set(key, list);
+  const d = base.getChannelData(0);
+  let i = 0;
+  const step = () => { // one copy per tick so a long clip never freezes the page
+    if (i >= VARIANTS) return;
+    const semis = -p.vary + (2 * p.vary * i) / (VARIANTS - 1); i++;
+    const out = pitchShift(d, base.sampleRate, semis);
+    const b = new AudioBuffer({ length: out.length, sampleRate: base.sampleRate, numberOfChannels: 1 }); b.getChannelData(0).set(out);
+    list.push(b); setTimeout(step, 0);
+  };
+  setTimeout(step, 0);
+  return null;
 }
 try { localStorage.removeItem('tb-puzzle-sounds-v2'); } catch { /* old per-browser picks: players no longer choose */ }
 let picks: SoundSet = { ...DEFAULT_SOUNDS };
@@ -194,6 +259,20 @@ export function ac() {
   }
   if (ctx.state === 'suspended') ctx.resume().catch(() => {});
   return ctx;
+}
+let limiter: DynamicsCompressorNode | null = null;
+/** Output gain for one sound. Above 100% it goes through a limiter so louder doesn't mean crackly. */
+function outFor(a: AudioContext, gain: number): GainNode {
+  const g = a.createGain(); g.gain.value = gain;
+  if (gain > 1) {
+    if (!limiter || limiter.context !== a) {
+      limiter = a.createDynamicsCompressor();
+      limiter.threshold.value = -3; limiter.knee.value = 2; limiter.ratio.value = 20; limiter.attack.value = 0.001; limiter.release.value = 0.08;
+      limiter.connect(a.destination);
+    }
+    g.connect(limiter);
+  } else g.connect(a.destination);
+  return g;
 }
 function noise(a: AudioContext) {
   if (!noiseBuf || noiseBuf.sampleRate !== a.sampleRate) {
@@ -303,8 +382,11 @@ export function render(a: AudioContext, p: SynthParams, dest: AudioNode, t: numb
 /** Play a recipe at a volume, ignoring settings (picker page). */
 export function previewSynth(p: SynthParams, vol = 0.8) {
   const a = ac(); if (!a) return;
-  const out = a.createGain(); out.gain.value = vol * p.vol; out.connect(a.destination);
-  render(a, p, out, a.currentTime + 0.005);
+  playSynth(a, p, vol, 0.005);
+}
+function playSynth(a: AudioContext, p: SynthParams, vol: number, at: number) {
+  const out = outFor(a, vol * p.vol);
+  render(a, { ...p, pitch: p.pitch * Math.pow(2, randSemis(p.vary) / 12) }, eqChain(a, p.eq, out), a.currentTime + at);
 }
 
 /** Warms up the audio context; synthesised sounds need no loading. */
@@ -317,14 +399,15 @@ export function playSound(kind: PuzzleSound, mine = true) {
   if (vol <= 0.001) return;
   const a = ac(); if (!a) return;
   const p = picks[kind];
-  if (isSample(p)) { // the baked clip, played as it is (plus the same tiny pitch variety)
-    const buf = p.bake ? readySfx(p.bake) : null;
-    if (!buf) { if (p.bake) loadSfx(p.bake); return; }
-    const out = a.createGain(); out.gain.value = vol * p.vol; out.connect(a.destination);
-    const s = a.createBufferSource(); s.buffer = buf; s.playbackRate.value = 1 + (Math.random() - 0.5) * 0.04;
-    s.connect(out); s.start(a.currentTime + 0.004);
+  if (isSample(p)) { // the baked clip (tone and pitch are baked in), plus random pitch
+    const base = p.bake ? readySfx(p.bake) : null;
+    if (!base) { if (p.bake) loadSfx(p.bake); return; }
+    const vars = sampleVariants(p);
+    const s = a.createBufferSource();
+    s.buffer = vars ? vars[Math.floor(Math.random() * vars.length)] : base;
+    if (p.tape) s.playbackRate.value = Math.pow(2, randSemis(p.vary) / 12);
+    s.connect(outFor(a, vol * p.vol * p.boost)); s.start(a.currentTime + 0.004);
     return;
   }
-  const out = a.createGain(); out.gain.value = vol * p.vol; out.connect(a.destination);
-  render(a, { ...p, pitch: p.pitch * (1 + (Math.random() - 0.5) * 0.04) }, out, a.currentTime + 0.004); // tiny pitch variety
+  playSynth(a, p, vol, 0.004);
 }

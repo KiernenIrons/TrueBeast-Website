@@ -641,6 +641,12 @@ async function sweepGalleryFiles() {
 const SOUND_TYPES = ['wood', 'pop', 'click', 'bubble', 'chime', 'horn'];
 const SOUND_KINDS = ['pick', 'drop', 'snap', 'frame', 'sort', 'chat', 'party', 'join'];
 const SFX_NAME = /^[A-Za-z0-9]{10,20}\.(?:mp3|wav|ogg|webm|m4a|flac)$/;
+// random pitch (± semitones per play) and the EQ (5 bands of [Hz, dB, Q]), shared by both kinds of sound
+function soundExtras(r) {
+    const eq = Array.isArray(r.eq) ? r.eq : [];
+    const flat = [[90, 0.7], [300, 1], [1200, 1], [4000, 1], [11000, 0.7]];
+    return { vary: clamp(num(r.vary, 0.35), 0, 6), eq: flat.map(([f, q], i) => { const b = Array.isArray(eq[i]) ? eq[i] : []; return [clamp(num(b[0], f), 20, 20000), clamp(num(b[1]), -18, 18), clamp(num(b[2], q), 0.3, 12)]; }) };
+}
 function cleanSounds(s) {
     if (!s || typeof s !== 'object') return null;
     const out = {};
@@ -648,11 +654,11 @@ function cleanSounds(s) {
         const r = s[k]; if (!r) continue;
         if (r.type === 'sample') { // part of an uploaded file
             if (!SFX_NAME.test(r.src || '') || !/^[A-Za-z0-9]{10,20}\.wav$/.test(r.bake || '')) continue;
-            out[k] = { type: 'sample', src: r.src, bake: r.bake, start: clamp(num(r.start), 0, 3600), length: clamp(num(r.length, 500), 20, 5000), semis: clamp(num(r.semis), -24, 24), vol: clamp(num(r.vol, 0.8), 0, 1), fadeIn: clamp(num(r.fadeIn), 0, 2000), fadeOut: clamp(num(r.fadeOut, 30), 0, 2000) };
+            out[k] = { type: 'sample', src: r.src, bake: r.bake, start: clamp(num(r.start), 0, 3600), length: clamp(num(r.length, 500), 20, 5000), semis: clamp(num(r.semis), -24, 24), vol: clamp(num(r.vol, 0.8), 0, 3), fadeIn: clamp(num(r.fadeIn), 0, 2000), fadeOut: clamp(num(r.fadeOut, 30), 0, 2000), ...soundExtras(r), tape: r.tape === true, boost: clamp(num(r.boost, 1), 1, 64) };
             continue;
         }
         if (!SOUND_TYPES.includes(r.type)) continue;
-        out[k] = { type: r.type, pitch: clamp(num(r.pitch, 600), 80, 5000), length: clamp(num(r.length, 60), 5, 2000), bright: clamp(num(r.bright, 0.5), 0, 1), body: clamp(num(r.body, 0.5), 0, 1), vol: clamp(num(r.vol, 0.7), 0, 1) };
+        out[k] = { type: r.type, pitch: clamp(num(r.pitch, 600), 80, 5000), length: clamp(num(r.length, 60), 5, 2000), bright: clamp(num(r.bright, 0.5), 0, 1), body: clamp(num(r.body, 0.5), 0, 1), vol: clamp(num(r.vol, 0.7), 0, 3), ...soundExtras(r) };
     }
     return out;
 }
