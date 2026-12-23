@@ -3,7 +3,7 @@
 import { PUZZLE_WS, apiUrl, clientId } from './api';
 import { buildPiecePaths, padFor, rotV, isEdgePiece } from './geometry';
 import { getSettings, getProfile, setAccountUnlock, toAccountUnlock, type MouseButton, type Modifier, type KeyAction, type PuzzleSettings } from './settings';
-import { cursorDef, drawCursor, loadCursorList, onCursorsChange, setCursorList, type TrailPoint } from './cursors';
+import { cursorDef, drawCursor, loadCursorList, onCursorsChange, setCursorList, type PressState, type TrailPoint } from './cursors';
 import { playSound, setSharedSounds } from './sound';
 import { GifPlayer, type AnimInfo } from './gifPlayer';
 
@@ -21,6 +21,8 @@ export interface Player {
   pid: number; name: string; color: string; cursor: string; owner: boolean; verified: boolean;
   x: number; y: number; dx: number; dy: number; last: number; trail: TrailPoint[];
   bubble?: { text: string; until: number };
+  /** pressed look while they hold a piece (set by the renderer) */
+  press?: PressState;
 }
 export interface ChatMsg { id: string; p?: number; n?: string; col?: string; text: string; ts: number; sys?: boolean; v?: number }
 export interface StatRow { name: string; color: string; c: number }
@@ -1389,6 +1391,8 @@ export class PuzzleEngine {
     const autoSize = Math.max(0.5, Math.min(1, 0.45 + this.cam.zoom * 0.9));
     const size = (overlay ? 1.2 : 1) * (s.players.sizeMode === 'auto' && !overlay ? autoSize : s.players.size);
     if (showCursors) {
+      const holders = new Set<number>();
+      for (const g of this.groups.values()) if (g.held && !g.pocket) holders.add(g.held); // pocketed pieces don't count
       for (const p of this.players.values()) {
         if (p.pid === myPid) continue;
         if (!p.last && p.x === meta.w / 2 && p.y === meta.h / 2) continue; // hasn't moved yet
@@ -1399,7 +1403,11 @@ export class PuzzleEngine {
         if (!overlay && s.players.opacityMode === 'dynamic') alpha *= idle < 2500 ? 1 : Math.max(0.3, 1 - (idle - 2500) / 3000);
         ctx.globalAlpha = alpha;
         const trail = p.trail.map(q => { const [a, b] = this.worldToScreen(q.x, q.y); return { x: a, y: b, t: q.t }; });
-        drawCursor(ctx, cursorDef(p.cursor), sx, sy, size, now, p.color, trail);
+        // holding a piece = their mouse button is down: show the pressed cursor (with a ring when it starts)
+        const press = p.press || (p.press = { down: false, at: 0 }), holding = holders.has(p.pid);
+        if (holding && !press.down) press.at = now;
+        press.down = holding;
+        drawCursor(ctx, cursorDef(p.cursor), sx, sy, size, now, p.color, trail, false, press);
         const pocketN = [...this.groups.values()].filter(g => g.pocket && g.held === p.pid).length;
         if (showNames && (overlay || s.players.usernames === 'always' || idle < 2500)) this.drawLabel(ctx, p.name + (pocketN ? `  +${pocketN}` : ''), p.color, sx + 14 * size, sy + 22 * size);
         if (p.bubble && p.bubble.until > now && (overlay || s.players.chatBubbles)) this.drawBubble(ctx, p.bubble.text, sx, sy - 10, Math.min(1, (p.bubble.until - now) / 600));

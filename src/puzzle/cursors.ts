@@ -120,15 +120,35 @@ function frameAt(c: ImageCursor, t: number) {
   for (let i = 0; i < c.frames; i++) { k -= c.delays[i] || 100; if (k < 0) return i; }
   return 0;
 }
-/** Draw an uploaded cursor with its hotspot at (0, 0) of an already-translated context. */
-function drawImageCursor(ctx: CanvasRenderingContext2D, c: ImageCursor, size: number, t: number) {
+// scratch canvas for the darker "pressed" copy of an uploaded cursor's frame
+let shadeCv: HTMLCanvasElement | null = null;
+/** Draw an uploaded cursor with its hotspot at (0, 0) of an already-translated context; dark = the pressed look. */
+function drawImageCursor(ctx: CanvasRenderingContext2D, c: ImageCursor, size: number, t: number, dark = false) {
   const im = cursorImage(c);
   const k = (c.size * size) / Math.max(c.fw, c.fh);
   if (!im) { arrowPath(ctx, size * 1.15); ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.fill(); return; }
   const f = frameAt(c, t);
+  let src: CanvasImageSource = im, sx = f * c.fw;
+  if (dark) { // the frame with a dark wash over its own pixels only
+    if (!shadeCv) shadeCv = document.createElement('canvas');
+    if (shadeCv.width < c.fw || shadeCv.height < c.fh) { shadeCv.width = Math.max(shadeCv.width, c.fw); shadeCv.height = Math.max(shadeCv.height, c.fh); }
+    const x = shadeCv.getContext('2d')!;
+    x.clearRect(0, 0, c.fw, c.fh); x.globalCompositeOperation = 'source-over';
+    x.drawImage(im, sx, 0, c.fw, c.fh, 0, 0, c.fw, c.fh);
+    x.globalCompositeOperation = 'source-atop'; x.fillStyle = 'rgba(0,0,0,0.28)'; x.fillRect(0, 0, c.fw, c.fh);
+    x.globalCompositeOperation = 'source-over';
+    src = shadeCv; sx = 0;
+  }
   ctx.imageSmoothingEnabled = k < 1; // pixel art stays crisp when it's drawn bigger
-  ctx.drawImage(im, f * c.fw, 0, c.fw, c.fh, -c.hot[0] * k, -c.hot[1] * k, c.fw * k, c.fh * k);
+  ctx.drawImage(src, sx, 0, c.fw, c.fh, -c.hot[0] * k, -c.hot[1] * k, c.fw * k, c.fh * k);
 }
+
+/** Click state for a cursor: down = held right now; at = when the last press started (performance.now ms). */
+export interface PressState { down: boolean; at: number }
+/** How long the little ring at the tip lasts after a press (ms). */
+export const PRESS_RING_MS = 320;
+/** Size a cursor shrinks to while pressed, towards its tip. */
+const PRESS_SCALE = 0.84;
 
 // Emoji and logo images are rendered once into small canvases
 const glyphCache = new Map<string, HTMLCanvasElement>();
@@ -169,7 +189,7 @@ export interface TrailPoint { x: number; y: number; t: number }
  * Draws a cursor with its hotspot at (x, y), in CSS pixels on an already-scaled context.
  * size 1 ≈ a normal 20px system cursor. t = ms timestamp for animations.
  */
-export function drawCursor(ctx: CanvasRenderingContext2D, def: CursorDef, x: number, y: number, size: number, t: number, color: string, trail?: TrailPoint[], still = false) {
+export function drawCursor(ctx: CanvasRenderingContext2D, def: CursorDef, x: number, y: number, size: number, t: number, color: string, trail?: TrailPoint[], still = false, press?: PressState) {
   const time = still ? 0 : t;
   ctx.save();
   if ((def.anim === 'comet') && trail && trail.length > 1) {
@@ -183,9 +203,21 @@ export function drawCursor(ctx: CanvasRenderingContext2D, def: CursorDef, x: num
     ctx.globalAlpha = 1;
   }
   ctx.translate(x, y);
+  // pressed: a ring pops out of the tip, and the cursor squeezes in towards its tip (and darkens) while held
+  if (press?.at) {
+    const k = (t - press.at) / PRESS_RING_MS;
+    if (k >= 0 && k < 1) {
+      const a = ctx.globalAlpha;
+      ctx.globalAlpha = a * (1 - k) * 0.9; ctx.lineWidth = 2 * size * (1 - k * 0.5); ctx.strokeStyle = color;
+      ctx.beginPath(); ctx.arc(0, 0, (3 + 11 * Math.sqrt(k)) * size, 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha = a;
+    }
+  }
+  const down = !!press?.down;
+  if (down) ctx.scale(PRESS_SCALE, PRESS_SCALE);
 
   if (def.kind === 'image' && def.img) {
-    drawImageCursor(ctx, def.img, size, time);
+    drawImageCursor(ctx, def.img, size, time, down);
     ctx.restore();
     return;
   }

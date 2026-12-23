@@ -69,7 +69,7 @@ function makeCursor({ file, frames, delay, body, paint, extra, dark = '#1c1020',
 const A = arrowMask();
 const inArrow = (x, y) => at(A, x, y) && !edge(A, x, y);
 const list = [];
-const add = (id, name, tier, spec) => list.push({ id, name, tier, size: 40, hidden: false, ...makeCursor(spec) });
+const add = (id, name, tier, spec) => list.push({ id, name, tier, size: 28, hidden: false, ...makeCursor(spec) });
 
 // ── Christmas ───────────────────────────────────────────────────────────────
 { // tree with twinkling lights

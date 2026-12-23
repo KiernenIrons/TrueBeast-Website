@@ -404,6 +404,7 @@ async function partyReact(msg) {
 
 // ── Latest update notes (shown via /bot-updates) ─────────────────────────────
 const UPDATE_NOTES = [
+    { name: '🖱️ Puzzle cursors: smaller, and they click', value: 'The puzzle cursors are a more normal size now, and they squish in with a little ring at the tip when you click, so you (and everyone else) can see when someone grabs a piece.' },
     { name: '🎵 Better puzzle sound tools', value: 'Puzzle sounds can now change pitch a little every time they play, so they don\'t sound like the same click on repeat, and they can be shaped with an EQ and made louder. New sounds tuned with these are on the way.' },
     { name: '🎄 New puzzle cursors + a free Christmas one', value: '16 brand-new pixel cursors for the puzzles, lots of them animated (aurora, lava, neon, galaxy…). Signed in on truebeast.io? Claim a free Christmas cursor (twinkly tree, present, snow globe or candy cane) until January 6, it\'s yours to keep. You keep any cursor you picked before, and your picks were given back to spend on the new ones.' },
     { name: '🛡️ Fewer false spam alarms', value: 'Sharing the same link in two channels no longer gets you flagged for spam. When the spam filter does act, the mod log now shows exactly which messages set it off or were deleted.' },

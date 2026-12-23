@@ -1,7 +1,7 @@
 // Draws your own custom cursor on a see-through layer above everything in the puzzle room
 // (board, chat, panels, modals), and hides the normal mouse pointer while you're in the room.
 import { useEffect, useRef } from 'react';
-import { cursorDef, drawCursor, type TrailPoint } from '@/puzzle/cursors';
+import { cursorDef, drawCursor, PRESS_RING_MS, type PressState, type TrailPoint } from '@/puzzle/cursors';
 import { getProfile, getSettings } from '@/puzzle/settings';
 import type { PuzzleEngine } from '@/puzzle/engine';
 
@@ -18,6 +18,9 @@ export default function OwnCursor({ engine }: { engine: PuzzleEngine | null }) {
     const root = document.documentElement;
     const style = document.createElement('style'); style.textContent = HIDE_CSS; document.head.appendChild(style);
     let dpr = 1, raf = 0, dirty = true, inside = false, touch = false;
+    const press: PressState = { down: false, at: 0 };
+    const down = (e: PointerEvent) => { move(e); if (e.button === 0) { press.down = true; press.at = performance.now(); } };
+    const up = () => { if (press.down) { press.down = false; dirty = true; } };
     const pos = { x: -100, y: -100 };
     const trail: TrailPoint[] = [];
     const resize = () => {
@@ -44,7 +47,7 @@ export default function OwnCursor({ engine }: { engine: PuzzleEngine | null }) {
       const hidden = !on || !inside || (!!eng?.dragging && s.a11y.hideCursorDrag);
       const key = `${p.cursor}|${p.color}|${hidden}`;
       if (key !== lastKey) { lastKey = key; dirty = true; }
-      if (!dirty && !(def.animated && !hidden)) return;
+      if (!dirty && !(def.animated && !hidden) && !(t - press.at < PRESS_RING_MS)) return;
       dirty = false;
       // clear in raw canvas pixels: clearing after the dpr transform missed the right/bottom
       // when the browser is zoomed out (dpr < 1) and left a trail of old cursors there
@@ -52,19 +55,25 @@ export default function OwnCursor({ engine }: { engine: PuzzleEngine | null }) {
       ctx.clearRect(0, 0, cv.width, cv.height);
       if (hidden) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      drawCursor(ctx, def, pos.x, pos.y, 1, t, p.color, trail);
+      drawCursor(ctx, def, pos.x, pos.y, 1, t, p.color, trail, false, press);
     };
     resize();
     window.addEventListener('resize', resize);
     window.addEventListener('pointermove', move, { passive: true });
-    window.addEventListener('pointerdown', move, { passive: true });
+    window.addEventListener('pointerdown', down, { passive: true });
+    window.addEventListener('pointerup', up, { passive: true });
+    window.addEventListener('pointercancel', up, { passive: true });
+    window.addEventListener('blur', up);
     document.addEventListener('mouseout', leave);
     raf = requestAnimationFrame(frame);
     return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', resize);
       window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerdown', move);
+      window.removeEventListener('pointerdown', down);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      window.removeEventListener('blur', up);
       document.removeEventListener('mouseout', leave);
       root.classList.remove('tb-own-cursor');
       style.remove();

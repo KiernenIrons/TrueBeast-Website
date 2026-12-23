@@ -1,5 +1,9 @@
 # Beast Bot Changelog
 
+## [2026-12-23] - Puzzle cursors: smaller, pressed look
+- Built-in cursor set (`puzzle-cursors/cursors.json`) now size 28 instead of 40; the live `/data/puzzles/cursors.json` was changed the same way.
+- Site: cursors squeeze towards the tip, darken and pop a ring when clicked (other players' while they hold a piece).
+
 ## [2026-12-23] - Puzzle sounds: random pitch, natural pitch, EQ, louder volume
 - puzzles.js `cleanSounds`: both kinds of sound accept `vary` (random pitch per play, 0..6 semitones, default 0.35) and `eq` (5 bands of [Hz 20..20000, dB -18..18, Q 0.3..12]); `vol` now goes up to 3 (300%). Samples also keep `tape` (false = natural pitch that keeps the length) and `boost` (1..64, gain the baked WAV was scaled down by).
 

@@ -453,7 +453,7 @@ function CursorsSection() {
       try {
         const strip = toStrip(await readCursorFile(f));
         const { file } = await api<{ file: string }>('/api/puzzle-cursors/upload', { method: 'POST', body: { data: strip.data }, token: await token() });
-        added.push({ id: newCursorId(), name: f.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').slice(0, 40), file, fw: strip.fw, fh: strip.fh, frames: strip.frames, delays: strip.delays, hot: strip.hot, size: Math.min(48, Math.max(24, strip.fh)), tier: 'pick', hidden: false });
+        added.push({ id: newCursorId(), name: f.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').slice(0, 40), file, fw: strip.fw, fh: strip.fh, frames: strip.frames, delays: strip.delays, hot: strip.hot, size: Math.min(32, Math.max(20, strip.fh)), tier: 'pick', hidden: false });
       } catch (e) { setErr(`${f.name}: ${(e as Error).message}`); }
     }
     if (added.length) { setDraft(d => [...(d || []), ...added]); setMsg(`Added ${added.length} cursor${added.length > 1 ? 's' : ''}. Check each one's tip, then save.`); setOpen(added[0].id); }
