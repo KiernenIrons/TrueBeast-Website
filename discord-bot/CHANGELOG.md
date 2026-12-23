@@ -1,5 +1,8 @@
 # Beast Bot Changelog
 
+## [2026-12-23] - Puzzles: built-in pixel-art cursor set
+- puzzles.js: on first start (no `cursors.json`) installs the 16 cursors in `discord-bot/puzzle-cursors/` (made by `scripts/make-puzzle-cursors.cjs`): Twinkly tree, Present, Snow globe, Candy cane (Christmas); Aurora, Galaxy, Lava, Gold, Rainbow, Neon, Frost, Slime (pick); TrueBeast orange, Snow white, Midnight, Bubblegum (free).
+
 ## [2026-12-23] - Puzzles: uploaded cursors, Christmas cursor, uploaded sounds
 - puzzles.js cursors: the list is now uploaded pictures (`cursors.json`, PNG frame strips in `/data/puzzles/cursors`; `GET/PUT /api/puzzle-cursors`, `POST /api/puzzle-cursors/upload`, files at `/api/puzzles/cursors/<file>.png`), tiers free / pick / christmas, pushed live to open rooms (`t: 'cursors'`). The old drawn cursors are legacy: free ones still allowed, picked ones kept.
 - One-time refund (`cursor-refund-2026.done`): each account's old picked cursors move to `kept` and their picks are free again. `unlockView` adds `spent`, `kept`, `xmas`.

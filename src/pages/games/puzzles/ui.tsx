@@ -227,8 +227,8 @@ export function ProfileEditor({ onChange, compact }: { onChange?: () => void; co
   const uploaded = imageCursors().filter(c => !c.img!.hidden || profile.unlocked.includes(c.id));
   const legacyOn = !uploaded.some(c => c.tier !== 'christmas');
   const classic = LEGACY_CURSORS.filter(c => c.id === 'arrow');
-  const christmas = uploaded.filter(c => c.tier === 'christmas' && (profile.xmasOpen || allowed(c)));
-  const current = [...classic, ...uploaded.filter(c => c.tier !== 'christmas')];
+  const christmas = uploaded.filter(c => c.tier === 'christmas' && (xmasOffered() || allowed(c)));
+  const current = [...classic, ...uploaded.filter(c => c.tier === 'free'), ...uploaded.filter(c => c.tier === 'pick')];
   const older = LEGACY_CURSORS.filter(c => c.id !== 'arrow' && (profile.allCursors || profile.kept.includes(c.id) || profile.unlocked.includes(c.id) || profile.cursor === c.id));
   const nextXmas = new Date(xmasWindow().from || Date.now()).getFullYear();
   const grid = (list: CursorDef[]) => (

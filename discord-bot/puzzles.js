@@ -583,7 +583,19 @@ async function loadAdminData() {
     try { gallery = JSON.parse(await fsp.readFile(GALLERY_FILE, 'utf8')); } catch { gallery = null; }
     try { puzzleSounds = JSON.parse(await fsp.readFile(SOUNDS_FILE, 'utf8')); } catch { puzzleSounds = null; }
     try { sfxLibrary = JSON.parse(await fsp.readFile(SFX_FILE, 'utf8')); } catch { sfxLibrary = []; }
-    try { cursorList = JSON.parse(await fsp.readFile(CURSORS_FILE, 'utf8')); } catch { cursorList = []; }
+    try { cursorList = JSON.parse(await fsp.readFile(CURSORS_FILE, 'utf8')); }
+    catch (e) {
+        cursorList = [];
+        if (e.code === 'ENOENT') { // first start: install TrueBeast's own cursor set (scripts/make-puzzle-cursors.cjs)
+            try {
+                const seedDir = path.join(__dirname, 'puzzle-cursors');
+                const seed = cleanCursors(JSON.parse(await fsp.readFile(path.join(seedDir, 'cursors.json'), 'utf8'))) || [];
+                for (const c of seed) await fsp.copyFile(path.join(seedDir, c.file), path.join(CURSOR_DIR, c.file));
+                cursorList = seed; await writeJson(CURSORS_FILE, seed);
+                console.log(`[Puzzles] Installed ${seed.length} built-in cursors`);
+            } catch (err) { console.error('[Puzzles] cursor seed failed:', err.message); }
+        }
+    }
 }
 async function writeJson(file, data) { await fsp.writeFile(file + '.tmp', JSON.stringify(data)); await fsp.rename(file + '.tmp', file); }
 

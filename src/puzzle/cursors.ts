@@ -126,7 +126,7 @@ function drawImageCursor(ctx: CanvasRenderingContext2D, c: ImageCursor, size: nu
   const k = (c.size * size) / Math.max(c.fw, c.fh);
   if (!im) { arrowPath(ctx, size * 1.15); ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.fill(); return; }
   const f = frameAt(c, t);
-  ctx.imageSmoothingEnabled = k < 1.5 || k % 1 > 0.15; // keep pixel art crisp when it scales up cleanly
+  ctx.imageSmoothingEnabled = k < 1; // pixel art stays crisp when it's drawn bigger
   ctx.drawImage(im, f * c.fw, 0, c.fw, c.fh, -c.hot[0] * k, -c.hot[1] * k, c.fw * k, c.fh * k);
 }
 

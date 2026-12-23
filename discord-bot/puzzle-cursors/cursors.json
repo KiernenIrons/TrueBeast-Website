@@ -1,0 +1,394 @@
+[
+ {
+  "id": "cTreeLights01",
+  "name": "Twinkly tree",
+  "tier": "christmas",
+  "size": 40,
+  "hidden": false,
+  "file": "TreeLights01.png",
+  "fw": 24,
+  "fh": 24,
+  "frames": 6,
+  "delays": [
+   260,
+   260,
+   260,
+   260,
+   260,
+   260
+  ],
+  "hot": [
+   2,
+   2
+  ]
+ },
+ {
+  "id": "cPresent0001",
+  "name": "Present",
+  "tier": "christmas",
+  "size": 40,
+  "hidden": false,
+  "file": "Present0001.png",
+  "fw": 24,
+  "fh": 24,
+  "frames": 4,
+  "delays": [
+   300,
+   300,
+   300,
+   300
+  ],
+  "hot": [
+   2,
+   2
+  ]
+ },
+ {
+  "id": "cSnowGlobe01",
+  "name": "Snow globe",
+  "tier": "christmas",
+  "size": 40,
+  "hidden": false,
+  "file": "SnowGlobe01.png",
+  "fw": 24,
+  "fh": 24,
+  "frames": 12,
+  "delays": [
+   140,
+   140,
+   140,
+   140,
+   140,
+   140,
+   140,
+   140,
+   140,
+   140,
+   140,
+   140
+  ],
+  "hot": [
+   2,
+   2
+  ]
+ },
+ {
+  "id": "cCandyCane01",
+  "name": "Candy cane",
+  "tier": "christmas",
+  "size": 40,
+  "hidden": false,
+  "file": "CandyCane01.png",
+  "fw": 24,
+  "fh": 24,
+  "frames": 6,
+  "delays": [
+   110,
+   110,
+   110,
+   110,
+   110,
+   110
+  ],
+  "hot": [
+   2,
+   2
+  ]
+ },
+ {
+  "id": "cAurora00001",
+  "name": "Aurora",
+  "tier": "pick",
+  "size": 40,
+  "hidden": false,
+  "file": "Aurora00001.png",
+  "fw": 24,
+  "fh": 24,
+  "frames": 12,
+  "delays": [
+   110,
+   110,
+   110,
+   110,
+   110,
+   110,
+   110,
+   110,
+   110,
+   110,
+   110,
+   110
+  ],
+  "hot": [
+   2,
+   2
+  ]
+ },
+ {
+  "id": "cGalaxy00001",
+  "name": "Galaxy",
+  "tier": "pick",
+  "size": 40,
+  "hidden": false,
+  "file": "Galaxy00001.png",
+  "fw": 24,
+  "fh": 24,
+  "frames": 8,
+  "delays": [
+   150,
+   150,
+   150,
+   150,
+   150,
+   150,
+   150,
+   150
+  ],
+  "hot": [
+   2,
+   2
+  ]
+ },
+ {
+  "id": "cLava0000001",
+  "name": "Lava",
+  "tier": "pick",
+  "size": 40,
+  "hidden": false,
+  "file": "Lava0000001.png",
+  "fw": 24,
+  "fh": 24,
+  "frames": 10,
+  "delays": [
+   110,
+   110,
+   110,
+   110,
+   110,
+   110,
+   110,
+   110,
+   110,
+   110
+  ],
+  "hot": [
+   2,
+   2
+  ]
+ },
+ {
+  "id": "cGoldShine01",
+  "name": "Gold",
+  "tier": "pick",
+  "size": 40,
+  "hidden": false,
+  "file": "GoldShine01.png",
+  "fw": 24,
+  "fh": 24,
+  "frames": 16,
+  "delays": [
+   55,
+   55,
+   55,
+   55,
+   55,
+   55,
+   55,
+   55,
+   55,
+   55,
+   55,
+   55,
+   400,
+   400,
+   400,
+   400
+  ],
+  "hot": [
+   2,
+   2
+  ]
+ },
+ {
+  "id": "cRainbow0001",
+  "name": "Rainbow",
+  "tier": "pick",
+  "size": 40,
+  "hidden": false,
+  "file": "Rainbow0001.png",
+  "fw": 24,
+  "fh": 24,
+  "frames": 12,
+  "delays": [
+   80,
+   80,
+   80,
+   80,
+   80,
+   80,
+   80,
+   80,
+   80,
+   80,
+   80,
+   80
+  ],
+  "hot": [
+   2,
+   2
+  ]
+ },
+ {
+  "id": "cNeon0000001",
+  "name": "Neon",
+  "tier": "pick",
+  "size": 40,
+  "hidden": false,
+  "file": "Neon0000001.png",
+  "fw": 24,
+  "fh": 24,
+  "frames": 12,
+  "delays": [
+   90,
+   90,
+   90,
+   90,
+   90,
+   90,
+   90,
+   90,
+   90,
+   90,
+   90,
+   90
+  ],
+  "hot": [
+   2,
+   2
+  ]
+ },
+ {
+  "id": "cFrost000001",
+  "name": "Frost",
+  "tier": "pick",
+  "size": 40,
+  "hidden": false,
+  "file": "Frost000001.png",
+  "fw": 24,
+  "fh": 24,
+  "frames": 8,
+  "delays": [
+   170,
+   170,
+   170,
+   170,
+   170,
+   170,
+   170,
+   170
+  ],
+  "hot": [
+   2,
+   2
+  ]
+ },
+ {
+  "id": "cSlime000001",
+  "name": "Slime",
+  "tier": "pick",
+  "size": 40,
+  "hidden": false,
+  "file": "Slime000001.png",
+  "fw": 24,
+  "fh": 24,
+  "frames": 10,
+  "delays": [
+   120,
+   120,
+   120,
+   120,
+   120,
+   120,
+   120,
+   120,
+   120,
+   120
+  ],
+  "hot": [
+   2,
+   2
+  ]
+ },
+ {
+  "id": "cTBOrange001",
+  "name": "TrueBeast orange",
+  "tier": "free",
+  "size": 40,
+  "hidden": false,
+  "file": "TBOrange001.png",
+  "fw": 24,
+  "fh": 24,
+  "frames": 1,
+  "delays": [
+   100
+  ],
+  "hot": [
+   2,
+   2
+  ]
+ },
+ {
+  "id": "cSnowWhite01",
+  "name": "Snow white",
+  "tier": "free",
+  "size": 40,
+  "hidden": false,
+  "file": "SnowWhite01.png",
+  "fw": 24,
+  "fh": 24,
+  "frames": 1,
+  "delays": [
+   100
+  ],
+  "hot": [
+   2,
+   2
+  ]
+ },
+ {
+  "id": "cMidnight001",
+  "name": "Midnight",
+  "tier": "free",
+  "size": 40,
+  "hidden": false,
+  "file": "Midnight001.png",
+  "fw": 24,
+  "fh": 24,
+  "frames": 1,
+  "delays": [
+   100
+  ],
+  "hot": [
+   2,
+   2
+  ]
+ },
+ {
+  "id": "cBubblegum01",
+  "name": "Bubblegum",
+  "tier": "free",
+  "size": 40,
+  "hidden": false,
+  "file": "Bubblegum01.png",
+  "fw": 24,
+  "fh": 24,
+  "frames": 1,
+  "delays": [
+   100
+  ],
+  "hot": [
+   2,
+   2
+  ]
+ }
+]
