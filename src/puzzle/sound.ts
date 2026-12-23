@@ -8,7 +8,7 @@ import { getSettings } from './settings';
 import { PUZZLE_API } from './api';
 import { pitchShift } from './pitchShift';
 
-export type PuzzleSound = 'pick' | 'drop' | 'snap' | 'frame' | 'sort' | 'chat' | 'party' | 'join';
+export type PuzzleSound = 'pick' | 'drop' | 'snap' | 'frame' | 'border' | 'sort' | 'chat' | 'party' | 'join';
 export type SynthType = 'wood' | 'pop' | 'click' | 'bubble' | 'chime' | 'horn';
 /** One EQ band: [frequency Hz, gain dB -18..18, width Q 0.3..12]. */
 export type EqBand = [number, number, number];
@@ -44,6 +44,7 @@ export const SOUND_ACTIONS: [PuzzleSound, string, string][] = [
   ['drop', 'Put a piece down', 'You let go and nothing joins'],
   ['snap', 'Pieces join', 'Two pieces click together'],
   ['frame', 'Locks into the frame', 'A piece lands in its final spot'],
+  ['border', 'Border finished', 'The last edge piece goes in (a light runs round the border)'],
   ['sort', 'Sort or shuffle', 'Someone sorts or shuffles the pieces'],
   ['chat', 'Chat message', 'Someone sends a message'],
   ['join', 'Player joins', 'Someone joins the table'],
@@ -80,6 +81,7 @@ export const DEFAULT_SOUNDS: Record<PuzzleSound, SynthParams> = {
   drop: P('wood', 760, 55, 0.35, 0.5, 0.55),
   snap: P('pop', 620, 90, 0.55, 0.7, 0.9),
   frame: P('pop', 880, 110, 0.7, 0.7, 1),
+  border: P('chime', 1760, 700, 0.75, 0.45, 0.6),
   sort: P('wood', 520, 160, 0.3, 0.75, 0.6),
   chat: P('bubble', 700, 120, 0.4, 0.5, 0.6),
   join: P('chime', 1320, 350, 0.4, 0.5, 0.5),

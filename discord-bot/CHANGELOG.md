@@ -1,5 +1,8 @@
 # Beast Bot Changelog
 
+## [2026-12-23] - Puzzles: "border done" light + sound
+- puzzles.js: new sound action `border` (`SOUND_KINDS`), played when the last edge piece goes in. Site: a light runs round the finished border, then it flashes.
+
 ## [2026-12-23] - Puzzle cursors: smaller, pressed look
 - Built-in cursor set (`puzzle-cursors/cursors.json`) now size 28 instead of 40; the live `/data/puzzles/cursors.json` was changed the same way.
 - Site: cursors squeeze towards the tip, darken and pop a ring when clicked (other players' while they hold a piece).

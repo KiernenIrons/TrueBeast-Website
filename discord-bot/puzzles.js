@@ -639,7 +639,7 @@ async function sweepGalleryFiles() {
     }
 }
 const SOUND_TYPES = ['wood', 'pop', 'click', 'bubble', 'chime', 'horn'];
-const SOUND_KINDS = ['pick', 'drop', 'snap', 'frame', 'sort', 'chat', 'party', 'join'];
+const SOUND_KINDS = ['pick', 'drop', 'snap', 'frame', 'border', 'sort', 'chat', 'party', 'join'];
 const SFX_NAME = /^[A-Za-z0-9]{10,20}\.(?:mp3|wav|ogg|webm|m4a|flac)$/;
 // random pitch (± semitones per play) and the EQ (5 bands of [Hz, dB, Q]), shared by both kinds of sound
 function soundExtras(r) {

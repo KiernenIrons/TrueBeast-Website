@@ -47,6 +47,7 @@ export type EngineEvent =
   | { type: 'action'; a: 'organize' | 'organizeAll' | 'shuffle' | 'shuffleAll' | 'zones'; force: boolean }
   | { type: 'preview' } | { type: 'focusChat' };
 
+const BORDER_MS = 2600; // the "border done" light show
 const ROT: [number, number, number, number][] = [[1, 0, 0, 1], [0, 1, -1, 0], [-1, 0, 0, -1], [0, -1, 1, 0]];
 const BTN: MouseButton[] = ['left', 'middle', 'right'];
 /** touch edge panning: dead oval in the middle (fraction of the way from centre to edge), full speed from TOUCH_PAN_FULL out */
@@ -145,6 +146,9 @@ export class PuzzleEngine {
   private pocketTap: { x: number; y: number; wx: number; wy: number; pointerId: number } | null = null;
   private lastTap = { t: 0, g: -1 };
   private confetti: Confetto[] = [];
+  // "Border done": when the last edge piece joins the border, a light runs round it (borderGlow = start time)
+  private borderDone = false;
+  private borderGlow = 0;
   private overlayBoxAt = 0;
   private overlayBox: [number, number, number, number] | null = null;
 
@@ -354,7 +358,36 @@ export class PuzzleEngine {
       for (const p of pieces) this.pieceGroup[p] = id;
     }
     this.order = [...this.groups.values()].sort((a, b) => (+b.placed - +a.placed) || (a.pieces.length - b.pieces.length)).map(g => g.id);
+    this.borderDone = !!this.borderComplete(); this.borderGlow = 0; // already done when we arrived: no show
     this.dirty = true;
+  }
+
+  /** The border is finished: every edge piece is in the frame, or they're all joined in one group.
+   *  Only counts when there's a middle too (a 2-row puzzle is all border). Returns the group holding it, or true. */
+  private borderComplete(): boolean | Group {
+    const m = this.meta; if (!m || m.cols < 3 || m.rows < 3) return false;
+    let one: number | null = null, allPlaced = true, same = true;
+    for (let p = 0; p < this.n; p++) {
+      if (!isEdgePiece(p, m.cols, m.rows)) continue;
+      const g = this.groups.get(this.pieceGroup[p]);
+      if (!g) return false;
+      if (!g.placed) allPlaced = false;
+      if (one === null) one = g.id; else if (one !== g.id) same = false;
+      if (!allPlaced && !same) return false;
+    }
+    if (same && one !== null) return this.groups.get(one)!;
+    return allPlaced;
+  }
+  /** Starts the "border done" show the moment the border is finished; true if it did. */
+  private checkBorder() {
+    if (this.borderDone) return false;
+    const r = this.borderComplete(); if (!r) return false;
+    this.borderDone = true;
+    if (this.meta?.completedAt || this.groups.size <= 1) return false; // the whole puzzle just finished: the finish show takes over
+    this.borderGlow = performance.now();
+    playSound('border');
+    this.onEvent?.({ type: 'toast', text: '✨ The border is done!' });
+    return true;
   }
 
   private computeBB(g: Group) {
@@ -415,10 +448,11 @@ export class PuzzleEngine {
       let k = 0; while (k < this.order.length && this.groups.get(this.order[k])?.placed) k++;
       this.order.splice(k, 0, g.id);
     } else this.toFront(g);
+    const border = this.checkBorder(); // plays its own sound instead (one sound per action)
     if (m.ab.length || (g.placed && !wasPlaced)) {
-      playSound(g.placed && !wasPlaced && !m.ab.length ? 'frame' : 'snap', mine);
+      if (!border) playSound(g.placed && !wasPlaced && !m.ab.length ? 'frame' : 'snap', mine);
       this.emit();
-    } else if (mine) playSound('drop');
+    } else if (mine && !border) playSound('drop');
     this.dirty = true;
   }
 
@@ -1268,6 +1302,7 @@ export class PuzzleEngine {
       if (p.pid !== this.you?.pid && (cursorDef(p.cursor).animated || (p.bubble && p.bubble.until > now) || now - p.last < 5000)) active = true;
     }
     if (this.confetti.length) active = true;
+    if (this.borderGlow && now - this.borderGlow < BORDER_MS) active = true;
     if ((this.highlightOn || this.autoHighlightActive) && s.a11y.shine) active = true;
     if (s.perf.debug) active = true;
 
@@ -1283,6 +1318,56 @@ export class PuzzleEngine {
       sc.globalCompositeOperation = 'source-over';
     }
   };
+
+  /** The "border done" light: two comets race round the outline from the top-left corner and meet at the
+   *  bottom-right (first 65%), then the whole border flashes and fades. k = 0..1. */
+  private drawBorderGlow(ctx: CanvasRenderingContext2D, pts: [number, number][], k: number, dpr: number, still: boolean) {
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    const segLen = pts.map((p, i) => { const q = pts[(i + 1) % 4]; return Math.hypot(q[0] - p[0], q[1] - p[1]); });
+    const total = segLen.reduce((a, b) => a + b, 0);
+    const at = (d: number): [number, number] => { // point at distance d clockwise round the outline
+      d = ((d % total) + total) % total;
+      for (let i = 0; i < 4; i++) {
+        if (d <= segLen[i]) { const p = pts[i], q = pts[(i + 1) % 4], f = segLen[i] ? d / segLen[i] : 0; return [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f]; }
+        d -= segLen[i];
+      }
+      return pts[0];
+    };
+    const outline = () => { ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < 4; i++) ctx.lineTo(pts[i][0], pts[i][1]); ctx.closePath(); };
+    const RUN = 0.65;
+    if (!still && k < RUN) {
+      const e = k / RUN, head = (1 - Math.pow(1 - e, 2)) * total / 2, tail = Math.min(head, total * 0.18);
+      // what the light has passed stays softly lit
+      for (const dir of [1, -1]) {
+        ctx.beginPath();
+        for (let i = 0; i <= 40; i++) { const [x, y] = at(dir * head * (i / 40)); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }
+        ctx.strokeStyle = 'rgba(255,190,120,0.35)'; ctx.lineWidth = 3 * dpr; ctx.stroke();
+        // the comet: bright head, fading tail
+        for (let i = 0; i < 24; i++) {
+          const a = head - tail * (i / 24), b = head - tail * ((i + 1) / 24);
+          const [x0, y0] = at(dir * a), [x1, y1] = at(dir * b), f = 1 - i / 24;
+          ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1);
+          ctx.strokeStyle = `rgba(255,${Math.round(200 + 55 * f)},${Math.round(140 + 110 * f)},${0.9 * f})`;
+          ctx.lineWidth = (3 + 5 * f) * dpr; ctx.shadowColor = '#ffb36b'; ctx.shadowBlur = 18 * dpr * f; ctx.stroke();
+        }
+        const [hx, hy] = at(dir * head);
+        const grd = ctx.createRadialGradient(hx, hy, 0, hx, hy, 22 * dpr);
+        grd.addColorStop(0, 'rgba(255,255,255,0.95)'); grd.addColorStop(0.3, 'rgba(255,200,120,0.6)'); grd.addColorStop(1, 'rgba(255,140,60,0)');
+        ctx.shadowBlur = 0; ctx.fillStyle = grd; ctx.beginPath(); ctx.arc(hx, hy, 22 * dpr, 0, Math.PI * 2); ctx.fill();
+      }
+    } else {
+      // the flash: the whole border lights up, then fades (a soft one for reduced motion)
+      const f = still ? Math.sin(Math.PI * k) * 0.8 : (k - RUN) / (1 - RUN), a = still ? f : f < 0.15 ? f / 0.15 : 1 - (f - 0.15) / 0.85;
+      outline();
+      ctx.strokeStyle = `rgba(255,215,160,${0.9 * a})`; ctx.lineWidth = (4 + 6 * a) * dpr;
+      ctx.shadowColor = '#ffb36b'; ctx.shadowBlur = 30 * dpr * a; ctx.stroke();
+      ctx.shadowBlur = 0; ctx.strokeStyle = `rgba(255,255,255,${0.8 * a})`; ctx.lineWidth = 2 * dpr; ctx.stroke();
+    }
+    ctx.restore();
+  }
 
   private draw(t: number, s: PuzzleSettings) {
     const ctx = this.ctx, cv = this.canvas;
@@ -1382,6 +1467,23 @@ export class PuzzleEngine {
       ctx.globalAlpha = 1;
       if (a < 1) this.dirty = true;
     } else this.doneShownAt = 0;
+
+    // border finished: a light runs round it, then the whole outline flashes and fades
+    if (this.borderGlow && (!overlay || overlay.pieces)) {
+      const k = (performance.now() - this.borderGlow) / BORDER_MS;
+      if (k >= 1) this.borderGlow = 0;
+      else {
+        const r = this.borderComplete();
+        const g = typeof r === 'object' ? r : null;
+        // the border's corners on screen (device px): the group's own transform, or the frame for placed pieces
+        const corner = (lx: number, ly: number): [number, number] => {
+          if (!g) return [tx(lx), ty(ly)];
+          const [ra, rb, rc, rd] = ROT[g.r];
+          return [tx(g.dx) + (ra * lx + rc * ly) * S, ty(g.dy) + (rb * lx + rd * ly) * S];
+        };
+        this.drawBorderGlow(ctx, [corner(0, 0), corner(meta.w, 0), corner(meta.w, meta.h), corner(0, meta.h)], k, dpr, s.a11y.reducedMotion);
+      }
+    }
 
     // cursors (CSS px)
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
