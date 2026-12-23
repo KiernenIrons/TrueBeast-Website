@@ -60,12 +60,34 @@ function isSubscriber(user) { return !!user?.admin; }
 function pocketMax(c) { return isSubscriber(c.user) ? POCKET_SUB : POCKET_FREE; }
 const HOLD_TIMEOUT = 90 * SEC;
 const CREATE_PER_HOUR = 8;
-// Cursors guests can use; the rest need a signed-in account (FREE_CURSOR_IDS in src/puzzle/cursors.ts)
+// Cursors. The old drawn ones (src/puzzle/cursors.ts) are "legacy" since Dec 2026: hidden from the picker, but the
+// free ones still work for anyone already using them and accounts keep the ones they picked (u.kept). The current
+// cursors are uploaded pictures (Admin → Puzzles → Cursors, cursors.json): tier 'free' (everyone), 'pick' (spend a
+// cursor pick) or 'christmas' (each signed-in account claims one free during XMAS season; theirs to keep).
 const FREE_CURSORS = new Set(['arrow', 'arrow-outline', 'watermelon', 'frog', 'fox', 'cat', 'dog', 'pizza', 'donut', 'puzzle', 'rainbow']);
-// Every other cursor (keep in sync with src/puzzle/cursors.ts). An account unlocks ONE of these, once; the super admin has all.
-const UNLOCKABLE_CURSORS = new Set(['tb','taco','gem','controller','alien','unicorn','octopus','cactus','mushroom','bolt','moon','crown','skull','snowman','tree','penguin','duck','sparkle','comet','tb-glow','star-spin','heart-beat','frog-hop','fire','ghost','ufo','party','planet','snowflake','rocket','wave','bee']);
+const CURSORS_FILE = path.join(ROOT, 'cursors.json');
+const CURSOR_DIR = path.join(ROOT, 'cursors');
+const CURSOR_TIERS = ['free', 'pick', 'christmas'];
+let cursorList = []; // [{ id, name, file, fw, fh, frames, delays, hot: [x, y], size, tier, hidden }]
+function cursorInfo(id) { return cursorList.find(c => c.id === id) || null; }
+/** Christmas cursors can be claimed from Dec 1 to Jan 6 (UTC). Returns the season's year (the December), or null. */
+function xmasSeason(now = Date.now()) {
+    const d = new Date(now), m = d.getUTCMonth(), day = d.getUTCDate(), y = d.getUTCFullYear();
+    if (m === 11) return y;
+    if (m === 0 && day <= 6) return y - 1;
+    return null;
+}
+function xmasWindow(now = Date.now()) {
+    const s = xmasSeason(now);
+    if (s !== null) return { open: true, season: s, from: Date.UTC(s, 11, 1), to: Date.UTC(s + 1, 0, 7) };
+    const y = new Date(now).getUTCFullYear(); // Jan 7 to Nov 30: the next one is this year's December
+    return { open: false, season: null, from: Date.UTC(y, 11, 1), to: Date.UTC(y + 1, 0, 7) };
+}
 const UNLOCKS_FILE = path.join(ROOT, 'unlocks.json');
-const unlocks = new Map(); // uid -> { cursors: [ids], points }
+// uid -> { cursors: [ids picked with picks], points, kept: [legacy ids from before Dec 2026, picks refunded], xmas: { <season>: id } }
+const unlocks = new Map();
+/** Every cursor an account may use (besides the free ones). */
+function ownedCursors(u) { return [...(u.kept || []), ...u.cursors, ...Object.values(u.xmas || {})]; }
 let unlocksDirty = false;
 // Puzzle points: 1 per connection you make (piece to piece, or into the frame), plus a bonus for helping finish a
 // puzzle. Every account starts with 1 cursor pick; points earn more at these totals, then one every 2500.
@@ -92,7 +114,12 @@ function prevPickAt(points) {
 function unlockOf(uid) { return unlocks.get(uid) || { cursors: [], points: 0 }; }
 function unlockView(user) {
     const u = unlockOf(user.uid);
-    return { cursors: u.cursors, cursor: u.cursors[0] || null, points: u.points, picks: picksFor(u.points), next: nextPickAt(u.points), prev: prevPickAt(u.points), all: user.admin || undefined };
+    const w = xmasWindow();
+    return {
+        cursors: ownedCursors(u), spent: u.cursors.length, kept: u.kept || [], cursor: u.cursors[0] || null, points: u.points,
+        picks: picksFor(u.points), next: nextPickAt(u.points), prev: prevPickAt(u.points), all: user.admin || undefined,
+        xmas: { open: w.open, from: w.from, to: w.to, claimed: w.open ? (u.xmas?.[w.season] || null) : null },
+    };
 }
 /** Give a signed-in player points; tells them live when it earns a new cursor pick. */
 function addPoints(c, n, why) {
@@ -106,8 +133,8 @@ function addPoints(c, n, why) {
 }
 function allowedCursor(c, id) {
     const v = clean(id, 24) || 'arrow';
-    if (FREE_CURSORS.has(v)) return v;
-    if (c.user && (c.user.admin || unlockOf(c.user.uid).cursors.includes(v))) return v;
+    if (FREE_CURSORS.has(v) || cursorInfo(v)?.tier === 'free') return v;
+    if (c.user && (c.user.admin || ownedCursors(unlockOf(c.user.uid)).includes(v))) return v;
     return 'arrow';
 }
 // Stream links: one OBS overlay link per account that follows whichever puzzle the account last joined as a player
@@ -541,11 +568,22 @@ function clientIp(req) { return req.headers['fly-client-ip'] || req.socket.remot
 const GALLERY_DIR = path.join(ROOT, 'gallery');
 const GALLERY_FILE = path.join(ROOT, 'gallery.json');
 const SOUNDS_FILE = path.join(ROOT, 'sounds.json');
-let gallery = null, puzzleSounds = null;
+// Uploaded sound files (Admin → Puzzles → Sounds): the originals Kiernen uploads, plus the short "baked" WAV the
+// admin page renders from the part he kept (trim, pitch, fades) — players only ever download the baked one.
+const SFX_DIR = path.join(ROOT, 'sfx');
+const SFX_FILE = path.join(ROOT, 'sfx.json');
+const SFX_EXT = { 'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/wave': 'wav', 'audio/ogg': 'ogg', 'audio/webm': 'webm', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/aac': 'm4a', 'audio/flac': 'flac', 'audio/x-flac': 'flac' };
+const SFX_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', webm: 'audio/webm', m4a: 'audio/mp4', flac: 'audio/flac' };
+const MAX_SFX_BYTES = 15 * 1024 * 1024;
+let gallery = null, puzzleSounds = null, sfxLibrary = [];
 async function loadAdminData() {
     await fsp.mkdir(path.join(GALLERY_DIR, 't'), { recursive: true });
+    await fsp.mkdir(SFX_DIR, { recursive: true });
+    await fsp.mkdir(CURSOR_DIR, { recursive: true });
     try { gallery = JSON.parse(await fsp.readFile(GALLERY_FILE, 'utf8')); } catch { gallery = null; }
     try { puzzleSounds = JSON.parse(await fsp.readFile(SOUNDS_FILE, 'utf8')); } catch { puzzleSounds = null; }
+    try { sfxLibrary = JSON.parse(await fsp.readFile(SFX_FILE, 'utf8')); } catch { sfxLibrary = []; }
+    try { cursorList = JSON.parse(await fsp.readFile(CURSORS_FILE, 'utf8')); } catch { cursorList = []; }
 }
 async function writeJson(file, data) { await fsp.writeFile(file + '.tmp', JSON.stringify(data)); await fsp.rename(file + '.tmp', file); }
 
@@ -589,21 +627,80 @@ async function sweepGalleryFiles() {
     }
 }
 const SOUND_TYPES = ['wood', 'pop', 'click', 'bubble', 'chime', 'horn'];
-const SOUND_KINDS = ['pick', 'drop', 'snap', 'frame', 'chat', 'party', 'join'];
+const SOUND_KINDS = ['pick', 'drop', 'snap', 'frame', 'sort', 'chat', 'party', 'join'];
+const SFX_NAME = /^[A-Za-z0-9]{10,20}\.(?:mp3|wav|ogg|webm|m4a|flac)$/;
 function cleanSounds(s) {
     if (!s || typeof s !== 'object') return null;
     const out = {};
     for (const k of SOUND_KINDS) {
-        const r = s[k]; if (!r || !SOUND_TYPES.includes(r.type)) continue;
+        const r = s[k]; if (!r) continue;
+        if (r.type === 'sample') { // part of an uploaded file
+            if (!SFX_NAME.test(r.src || '') || !/^[A-Za-z0-9]{10,20}\.wav$/.test(r.bake || '')) continue;
+            out[k] = { type: 'sample', src: r.src, bake: r.bake, start: clamp(num(r.start), 0, 3600), length: clamp(num(r.length, 500), 20, 5000), semis: clamp(num(r.semis), -24, 24), vol: clamp(num(r.vol, 0.8), 0, 1), fadeIn: clamp(num(r.fadeIn), 0, 2000), fadeOut: clamp(num(r.fadeOut, 30), 0, 2000) };
+            continue;
+        }
+        if (!SOUND_TYPES.includes(r.type)) continue;
         out[k] = { type: r.type, pitch: clamp(num(r.pitch, 600), 80, 5000), length: clamp(num(r.length, 60), 5, 2000), bright: clamp(num(r.bright, 0.5), 0, 1), body: clamp(num(r.body, 0.5), 0, 1), vol: clamp(num(r.vol, 0.7), 0, 1) };
     }
     return out;
+}
+function cleanSfxLibrary(list) {
+    if (!Array.isArray(list)) return [];
+    const seen = new Set();
+    return list.slice(0, 200).map(e => {
+        if (!SFX_NAME.test(e?.file || '') || seen.has(e.file)) return null; seen.add(e.file);
+        return { file: e.file, name: clean(e.name, 80) || 'Sound', dur: clamp(num(e.dur), 0, 3600) };
+    }).filter(Boolean);
+}
+function cleanCursors(list) {
+    if (!Array.isArray(list)) return null;
+    const seen = new Set();
+    return list.slice(0, 300).map(c => {
+        const id = String(c?.id || '');
+        if (!/^c[A-Za-z0-9]{8,20}$/.test(id) || seen.has(id) || !/^[A-Za-z0-9]{10,20}\.png$/.test(c.file || '')) return null; seen.add(id);
+        const frames = clamp(Math.round(num(c.frames, 1)), 1, 120);
+        const fw = clamp(Math.round(num(c.fw, 32)), 1, 256), fh = clamp(Math.round(num(c.fh, 32)), 1, 256);
+        const delays = (Array.isArray(c.delays) ? c.delays : []).slice(0, frames).map(d => clamp(Math.round(num(d, 100)), 16, 10000));
+        while (delays.length < frames) delays.push(100);
+        return {
+            id, name: clean(c.name, 40) || 'Cursor', file: c.file, fw, fh, frames, delays,
+            hot: [clamp(Math.round(num(c.hot?.[0])), 0, fw - 1), clamp(Math.round(num(c.hot?.[1])), 0, fh - 1)],
+            size: clamp(Math.round(num(c.size, 32)), 12, 96), tier: CURSOR_TIERS.includes(c.tier) ? c.tier : 'pick', hidden: !!c.hidden,
+        };
+    }).filter(Boolean);
+}
+async function sweepDir(dir, used) {
+    // delete files nothing uses any more (older than 10 minutes, so a file mid-upload is never touched)
+    for (const f of await fsp.readdir(dir).catch(() => [])) {
+        if (used.has(f)) continue;
+        const st = await fsp.stat(path.join(dir, f)).catch(() => null);
+        if (!st || !st.isFile() || Date.now() - st.mtimeMs < 10 * 60_000) continue;
+        await fsp.rm(path.join(dir, f), { force: true }).catch(() => {});
+    }
+}
+function sweepSfx() {
+    const used = new Set(sfxLibrary.map(e => e.file));
+    for (const r of Object.values(puzzleSounds || {})) if (r.type === 'sample') { used.add(r.src); used.add(r.bake); }
+    return sweepDir(SFX_DIR, used);
+}
+function soundsReply() { return { sounds: puzzleSounds, library: sfxLibrary }; }
+function cursorsReply() { return { cursors: cursorList, xmas: xmasWindow() }; }
+function sendFile(res, file, type) {
+    return fsp.stat(file).then(st => {
+        res.writeHead(200, { 'Content-Type': type, 'Content-Length': st.size, 'Cache-Control': 'public, max-age=31536000, immutable', 'Access-Control-Allow-Origin': '*' });
+        fs.createReadStream(file).pipe(res);
+    }, () => sendJson(res, 404, { error: 'Not found' }));
 }
 
 async function handleAdminHttp(req, res, p) {
     // public reads
     if (p === '/api/puzzle-gallery' && req.method === 'GET') return sendJson(res, 200, { gallery });
-    if (p === '/api/puzzle-sounds' && req.method === 'GET') return sendJson(res, 200, { sounds: puzzleSounds });
+    if (p === '/api/puzzle-sounds' && req.method === 'GET') return sendJson(res, 200, soundsReply());
+    if (p === '/api/puzzle-cursors' && req.method === 'GET') return sendJson(res, 200, cursorsReply());
+    const sf = /^\/api\/puzzles\/sfx\/([A-Za-z0-9]{10,20}\.(mp3|wav|ogg|webm|m4a|flac))$/.exec(p);
+    if (sf && req.method === 'GET') return sendFile(res, path.join(SFX_DIR, sf[1]), SFX_TYPE[sf[2]]);
+    const cf = /^\/api\/puzzles\/cursors\/([A-Za-z0-9]{10,20}\.png)$/.exec(p);
+    if (cf && req.method === 'GET') return sendFile(res, path.join(CURSOR_DIR, cf[1]), 'image/png');
     const gf = /^\/api\/puzzles\/gallery\/((?:t\/)?[A-Za-z0-9]{10,20}\.(?:jpg|gif))$/.exec(p);
     if (gf && req.method === 'GET') {
         const file = path.join(GALLERY_DIR, gf[1]);
@@ -641,11 +738,48 @@ async function handleAdminHttp(req, res, p) {
         return sendJson(res, 200, { id, gif });
     }
     if (p === '/api/puzzle-sounds' && req.method === 'PUT') {
-        let body; try { body = await readBody(req, 20000); } catch { return sendJson(res, 400, { error: 'Bad request' }); }
+        let body; try { body = await readBody(req, 60000); } catch { return sendJson(res, 400, { error: 'Bad request' }); }
         puzzleSounds = body.sounds === null ? null : cleanSounds(body.sounds);
         if (puzzleSounds) await writeJson(SOUNDS_FILE, puzzleSounds); else await fsp.rm(SOUNDS_FILE, { force: true });
+        if (Array.isArray(body.library)) { sfxLibrary = cleanSfxLibrary(body.library); await writeJson(SFX_FILE, sfxLibrary); }
         for (const room of rooms.values()) for (const c of room.clients.values()) send(c.ws, { t: 'sounds', sounds: puzzleSounds });
-        return sendJson(res, 200, { sounds: puzzleSounds });
+        sweepSfx().catch(() => {});
+        return sendJson(res, 200, soundsReply());
+    }
+    if (p === '/api/puzzle-sounds/upload' && req.method === 'POST') {
+        // raw file body; the type comes from Content-Type
+        const ext = SFX_EXT[String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase()];
+        if (!ext) return sendJson(res, 400, { error: 'Upload an MP3, WAV, OGG, M4A or FLAC file.' });
+        const chunks = []; let size = 0;
+        try {
+            await new Promise((ok, fail) => {
+                req.on('data', d => { size += d.length; if (size > MAX_SFX_BYTES) { fail(new Error('big')); req.destroy(); } else chunks.push(d); });
+                req.on('end', ok); req.on('error', fail);
+            });
+        } catch { return sendJson(res, 413, { error: 'Sound files can be up to 15 MB.' }); }
+        if (size < 64) return sendJson(res, 400, { error: 'That file is empty.' });
+        const file = rid(14) + '.' + ext;
+        await fsp.writeFile(path.join(SFX_DIR, file), Buffer.concat(chunks));
+        return sendJson(res, 200, { file });
+    }
+    if (p === '/api/puzzle-cursors' && req.method === 'PUT') {
+        let body; try { body = await readBody(req, 300000); } catch { return sendJson(res, 400, { error: 'Bad request' }); }
+        const list = cleanCursors(body.cursors);
+        if (!list) return sendJson(res, 400, { error: 'That cursor list couldn\'t be read.' });
+        cursorList = list; await writeJson(CURSORS_FILE, list);
+        for (const room of rooms.values()) for (const c of room.clients.values()) send(c.ws, { t: 'cursors', ...cursorsReply() });
+        sweepDir(CURSOR_DIR, new Set(list.map(c => c.file))).catch(() => {});
+        return sendJson(res, 200, cursorsReply());
+    }
+    if (p === '/api/puzzle-cursors/upload' && req.method === 'POST') {
+        let body; try { body = await readBody(req, 4 * 1024 * 1024); } catch { return sendJson(res, 413, { error: 'That cursor is too big.' }); }
+        const m = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(String(body.data || ''));
+        if (!m) return sendJson(res, 400, { error: 'Couldn\'t read that cursor.' });
+        const data = Buffer.from(m[1], 'base64');
+        if (data.readUInt32BE(0) !== 0x89504e47 || data.length > 3 * 1024 * 1024) return sendJson(res, 400, { error: 'Couldn\'t read that cursor.' });
+        const file = rid(14) + '.png';
+        await fsp.writeFile(path.join(CURSOR_DIR, file), data);
+        return sendJson(res, 200, { file });
     }
     if (p === '/api/puzzle-admin/rooms' && req.method === 'GET') {
         const list = [...rooms.values()].sort((a, b) => playerCount(b) - playerCount(a) || b.lastActive - a.lastActive)
@@ -679,7 +813,7 @@ async function handleHttp(req, res, url) {
         return;
     }
     if (p === '/api/puzzle-stream') return handleStream(req, res, url);
-    if (p.startsWith('/api/puzzle-gallery') || p === '/api/puzzle-sounds' || p.startsWith('/api/puzzle-admin') || p.startsWith('/api/puzzles/gallery/')) return handleAdminHttp(req, res, p);
+    if (p.startsWith('/api/puzzle-gallery') || p.startsWith('/api/puzzle-sounds') || p.startsWith('/api/puzzle-cursors') || p.startsWith('/api/puzzle-admin') || p.startsWith('/api/puzzles/gallery/') || p.startsWith('/api/puzzles/sfx/') || p.startsWith('/api/puzzles/cursors/')) return handleAdminHttp(req, res, p);
 
     const im = /^\/api\/puzzles\/img\/([A-Za-z0-9]{6,20}(?:_t)?\.(?:jpg|gif))$/.exec(p);
     if (im && req.method === 'GET') {
@@ -917,9 +1051,21 @@ async function handleUnlock(req, res) {
     if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed' });
     let body; try { body = await readBody(req, 2000); } catch { return sendJson(res, 400, { error: 'Bad request' }); }
     const id = clean(body.cursor, 24);
-    if (!UNLOCKABLE_CURSORS.has(id)) return sendJson(res, 400, { error: 'That cursor can\'t be unlocked.' });
+    const info = cursorInfo(id);
+    if (!info || info.hidden || info.tier === 'free') return sendJson(res, 400, { error: 'That cursor can\'t be unlocked.' });
     const u = unlocks.get(user.uid) || { cursors: [], points: 0 };
-    if (u.cursors.includes(id)) return sendJson(res, 200, unlockView(user));
+    if (ownedCursors(u).includes(id)) return sendJson(res, 200, unlockView(user));
+    const season = xmasSeason();
+    if (info.tier === 'christmas') {
+        if (season === null) return sendJson(res, 409, { error: 'Christmas cursors can only be claimed from December 1 to January 6.', ...unlockView(user) });
+        if (!u.xmas?.[season]) { // the free Christmas cursor (one per account each Christmas)
+            u.xmas = { ...(u.xmas || {}), [season]: id };
+            unlocks.set(user.uid, u);
+            await saveUnlocks().catch(e => console.error('[Puzzles] unlocks save failed:', e.message));
+            console.log(`[Puzzles] ${user.name} claimed Christmas cursor ${id}`);
+            return sendJson(res, 200, unlockView(user));
+        }
+    }
     if (u.cursors.length >= picksFor(u.points)) return sendJson(res, 409, { error: `No cursor picks left. Your next one comes at ${nextPickAt(u.points)} puzzle points.`, ...unlockView(user) });
     u.cursors.push(id);
     unlocks.set(user.uid, u);
@@ -1440,8 +1586,31 @@ async function load() {
     try { for (const g of JSON.parse(await fsp.readFile(GROUPS_FILE, 'utf8'))) groups.set(g.id, g); }
     catch (e) { if (e.code !== 'ENOENT') console.error('[Puzzles] groups load failed:', e.message); }
     // older files stored one cursor id per account
-    try { for (const [uid, v] of Object.entries(JSON.parse(await fsp.readFile(UNLOCKS_FILE, 'utf8')))) unlocks.set(uid, typeof v === 'string' ? { cursors: [v], points: 0 } : { cursors: Array.isArray(v.cursors) ? v.cursors : [], points: Number(v.points) || 0 }); }
+    try {
+        for (const [uid, v] of Object.entries(JSON.parse(await fsp.readFile(UNLOCKS_FILE, 'utf8')))) {
+            if (typeof v === 'string') { unlocks.set(uid, { cursors: [v], points: 0 }); continue; }
+            const u = { cursors: Array.isArray(v.cursors) ? v.cursors : [], points: Number(v.points) || 0 };
+            if (Array.isArray(v.kept) && v.kept.length) u.kept = v.kept;
+            if (v.xmas && typeof v.xmas === 'object') u.xmas = v.xmas;
+            unlocks.set(uid, u);
+        }
+    }
     catch (e) { if (e.code !== 'ENOENT') console.error('[Puzzles] unlocks load failed:', e.message); }
+    // Dec 2026 cursor makeover, once: accounts keep the drawn cursors they picked and get those picks back
+    const REFUND_MARK = path.join(ROOT, 'cursor-refund-2026.done');
+    if (!fs.existsSync(REFUND_MARK)) {
+        let n = 0;
+        for (const u of unlocks.values()) {
+            const old = u.cursors.filter(id => !cursorInfo(id));
+            if (!old.length) continue;
+            u.kept = [...new Set([...(u.kept || []), ...old])];
+            u.cursors = u.cursors.filter(id => cursorInfo(id));
+            n++;
+        }
+        await saveUnlocks();
+        await fsp.writeFile(REFUND_MARK, new Date().toISOString());
+        console.log(`[Puzzles] Cursor makeover: refunded picks for ${n} accounts`);
+    }
     try { for (const [uid, s] of Object.entries(JSON.parse(await fsp.readFile(STREAMS_FILE, 'utf8')))) { streams.set(uid, s); streamKeys.set(s.key, uid); } }
     catch (e) { if (e.code !== 'ENOENT') console.error('[Puzzles] streams load failed:', e.message); }
     try { for (const [uid, h] of Object.entries(JSON.parse(await fsp.readFile(HISTORY_FILE, 'utf8')))) { history.set(uid, h); for (const id of Object.keys(h)) inHistory.add(id); } }
@@ -1485,6 +1654,6 @@ async function flushPuzzles() {
     await saveAll();
 }
 
-function isPuzzlePath(p) { return p.startsWith('/api/puzzles') || p.startsWith('/api/puzzle-groups') || p === '/api/puzzle-unlock' || p === '/api/puzzle-me' || p === '/api/puzzle-stream' || p.startsWith('/api/puzzle-gallery') || p === '/api/puzzle-sounds' || p.startsWith('/api/puzzle-admin'); }
+function isPuzzlePath(p) { return p.startsWith('/api/puzzles') || p.startsWith('/api/puzzle-groups') || p === '/api/puzzle-unlock' || p === '/api/puzzle-me' || p === '/api/puzzle-stream' || p.startsWith('/api/puzzle-gallery') || p.startsWith('/api/puzzle-sounds') || p.startsWith('/api/puzzle-cursors') || p.startsWith('/api/puzzle-admin'); }
 
 module.exports = { attachPuzzles, handlePuzzleHttp: handleHttp, flushPuzzles, isPuzzlePath };

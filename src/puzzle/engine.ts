@@ -3,7 +3,7 @@
 import { PUZZLE_WS, apiUrl, clientId } from './api';
 import { buildPiecePaths, padFor, rotV, isEdgePiece } from './geometry';
 import { getSettings, getProfile, setAccountUnlock, toAccountUnlock, type MouseButton, type Modifier, type KeyAction, type PuzzleSettings } from './settings';
-import { cursorDef, drawCursor, type TrailPoint } from './cursors';
+import { cursorDef, drawCursor, loadCursorList, onCursorsChange, setCursorList, type TrailPoint } from './cursors';
 import { playSound, setSharedSounds } from './sound';
 import { GifPlayer, type AnimInfo } from './gifPlayer';
 
@@ -147,6 +147,8 @@ export class PuzzleEngine {
   private overlayBox: [number, number, number, number] | null = null;
 
   constructor(opts: JoinOpts) {
+    loadCursorList();
+    this.offCursors = onCursorsChange(() => { this.dirty = true; }); // a cursor picture finished loading
     this.opts = opts;
     this.connect();
   }
@@ -230,6 +232,7 @@ export class PuzzleEngine {
       case 'error': this.error = { code: m.code, text: m.text, group: m.group }; this.status = 'error'; this.emit(); return;
       case 'kicked': this.error = { code: 'kicked', text: 'You were removed from this puzzle.' }; this.status = 'error'; this.emit(); return;
       case 'sounds': setSharedSounds(m.sounds); return;
+      case 'cursors': setCursorList(m.cursors, m.xmas); this.dirty = true; return;
       case 'gone': this.error = { code: 'gone', text: m.reason === 'deleted' ? 'The owner deleted this puzzle.' : 'This puzzle has expired.' }; this.status = 'error'; this.emit(); return;
       case 'pong': this.ping = Math.round(performance.now() - m.n); return;
       case 'tk': {
@@ -281,6 +284,7 @@ export class PuzzleEngine {
       case 'd': return this.onDrop(m);
       case 'pos': {
         const reduced = getSettings().a11y.reducedMotion;
+        if (m.a) playSound('sort', m.by === this.you?.pid);
         for (const [id, x, y, r] of m.l) {
           const g = this.groups.get(id); if (!g) continue;
           g.x = x; g.y = y; g.r = r;
@@ -645,7 +649,9 @@ export class PuzzleEngine {
     this.canvas = null; this.ctx = null; this.screenCtx = null; this.back = null;
   }
 
+  private offCursors: () => void;
   destroy() {
+    this.offCursors();
     this.closedByUs = true;
     clearInterval(this.pingTimer);
     clearTimeout(this.reconnectTimer);

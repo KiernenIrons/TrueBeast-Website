@@ -1,14 +1,21 @@
-// Puzzle sounds, all synthesised in the browser (no audio files). Each action plays ONE sound,
-// described by a small recipe (SynthParams). The site owner picks them for everyone in Admin → Puzzles → Sounds
-// (saved on the puzzle server, /api/puzzle-sounds); DEFAULT_SOUNDS fill in anything not set there.
+// Puzzle sounds. Each action plays ONE sound, described by a small recipe: either synthesised in the browser
+// (SynthParams) or part of a sound file the site owner uploaded (SampleParams). He picks them for everyone in
+// Admin → Puzzles → Sounds (saved on the puzzle server, /api/puzzle-sounds); DEFAULT_SOUNDS fill in the rest.
+// For uploaded sounds the admin page renders the kept part (trim, pitch, fades) into a short mono WAV ("bake"),
+// so players only download that, never the whole original.
 import { useSyncExternalStore } from 'react';
 import { getSettings } from './settings';
 import { PUZZLE_API } from './api';
 
-export type PuzzleSound = 'pick' | 'drop' | 'snap' | 'frame' | 'chat' | 'party' | 'join';
+export type PuzzleSound = 'pick' | 'drop' | 'snap' | 'frame' | 'sort' | 'chat' | 'party' | 'join';
 export type SynthType = 'wood' | 'pop' | 'click' | 'bubble' | 'chime' | 'horn';
 /** pitch in Hz, length in ms, bright/body/vol 0..1 */
 export interface SynthParams { type: SynthType; pitch: number; length: number; bright: number; body: number; vol: number }
+/** Part of an uploaded file: src = the original, bake = the rendered WAV players get ('' = not rendered yet);
+ *  start (s) and length (ms) are in the original's time; semis = pitch shift (also changes speed); fades in ms. */
+export interface SampleParams { type: 'sample'; src: string; bake: string; start: number; length: number; semis: number; vol: number; fadeIn: number; fadeOut: number }
+export type SoundRecipe = SynthParams | SampleParams;
+export const isSample = (r: SoundRecipe): r is SampleParams => r.type === 'sample';
 
 export const SYNTH_TYPES: [SynthType, string, string][] = [
   ['wood', 'Wood tock', 'A knock on a wooden block'],
@@ -24,6 +31,7 @@ export const SOUND_ACTIONS: [PuzzleSound, string, string][] = [
   ['drop', 'Put a piece down', 'You let go and nothing joins'],
   ['snap', 'Pieces join', 'Two pieces click together'],
   ['frame', 'Locks into the frame', 'A piece lands in its final spot'],
+  ['sort', 'Sort or shuffle', 'Someone sorts or shuffles the pieces'],
   ['chat', 'Chat message', 'Someone sends a message'],
   ['join', 'Player joins', 'Someone joins the table'],
   ['party', 'Puzzle finished', 'The last piece goes in'],
@@ -58,6 +66,7 @@ export const DEFAULT_SOUNDS: Record<PuzzleSound, SynthParams> = {
   drop: P('wood', 760, 55, 0.35, 0.5, 0.55),
   snap: P('pop', 620, 90, 0.55, 0.7, 0.9),
   frame: P('pop', 880, 110, 0.7, 0.7, 1),
+  sort: P('wood', 520, 160, 0.3, 0.75, 0.6),
   chat: P('bubble', 700, 120, 0.4, 0.5, 0.6),
   join: P('chime', 1320, 350, 0.4, 0.5, 0.5),
   party: P('horn', 440, 800, 0.55, 0.6, 0.8),
@@ -74,12 +83,89 @@ export function cleanParams(raw: unknown, d: SynthParams): SynthParams {
     bright: clamp(r.bright, 0, 1, d.bright), body: clamp(r.body, 0, 1, d.body), vol: clamp(r.vol, 0, 1, d.vol),
   };
 }
-export type SoundSet = Record<PuzzleSound, SynthParams>;
+const FILE_RE = /^[A-Za-z0-9]{10,20}\.(mp3|wav|ogg|webm|m4a|flac)$/;
+export function cleanSample(raw: Partial<SampleParams>): SampleParams | null {
+  if (!FILE_RE.test(raw.src || '')) return null;
+  return {
+    type: 'sample', src: raw.src!, bake: /^[A-Za-z0-9]{10,20}\.wav$/.test(raw.bake || '') ? raw.bake! : '',
+    start: clamp(raw.start, 0, 3600, 0), length: clamp(raw.length, 20, 5000, 500), semis: clamp(raw.semis, -24, 24, 0),
+    vol: clamp(raw.vol, 0, 1, 0.8), fadeIn: clamp(raw.fadeIn, 0, 2000, 0), fadeOut: clamp(raw.fadeOut, 0, 2000, 30),
+  };
+}
+export type SoundSet = Record<PuzzleSound, SoundRecipe>;
 export function toSoundSet(raw: unknown): SoundSet {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
-  const out = { ...DEFAULT_SOUNDS };
-  for (const k of Object.keys(out) as PuzzleSound[]) if (r[k]) out[k] = cleanParams(r[k], DEFAULT_SOUNDS[k]);
+  const out: SoundSet = { ...DEFAULT_SOUNDS };
+  for (const k of Object.keys(out) as PuzzleSound[]) {
+    const v = r[k] as Partial<SampleParams> | undefined; if (!v) continue;
+    out[k] = v.type === 'sample' ? cleanSample(v) || DEFAULT_SOUNDS[k] : cleanParams(v, DEFAULT_SOUNDS[k]);
+  }
   return out;
+}
+/** An uploaded sound file in the library (Admin → Puzzles → Sounds). dur in seconds. */
+export interface SfxFile { file: string; name: string; dur: number }
+export const sfxUrl = (file: string) => `${PUZZLE_API}/api/puzzles/sfx/${file}`;
+// decoded audio by file name (baked clips for players, originals for the admin editor)
+const buffers = new Map<string, AudioBuffer | Promise<AudioBuffer | null> | null>();
+let decoder: BaseAudioContext | null = null;
+/** Download and decode a sound file once; resolves null if it can't be read. */
+export function loadSfx(file: string): Promise<AudioBuffer | null> {
+  const have = buffers.get(file);
+  if (have instanceof Promise) return have;
+  if (have !== undefined) return Promise.resolve(have);
+  if (!decoder) {
+    const O = window.OfflineAudioContext || (window as unknown as { webkitOfflineAudioContext: typeof OfflineAudioContext }).webkitOfflineAudioContext;
+    decoder = O ? new O(1, 1, 44100) : ac();
+  }
+  const p = fetch(sfxUrl(file)).then(r => r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status))))
+    .then(b => decoder!.decodeAudioData(b)).then(buf => { buffers.set(file, buf); return buf; })
+    .catch(() => { buffers.delete(file); return null; });
+  buffers.set(file, p);
+  return p;
+}
+/** Remember an already-decoded buffer (the admin page after uploading a file). */
+export function putSfx(file: string, buf: AudioBuffer) { buffers.set(file, buf); }
+function readySfx(file: string) { const b = buffers.get(file); return b && !(b instanceof Promise) ? b : null; }
+function preloadBakes(set: SoundSet) { for (const r of Object.values(set)) if (isSample(r) && r.bake) loadSfx(r.bake); }
+
+/** Plays part of an original file with the recipe's trim, pitch and fades into dest at time t. Returns its length (s). */
+export function renderSample(a: BaseAudioContext, buf: AudioBuffer, p: SampleParams, dest: AudioNode, t: number) {
+  const rate = Math.pow(2, p.semis / 12);
+  const start = Math.min(p.start, Math.max(0, buf.duration - 0.01));
+  const len = Math.min(p.length / 1000, buf.duration - start);
+  const out = len / rate;
+  const src = a.createBufferSource(); src.buffer = buf; src.playbackRate.value = rate;
+  const g = a.createGain();
+  const fi = Math.min(p.fadeIn / 1000, out / 2), fo = Math.min(p.fadeOut / 1000, out / 2);
+  g.gain.setValueAtTime(fi > 0 ? 0 : 1, t);
+  if (fi > 0) g.gain.linearRampToValueAtTime(1, t + fi);
+  g.gain.setValueAtTime(1, t + out - fo);
+  g.gain.linearRampToValueAtTime(fo > 0 ? 0 : 1, t + out);
+  src.connect(g); g.connect(dest);
+  src.start(t, start, len);
+  return out;
+}
+/** Admin preview: plays the recipe straight from the original file. */
+export function previewSample(buf: AudioBuffer, p: SampleParams, vol = 0.9) {
+  const a = ac(); if (!a) return;
+  const out = a.createGain(); out.gain.value = vol * p.vol; out.connect(a.destination);
+  renderSample(a, buf, p, out, a.currentTime + 0.01);
+}
+/** Renders the recipe into a mono 16-bit WAV (what players download). */
+export async function bakeSample(buf: AudioBuffer, p: SampleParams): Promise<Blob> {
+  const rate = Math.pow(2, p.semis / 12), sr = 44100;
+  const len = Math.min(p.length / 1000, buf.duration - Math.min(p.start, buf.duration)) / rate;
+  const n = Math.max(1, Math.ceil(len * sr));
+  const off = new OfflineAudioContext(1, n, sr);
+  renderSample(off, buf, p, off.destination, 0);
+  const data = (await off.startRendering()).getChannelData(0);
+  const wav = new DataView(new ArrayBuffer(44 + n * 2));
+  const str = (o: number, s: string) => { for (let i = 0; i < s.length; i++) wav.setUint8(o + i, s.charCodeAt(i)); };
+  str(0, 'RIFF'); wav.setUint32(4, 36 + n * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
+  wav.setUint32(16, 16, true); wav.setUint16(20, 1, true); wav.setUint16(22, 1, true); wav.setUint32(24, sr, true);
+  wav.setUint32(28, sr * 2, true); wav.setUint16(32, 2, true); wav.setUint16(34, 16, true); str(36, 'data'); wav.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) { const v = Math.max(-1, Math.min(1, data[i])); wav.setInt16(44 + i * 2, v < 0 ? v * 0x8000 : v * 0x7fff, true); }
+  return new Blob([wav.buffer], { type: 'audio/wav' });
 }
 try { localStorage.removeItem('tb-puzzle-sounds-v2'); } catch { /* old per-browser picks: players no longer choose */ }
 let picks: SoundSet = { ...DEFAULT_SOUNDS };
@@ -87,7 +173,7 @@ let fetched = false;
 const listeners = new Set<() => void>();
 export function getSoundPicks() { return picks; }
 /** Replace everyone's sounds (from the server, or live while the owner edits them). */
-export function setSharedSounds(raw: unknown) { picks = toSoundSet(raw); listeners.forEach(l => l()); }
+export function setSharedSounds(raw: unknown) { picks = toSoundSet(raw); preloadBakes(picks); listeners.forEach(l => l()); }
 /** Fetch the owner's sound picks once per page load. */
 export function loadSharedSounds() {
   if (fetched) return; fetched = true;
@@ -99,7 +185,8 @@ export function useSoundPicks() { return useSyncExternalStore(subscribe, getSoun
 // ── Audio ───────────────────────────────────────────────────────────────────
 let ctx: AudioContext | null = null;
 let noiseBuf: AudioBuffer | null = null;
-function ac() {
+/** The shared audio context (created on first use). */
+export function ac() {
   if (!ctx) {
     const C = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!C) return null;
@@ -230,6 +317,14 @@ export function playSound(kind: PuzzleSound, mine = true) {
   if (vol <= 0.001) return;
   const a = ac(); if (!a) return;
   const p = picks[kind];
+  if (isSample(p)) { // the baked clip, played as it is (plus the same tiny pitch variety)
+    const buf = p.bake ? readySfx(p.bake) : null;
+    if (!buf) { if (p.bake) loadSfx(p.bake); return; }
+    const out = a.createGain(); out.gain.value = vol * p.vol; out.connect(a.destination);
+    const s = a.createBufferSource(); s.buffer = buf; s.playbackRate.value = 1 + (Math.random() - 0.5) * 0.04;
+    s.connect(out); s.start(a.currentTime + 0.004);
+    return;
+  }
   const out = a.createGain(); out.gain.value = vol * p.vol; out.connect(a.destination);
   render(a, { ...p, pitch: p.pitch * (1 + (Math.random() - 0.5) * 0.04) }, out, a.currentTime + 0.004); // tiny pitch variety
 }

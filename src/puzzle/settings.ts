@@ -1,6 +1,6 @@
 // Per-browser puzzle settings + player profile (localStorage)
 import { useSyncExternalStore } from 'react';
-import { cursorDef } from './cursors';
+import { cursorDef, onCursorsChange } from './cursors';
 
 export type MouseButton = 'left' | 'middle' | 'right' | 'none';
 export type Modifier = 'shift' | 'ctrl' | 'alt' | 'none';
@@ -138,14 +138,17 @@ export function useSettings() { return useSyncExternalStore(subscribeSettings, g
 
 // ── Profile ─────────────────────────────────────────────────────────────────
 /** name = the site username when signed in (registered), otherwise the guest name.
- *  unlocked = special cursors this account has picked; picksLeft = picks it can still spend (1 to start, more from
- *  puzzle points); points / prevPickAt / nextPickAt drive the progress bar; allCursors = super admin. */
+ *  unlocked = every special cursor this account may use (picked, kept from the old set, Christmas); kept = old drawn
+ *  cursors kept after the Dec 2026 makeover (their picks were refunded); picksLeft = picks it can still spend (1 to
+ *  start, more from puzzle points); points / prevPickAt / nextPickAt drive the progress bar; allCursors = super admin;
+ *  xmasOpen = Christmas cursors can be claimed now, xmasClaimed = the one this account took this Christmas. */
 export interface PuzzleProfile {
   name: string; color: string; cursor: string; set: boolean; registered: boolean;
-  unlocked: string[]; picksLeft: number; points: number; prevPickAt: number; nextPickAt: number; allCursors: boolean; unlockKnown: boolean;
+  unlocked: string[]; kept: string[]; picksLeft: number; points: number; prevPickAt: number; nextPickAt: number; allCursors: boolean; unlockKnown: boolean;
+  xmasOpen: boolean; xmasClaimed: string | null;
 }
 /** What /api/puzzle-unlock says about the signed-in account. */
-export interface AccountUnlock { cursors: string[]; all: boolean; points: number; picks: number; next: number; prev: number }
+export interface AccountUnlock { cursors: string[]; spent: number; kept: string[]; all: boolean; points: number; picks: number; next: number; prev: number; xmas: { open: boolean; claimed: string | null } }
 interface StoredProfile { name: string; color: string; cursor: string; set: boolean }
 const PKEY = 'tb-puzzle-profile';
 export const PLAYER_COLORS = ['#fb7c37', '#f43f5e', '#ec4899', '#a855f7', '#6366f1', '#3b82f6', '#06b6d4', '#14b8a6', '#22c55e', '#84cc16', '#eab308', '#f97316', '#ffffff', '#94a3b8'];
@@ -167,7 +170,9 @@ function compute(): PuzzleProfile {
   return {
     ...stored, name: accountName ?? stored.name, cursor, registered, set: stored.set || registered,
     unlocked: registered ? accountUnlock?.cursors ?? [] : [],
-    picksLeft: registered && accountUnlock ? Math.max(0, accountUnlock.picks - accountUnlock.cursors.length) : 0,
+    kept: registered ? accountUnlock?.kept ?? [] : [],
+    picksLeft: registered && accountUnlock ? Math.max(0, accountUnlock.picks - accountUnlock.spent) : 0,
+    xmasOpen: !!accountUnlock?.xmas.open, xmasClaimed: accountUnlock?.xmas.claimed ?? null,
     points: accountUnlock?.points ?? 0, prevPickAt: accountUnlock?.prev ?? 0, nextPickAt: accountUnlock?.next ?? 300,
     allCursors: registered && !!accountUnlock?.all, unlockKnown: registered && !!accountUnlock,
   };
@@ -180,12 +185,17 @@ export function setAccountName(name: string | null) {
   profile = compute();
   plisteners.forEach(l => l());
 }
-export type UnlockReply = { cursors?: string[]; cursor?: string | null; all?: boolean; points?: number; picks?: number; next?: number; prev?: number; error?: string };
+export type UnlockReply = { cursors?: string[]; spent?: number; kept?: string[]; cursor?: string | null; all?: boolean; points?: number; picks?: number; next?: number; prev?: number; xmas?: { open?: boolean; claimed?: string | null }; error?: string };
 /** Server reply -> AccountUnlock (older servers only sent { cursor }). */
 export function toAccountUnlock(d: UnlockReply): AccountUnlock {
   const cursors = d.cursors ?? (d.cursor ? [d.cursor] : []);
-  return { cursors, all: !!d.all, points: d.points ?? 0, picks: d.picks ?? 1, next: d.next ?? 300, prev: d.prev ?? 0 };
+  return {
+    cursors, spent: d.spent ?? cursors.length, kept: d.kept ?? [], all: !!d.all, points: d.points ?? 0, picks: d.picks ?? 1, next: d.next ?? 300, prev: d.prev ?? 0,
+    xmas: { open: !!d.xmas?.open, claimed: d.xmas?.claimed ?? null },
+  };
 }
+// the uploaded cursor list arrives after the profile is first worked out: tiers may change, so work it out again
+onCursorsChange(() => { profile = compute(); plisteners.forEach(l => l()); });
 
 /** Called once the server says which cursors this account unlocked and how many points it has. */
 export function setAccountUnlock(u: AccountUnlock | null) {

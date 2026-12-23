@@ -1,17 +1,28 @@
-// Player cursors: plain arrows, emoji cursors and animated ones, all drawn on a canvas.
+// Player cursors. Since Dec 2026 the current set is uploaded pictures (Admin → Puzzles → Cursors, served by the
+// puzzle server as /api/puzzle-cursors): kind 'image', a strip of frames drawn by their hotspot. The older drawn
+// cursors below are "legacy": hidden from the picker, but still drawn for anyone using them, and accounts keep
+// the ones they picked.
+import { useSyncExternalStore } from 'react';
+import { PUZZLE_API } from './api';
 
 export type CursorAnim = 'none' | 'rainbow' | 'spin' | 'pulse' | 'bounce' | 'flicker' | 'float' | 'sparkle' | 'wobble' | 'comet' | 'wiggle' | 'glow' | 'orbit';
 
 export interface CursorDef {
   id: string;
   name: string;
-  kind: 'arrow' | 'emoji' | 'logo';
+  kind: 'arrow' | 'emoji' | 'logo' | 'image';
   glyph?: string;
   anim: CursorAnim;
   animated: boolean;
-  /** free = everyone, member = signed-in TrueBeast accounts only */
-  tier: 'free' | 'member';
+  /** free = everyone; member = an old drawn cursor accounts unlocked; pick = spend a cursor pick;
+   *  christmas = one free per signed-in account each Christmas (Dec 1 to Jan 6) */
+  tier: 'free' | 'member' | 'pick' | 'christmas';
+  /** old drawn cursors: not offered in the picker any more */
+  legacy?: boolean;
+  img?: ImageCursor;
 }
+/** An uploaded cursor: file = PNG strip of `frames` frames, each fw x fh; hot = hotspot in frame pixels; size = drawn height in CSS px at size 1. */
+export interface ImageCursor { id: string; name: string; file: string; fw: number; fh: number; frames: number; delays: number[]; hot: [number, number]; size: number; tier: 'free' | 'pick' | 'christmas'; hidden: boolean }
 
 /** Cursors everyone can use. A free account unlocks ONE other cursor of the player's choice (super admin: all). Keep in sync with FREE_CURSORS in discord-bot/puzzles.js. */
 export const FREE_CURSOR_IDS = ['arrow', 'arrow-outline', 'watermelon', 'frog', 'fox', 'cat', 'dog', 'pizza', 'donut', 'puzzle', 'rainbow'];
@@ -47,11 +58,77 @@ const RAW: Raw[] = [
   E('wave', 'Waving hand', '👋', 'wiggle'),
   E('bee', 'Buzzing bee', '🐝', 'wobble'),
 ];
-export const CURSORS: CursorDef[] = RAW.map(c => ({ ...c, tier: FREE_CURSOR_IDS.includes(c.id) ? 'free' : 'member' }));
-export const MEMBER_CURSOR_COUNT = CURSORS.filter(c => c.tier === 'member').length;
+/** The old drawn cursors. 'arrow' (Classic) stays in the picker as the plain default. */
+export const LEGACY_CURSORS: CursorDef[] = RAW.map(c => ({ ...c, tier: FREE_CURSOR_IDS.includes(c.id) ? 'free' : 'member', legacy: c.id !== 'arrow' }));
 
-export const CURSOR_MAP = new Map(CURSORS.map(c => [c.id, c]));
-export function cursorDef(id: string) { return CURSOR_MAP.get(id) || CURSORS[0]; }
+// ── Uploaded cursors (from the puzzle server) ───────────────────────────────
+export interface XmasWindow { open: boolean; from: number; to: number }
+let imageDefs: CursorDef[] = [];
+let xmas: XmasWindow = { open: false, from: 0, to: 0 };
+let CURSOR_MAP = new Map<string, CursorDef>(LEGACY_CURSORS.map(c => [c.id, c]));
+const clisteners = new Set<() => void>();
+let cursorsFetched = false;
+export function cursorDef(id: string) { return CURSOR_MAP.get(id) || LEGACY_CURSORS[0]; }
+/** Every cursor known (uploaded first, then the old drawn ones). */
+export function allCursors() { return [...imageDefs, ...LEGACY_CURSORS]; }
+export function imageCursors() { return imageDefs; }
+export function xmasWindow() { return xmas; }
+/** Christmas cursors can be claimed now and at least one is up. */
+export function xmasOffered() { return xmas.open && imageDefs.some(c => c.tier === 'christmas' && !c.img!.hidden); }
+export function onCursorsChange(l: () => void) { clisteners.add(l); return () => { clisteners.delete(l); }; }
+let version = 0;
+clisteners.add(() => { version++; });
+/** Re-render when the uploaded cursor list (or one of its pictures) arrives; fetches it the first time. Returns a version number. */
+export function useCursorList() {
+  loadCursorList();
+  return useSyncExternalStore(onCursorsChange, () => version, () => version);
+}
+let editing = false; // the admin page is showing its unsaved list: a late server reply mustn't replace it
+/** Replace the uploaded cursor list (server reply, live push, or the admin editing: draft = true). */
+export function setCursorList(list: ImageCursor[], win?: XmasWindow, draft = false) {
+  if (draft) editing = true;
+  imageDefs = list.map(c => ({ id: c.id, name: c.name, kind: 'image' as const, anim: 'none' as const, animated: c.frames > 1, tier: c.tier, img: c }));
+  if (win) xmas = win;
+  CURSOR_MAP = new Map([...LEGACY_CURSORS, ...imageDefs].map(c => [c.id, c]));
+  for (const c of imageDefs) cursorImage(c.img!);
+  clisteners.forEach(l => l());
+}
+/** Fetch the uploaded cursors once per page load. */
+export function loadCursorList() {
+  if (cursorsFetched) return; cursorsFetched = true;
+  fetch(PUZZLE_API + '/api/puzzle-cursors').then(r => r.ok ? r.json() : null)
+    .then(d => { if (d?.cursors && !editing) setCursorList(d.cursors, d.xmas); }).catch(() => { cursorsFetched = false; });
+}
+const imgCache = new Map<string, HTMLImageElement>();
+export function cursorImageUrl(file: string) { return `${PUZZLE_API}/api/puzzles/cursors/${file}`; }
+/** The cursor's frame strip, or null while it loads (listeners are told when it arrives). */
+export function cursorImage(c: ImageCursor) {
+  let im = imgCache.get(c.file);
+  if (!im) {
+    im = new Image(); im.crossOrigin = 'anonymous';
+    im.onload = () => clisteners.forEach(l => l());
+    im.src = c.file.startsWith('data:') || c.file.startsWith('blob:') ? c.file : cursorImageUrl(c.file);
+    imgCache.set(c.file, im);
+  }
+  return im.complete && im.naturalWidth ? im : null;
+}
+/** Which frame of an uploaded cursor shows at time t (ms). */
+function frameAt(c: ImageCursor, t: number) {
+  if (c.frames <= 1) return 0;
+  const total = c.delays.reduce((a, b) => a + b, 0) || c.frames * 100;
+  let k = t % total;
+  for (let i = 0; i < c.frames; i++) { k -= c.delays[i] || 100; if (k < 0) return i; }
+  return 0;
+}
+/** Draw an uploaded cursor with its hotspot at (0, 0) of an already-translated context. */
+function drawImageCursor(ctx: CanvasRenderingContext2D, c: ImageCursor, size: number, t: number) {
+  const im = cursorImage(c);
+  const k = (c.size * size) / Math.max(c.fw, c.fh);
+  if (!im) { arrowPath(ctx, size * 1.15); ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.fill(); return; }
+  const f = frameAt(c, t);
+  ctx.imageSmoothingEnabled = k < 1.5 || k % 1 > 0.15; // keep pixel art crisp when it scales up cleanly
+  ctx.drawImage(im, f * c.fw, 0, c.fw, c.fh, -c.hot[0] * k, -c.hot[1] * k, c.fw * k, c.fh * k);
+}
 
 // Emoji and logo images are rendered once into small canvases
 const glyphCache = new Map<string, HTMLCanvasElement>();
@@ -107,6 +184,11 @@ export function drawCursor(ctx: CanvasRenderingContext2D, def: CursorDef, x: num
   }
   ctx.translate(x, y);
 
+  if (def.kind === 'image' && def.img) {
+    drawImageCursor(ctx, def.img, size, time);
+    ctx.restore();
+    return;
+  }
   if (def.kind === 'arrow') {
     const s = size * 1.15;
     let fill = color;

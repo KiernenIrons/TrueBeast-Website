@@ -8,13 +8,19 @@ import { api, apiUrl } from '@/puzzle/api';
 import {
   useGallery, setGalleryCache, toPic, HOLIDAYS, type GalleryData, type ThemeData, type PicData, type ThemeGroup, type Credit,
 } from '@/puzzle/themes';
-import { DEFAULT_SOUNDS, toSoundSet, setSharedSounds, type SoundSet } from '@/puzzle/sound';
+import { DEFAULT_SOUNDS, toSoundSet, setSharedSounds, isSample, loadSfx, bakeSample, type SoundSet, type SfxFile } from '@/puzzle/sound';
+import { PUZZLE_API } from '@/puzzle/api';
 import { SoundEditor } from '@/pages/games/puzzles/SoundPicker';
+import { CursorSwatch } from '@/pages/games/puzzles/ui';
+import { cursorImage, onCursorsChange, setCursorList, type ImageCursor, type XmasWindow } from '@/puzzle/cursors';
+import { readCursorFile, toStrip } from '@/puzzle/cursorFile';
+import { MousePointer2 } from 'lucide-react';
 
 // ---------------------------------------------------------------------------
 // Admin → Puzzles (super admin only; the puzzle server checks it too):
 //   Pictures: the themes on the create page and their pictures (upload, credit, order, hide, delete).
-//   Sounds:   the sound for each puzzle action, the same for every player.
+//   Sounds:   the sound for each puzzle action, the same for every player (built-in or part of an uploaded file).
+//   Cursors:  the uploaded cursors players pick from (free / costs a pick / Christmas), with size and tip.
 //   Rooms:    every puzzle on the server, with a delete button.
 // Server side: handleAdminHttp in discord-bot/puzzles.js (gallery.json, gallery/, sounds.json).
 // ---------------------------------------------------------------------------
@@ -25,7 +31,7 @@ const iconBtn = 'h-8 w-8 inline-flex items-center justify-center rounded-lg bg-w
 const GROUPS: [ThemeGroup, string][] = [['seasonal', 'Holidays'], ['fun', 'Fun & art'], ['photos', 'Photos']];
 const CREDIT_KEY = 'tb-admin-puzzle-credit';
 
-type Section = 'pictures' | 'sounds' | 'rooms';
+type Section = 'pictures' | 'sounds' | 'cursors' | 'rooms';
 
 export default function PuzzlesTab() {
   const [section, setSection] = useState<Section>('pictures');
@@ -38,10 +44,12 @@ export default function PuzzlesTab() {
       <div className="flex flex-wrap gap-2">
         {pill('pictures', <ImageIcon size={16} />, 'Pictures')}
         {pill('sounds', <Volume2 size={16} />, 'Sounds')}
+        {pill('cursors', <MousePointer2 size={16} />, 'Cursors')}
         {pill('rooms', <LayoutGrid size={16} />, 'Rooms')}
       </div>
       {section === 'pictures' && <PicturesSection />}
       {section === 'sounds' && <SoundsSection />}
+      {section === 'cursors' && <CursorsSection />}
       {section === 'rooms' && <RoomsSection />}
     </div>
   );
@@ -322,23 +330,47 @@ function PicturesSection() {
 
 // ── Sounds ──────────────────────────────────────────────────────────────────
 
+/** Upload a sound file (raw body) to the puzzle server; returns its file name there. */
+async function uploadSfx(body: Blob, name: string, token: string) {
+  const ext = (name.split('.').pop() || '').toLowerCase();
+  const type = body.type || ({ mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4', flac: 'audio/flac', webm: 'audio/webm' } as Record<string, string>)[ext] || '';
+  const r = await fetch(`${PUZZLE_API}/api/puzzle-sounds/upload`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': type }, body });
+  const d = await r.json().catch(() => ({})) as { file?: string; error?: string };
+  if (!r.ok || !d.file) throw new Error(d.error || 'Couldn\'t upload that sound.');
+  return d.file;
+}
+
 function SoundsSection() {
   const token = useToken();
-  const [server, setServer] = useState<SoundSet | null>(null);
-  const [draft, setDraft] = useState<SoundSet | null>(null);
+  type State = { sounds: SoundSet; library: SfxFile[] };
+  const [server, setServer] = useState<State | null>(null);
+  const [draft, setDraft] = useState<State | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(''); const [err, setErr] = useState('');
+  const fromReply = (r: { sounds: unknown; library?: SfxFile[] }): State => ({ sounds: toSoundSet(r.sounds), library: r.library || [] });
   useEffect(() => {
-    api<{ sounds: unknown }>('/api/puzzle-sounds').then(r => { const s = toSoundSet(r.sounds); setServer(s); setDraft(s); }).catch(e => setErr(e.message));
+    api<{ sounds: unknown; library?: SfxFile[] }>('/api/puzzle-sounds').then(r => { const s = fromReply(r); setServer(s); setDraft(s); }).catch(e => setErr(e.message));
   }, []);
   const dirty = !!draft && !!server && JSON.stringify(draft) !== JSON.stringify(server);
-  const put = async (sounds: SoundSet | null) => {
+  const put = async (state: State | null) => {
     setBusy(true); setErr(''); setMsg('');
     try {
-      const r = await api<{ sounds: unknown }>('/api/puzzle-sounds', { method: 'PUT', body: { sounds }, token: await token() });
-      const s = toSoundSet(r.sounds); setServer(s); setDraft(s); setSharedSounds(r.sounds);
-      setMsg(sounds ? 'Saved. Everyone hears the new sounds now, even in puzzles that are already open.' : 'Back to the built-in sounds for everyone.');
-    } catch (e) { setErr(e instanceof Error ? e.message : 'Couldn\'t save.'); }
+      const t = await token();
+      let sounds = state?.sounds ?? null;
+      if (sounds) { // render each changed uploaded-sound part into the small file players download
+        sounds = { ...sounds };
+        for (const [k, r] of Object.entries(sounds) as [keyof SoundSet, SoundSet[keyof SoundSet]][]) {
+          if (!isSample(r) || r.bake) continue;
+          setMsg('Getting your sounds ready…');
+          const buf = await loadSfx(r.src);
+          if (!buf) throw new Error('One of your sound files couldn\'t be read. Pick it again.');
+          sounds[k] = { ...r, bake: await uploadSfx(await bakeSample(buf, r), 'part.wav', t) };
+        }
+      }
+      const r = await api<{ sounds: unknown; library?: SfxFile[] }>('/api/puzzle-sounds', { method: 'PUT', body: { sounds, library: state?.library ?? server?.library ?? [] }, token: t });
+      const s = fromReply(r); setServer(s); setDraft(s); setSharedSounds(r.sounds);
+      setMsg(state ? 'Saved. Everyone hears the new sounds now, even in puzzles that are already open.' : 'Back to the built-in sounds for everyone.');
+    } catch (e) { setMsg(''); setErr(e instanceof Error ? e.message : 'Couldn\'t save.'); }
     setBusy(false);
   };
   if (!draft) return err ? <Status msg="" err={err} /> : <div className="glass rounded-2xl p-8 flex items-center justify-center gap-2 text-gray-400"><Loader2 className="animate-spin" size={18} /> Loading sounds…</div>;
@@ -355,7 +387,144 @@ function SoundsSection() {
         <button type="button" disabled={!dirty || busy} onClick={() => put(draft)} className="btn-primary rounded-xl !py-2 text-sm disabled:opacity-40">{busy ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} Save for everyone</button>
       </div>
       <Status msg={msg} err={err} />
-      <SoundEditor picks={draft || DEFAULT_SOUNDS} onChange={setDraft} />
+      <SoundEditor picks={draft.sounds || DEFAULT_SOUNDS} onChange={sounds => setDraft(d => ({ ...d!, sounds }))}
+        library={draft.library} onLibrary={library => setDraft(d => ({ ...d!, library }))}
+        upload={async f => uploadSfx(f, f.name, await token())} />
+    </div>
+  );
+}
+
+// ── Cursors ─────────────────────────────────────────────────────────────────
+
+const TIER_INFO: [ImageCursor['tier'], string, string][] = [
+  ['free', 'Free for everyone', 'Guests too'],
+  ['pick', 'Costs a cursor pick', 'Accounts spend a pick (1 to start, more from puzzle points)'],
+  ['christmas', 'Christmas', 'Each account claims one free, Dec 1 to Jan 6, and keeps it'],
+];
+const newCursorId = () => 'c' + Array.from(crypto.getRandomValues(new Uint8Array(12)), b => 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'[b % 62]).join('');
+
+/** Big first frame of a cursor; click to set where its tip (hotspot) is. */
+function HotspotPicker({ c, onHot }: { c: ImageCursor; onHot: (h: [number, number]) => void }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const k = Math.max(1, Math.floor(128 / Math.max(c.fw, c.fh)));
+  useEffect(() => {
+    const cv = ref.current; if (!cv) return;
+    const draw = () => {
+      const x = cv.getContext('2d')!; x.clearRect(0, 0, cv.width, cv.height);
+      for (let yy = 0; yy < c.fh; yy += 4) for (let xx = 0; xx < c.fw; xx += 4) { x.fillStyle = (xx + yy) % 8 ? '#2b1f2a' : '#352735'; x.fillRect(xx * k, yy * k, 4 * k, 4 * k); }
+      const im = cursorImage(c);
+      if (im) { x.imageSmoothingEnabled = false; x.drawImage(im, 0, 0, c.fw, c.fh, 0, 0, c.fw * k, c.fh * k); }
+      x.strokeStyle = '#22d3ee'; x.lineWidth = 2;
+      const hx = c.hot[0] * k + k / 2, hy = c.hot[1] * k + k / 2;
+      x.beginPath(); x.moveTo(hx - 9, hy); x.lineTo(hx + 9, hy); x.moveTo(hx, hy - 9); x.lineTo(hx, hy + 9); x.stroke();
+    };
+    draw();
+    return onCursorsChange(draw);
+  }, [c, k]);
+  return (
+    <canvas ref={ref} width={c.fw * k} height={c.fh * k} className="rounded-lg cursor-crosshair border border-white/10 max-w-full"
+      onClick={e => { const r = (e.target as HTMLElement).getBoundingClientRect(); onHot([Math.min(c.fw - 1, Math.floor(((e.clientX - r.left) / r.width) * c.fw)), Math.min(c.fh - 1, Math.floor(((e.clientY - r.top) / r.height) * c.fh))]); }} />
+  );
+}
+
+function CursorsSection() {
+  const token = useToken();
+  const [server, setServer] = useState<ImageCursor[] | null>(null);
+  const [draft, setDraft] = useState<ImageCursor[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(''); const [err, setErr] = useState('');
+  const [open, setOpen] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const win = useRef<XmasWindow | undefined>(undefined);
+  useEffect(() => {
+    api<{ cursors: ImageCursor[]; xmas: XmasWindow }>('/api/puzzle-cursors').then(r => { win.current = r.xmas; setServer(r.cursors); setDraft(r.cursors); }).catch(e => setErr(e.message));
+  }, []);
+  // previews everywhere on this page use the draft
+  useEffect(() => { if (draft) setCursorList(draft, win.current, true); }, [draft]);
+  const dirty = !!draft && !!server && JSON.stringify(draft) !== JSON.stringify(server);
+  const patch = (id: string, p: Partial<ImageCursor>) => setDraft(d => d!.map(c => c.id === id ? { ...c, ...p } : c));
+  const move = (i: number, by: number) => setDraft(d => { const n = [...d!]; const [c] = n.splice(i, 1); n.splice(Math.max(0, Math.min(n.length, i + by)), 0, c); return n; });
+  const onFiles = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setBusy(true); setErr(''); setMsg('');
+    const added: ImageCursor[] = [];
+    for (const f of Array.from(files)) {
+      try {
+        const strip = toStrip(await readCursorFile(f));
+        const { file } = await api<{ file: string }>('/api/puzzle-cursors/upload', { method: 'POST', body: { data: strip.data }, token: await token() });
+        added.push({ id: newCursorId(), name: f.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').slice(0, 40), file, fw: strip.fw, fh: strip.fh, frames: strip.frames, delays: strip.delays, hot: strip.hot, size: Math.min(48, Math.max(24, strip.fh)), tier: 'pick', hidden: false });
+      } catch (e) { setErr(`${f.name}: ${(e as Error).message}`); }
+    }
+    if (added.length) { setDraft(d => [...(d || []), ...added]); setMsg(`Added ${added.length} cursor${added.length > 1 ? 's' : ''}. Check each one's tip, then save.`); setOpen(added[0].id); }
+    setBusy(false);
+    if (fileRef.current) fileRef.current.value = '';
+  };
+  const save = async () => {
+    setBusy(true); setErr(''); setMsg('');
+    try {
+      const r = await api<{ cursors: ImageCursor[]; xmas: XmasWindow }>('/api/puzzle-cursors', { method: 'PUT', body: { cursors: draft }, token: await token() });
+      win.current = r.xmas; setServer(r.cursors); setDraft(r.cursors);
+      setMsg('Saved. Players see the new cursors straight away, even in puzzles that are already open.');
+    } catch (e) { setErr(e instanceof Error ? e.message : 'Couldn\'t save.'); }
+    setBusy(false);
+  };
+  if (!draft) return err ? <Status msg="" err={err} /> : <div className="glass rounded-2xl p-8 flex items-center justify-center gap-2 text-gray-400"><Loader2 className="animate-spin" size={18} /> Loading cursors…</div>;
+  const counts = TIER_INFO.map(([t, name]) => `${draft.filter(c => c.tier === t && !c.hidden).length} ${name.toLowerCase()}`).join(' · ');
+  return (
+    <div className="space-y-4">
+      <div className="glass rounded-2xl p-4 flex flex-wrap items-center gap-3">
+        <div className="flex-1 min-w-[240px]">
+          <div className="font-semibold text-white">Puzzle cursors</div>
+          <div className="text-xs text-gray-400">{draft.length ? counts : 'Until you add some, players get the old drawn cursors.'} Accounts keep the old cursors they picked, under "Your older cursors".</div>
+        </div>
+        <input ref={fileRef} type="file" multiple accept=".cur,.ani,.ico,.gif,.png,.webp,image/*" className="hidden" onChange={e => onFiles(e.target.files)} />
+        <button type="button" disabled={busy} onClick={() => fileRef.current?.click()} className="btn-secondary rounded-xl !py-2 text-sm"><Upload size={15} /> Add cursors</button>
+        {dirty && <span className="text-xs font-semibold text-orange-300">Unsaved changes</span>}
+        <button type="button" disabled={!dirty || busy} onClick={() => setDraft(server)} className="btn-secondary rounded-xl !py-2 text-sm disabled:opacity-40">Discard</button>
+        <button type="button" disabled={!dirty || busy} onClick={save} className="btn-primary rounded-xl !py-2 text-sm disabled:opacity-40">{busy ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} Save for everyone</button>
+      </div>
+      <Status msg={msg} err={err} />
+      <div className="text-xs text-gray-500">Takes .cur, .ani (animated), .ico, .gif and .png files, several at once. Only use cursors you're allowed to share: original designs, not other games' characters.</div>
+      {draft.length === 0 ? (
+        <div className="glass rounded-2xl p-10 text-center text-gray-400">No cursors yet. Click <b className="text-white">Add cursors</b> to upload some.</div>
+      ) : (
+        <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-3">
+          {draft.map((c, i) => (
+            <div key={c.id} className={`glass rounded-2xl p-3.5 ${c.hidden ? 'opacity-60' : ''}`}>
+              <div className="flex items-start gap-3">
+                <div className="rounded-xl bg-[#3b6f6c] p-1.5 shrink-0"><CursorSwatch id={c.id} color="#fb7c37" size={56} /></div>
+                <div className="min-w-0 flex-1 space-y-2">
+                  <input className={input + ' !py-1.5'} value={c.name} maxLength={40} onChange={e => patch(c.id, { name: e.target.value })} aria-label="Cursor name" />
+                  <select className={input + ' !py-1.5'} value={c.tier} onChange={e => patch(c.id, { tier: e.target.value as ImageCursor['tier'] })} aria-label="Who gets it">
+                    {TIER_INFO.map(([t, name]) => <option key={t} value={t}>{name}</option>)}
+                  </select>
+                  <div className="text-[11px] text-gray-500">{TIER_INFO.find(t => t[0] === c.tier)![2]} · {c.frames > 1 ? `${c.frames} frames` : 'still'} · {c.fw}×{c.fh}px</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-1 mt-3">
+                <button type="button" className={iconBtn} disabled={i === 0} onClick={() => move(i, -1)} aria-label="Move earlier"><ArrowLeft size={14} /></button>
+                <button type="button" className={iconBtn} disabled={i === draft.length - 1} onClick={() => move(i, 1)} aria-label="Move later"><ArrowRight size={14} /></button>
+                <button type="button" className={iconBtn} onClick={() => patch(c.id, { hidden: !c.hidden })} title={c.hidden ? 'Hidden from the picker (anyone who has it keeps it)' : 'Shown in the picker'}>{c.hidden ? <EyeOff size={14} /> : <Eye size={14} />}</button>
+                <button type="button" onClick={() => setOpen(open === c.id ? null : c.id)} className="ml-1 inline-flex items-center gap-1 rounded-lg bg-white/5 hover:bg-white/15 px-2.5 h-8 text-xs font-semibold text-gray-200"><Pencil size={12} /> Size & tip</button>
+                <button type="button" className={iconBtn + ' ml-auto hover:!bg-rose-500/20 hover:!text-rose-200'} aria-label={`Delete ${c.name}`}
+                  onClick={() => { if (confirm(`Delete "${c.name}"? Anyone who unlocked it goes back to the Classic cursor.`)) setDraft(d => d!.filter(x => x.id !== c.id)); }}><Trash2 size={14} /></button>
+              </div>
+              {open === c.id && (
+                <div className="mt-3 pt-3 border-t border-white/10 space-y-3">
+                  <div>
+                    <div className={label}>Click the exact point the cursor clicks with (its tip)</div>
+                    <HotspotPicker c={c} onHot={hot => patch(c.id, { hot })} />
+                  </div>
+                  <label className="block">
+                    <div className="flex justify-between text-xs mb-1"><span className="text-gray-400">Size on the table</span><span className="text-orange-400 font-semibold">{c.size}px</span></div>
+                    <input type="range" min={12} max={96} step={1} value={c.size} onChange={e => patch(c.id, { size: Number(e.target.value) })} className="w-full accent-orange-500" />
+                  </label>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

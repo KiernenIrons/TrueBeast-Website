@@ -1,5 +1,11 @@
 # Beast Bot Changelog
 
+## [2026-12-23] - Puzzles: uploaded cursors, Christmas cursor, uploaded sounds
+- puzzles.js cursors: the list is now uploaded pictures (`cursors.json`, PNG frame strips in `/data/puzzles/cursors`; `GET/PUT /api/puzzle-cursors`, `POST /api/puzzle-cursors/upload`, files at `/api/puzzles/cursors/<file>.png`), tiers free / pick / christmas, pushed live to open rooms (`t: 'cursors'`). The old drawn cursors are legacy: free ones still allowed, picked ones kept.
+- One-time refund (`cursor-refund-2026.done`): each account's old picked cursors move to `kept` and their picks are free again. `unlockView` adds `spent`, `kept`, `xmas`.
+- Christmas: from Dec 1 to Jan 6 (UTC) each signed-in account claims one Christmas cursor free (`u.xmas[season]`), kept for good; more cost a pick, and only in that window.
+- Sounds: new `sort` action (sort / shuffle, played on `pos` with an action). Recipes can be `type: 'sample'` (part of an uploaded file: start, length, semis, vol, fades) with a baked WAV players download. Uploads: `POST /api/puzzle-sounds/upload` (raw body, 15 MB), `sfx.json` library, files at `/api/puzzles/sfx/<file>`, unused files swept.
+
 ## [2026-12-20] - Store: the On website switch can't cancel a scheduled release
 - shop.js `updateProduct`: `onSite` on a product with a scheduled drop is refused (it used to cancel the drop and publish it, so it went on sale early; switching back off then hid it with no countdown). Releases change only via Manage (Release now / Cancel release). The admin row shows "Countdown on website" instead of the switch, and hiding a product asks to confirm.
 - Restored the Black Fleeced Boxy Hoodie's Dec 24 drop, which the switch had cancelled.
