@@ -5,6 +5,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { FirebaseDB } from '@/lib/firebase';
 import PhotoCropper from '@/pages/account/PhotoCropper';
 import VerifyEmailBox from '@/components/auth/VerifyEmailBox';
+import { checkVerifyCode, refreshVerified } from '@/lib/verifyEmail';
 
 // ---------------------------------------------------------------------------
 // Profile & security on the Account page: photo, username, email, password.
@@ -199,8 +200,28 @@ export function EmailCard() {
   const [pw, setPw] = useState('');
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<Status>(null);
+  // After sending: the ticket + address waiting for the 6-digit code.
+  const [pending, setPending] = useState<{ ticket: string; email: string } | null>(null);
+  const [code, setCode] = useState('');
+  const { refreshUser } = useAuth();
   if (!user) return null;
   const canEdit = FirebaseDB.hasPassword(user);
+
+  const confirm = async (value = code) => {
+    if (!pending || value.length !== 6) return;
+    setBusy(true); setStatus(null);
+    try {
+      const r = await checkVerifyCode(pending.ticket, value);
+      await refreshVerified(user);
+      await refreshUser?.();
+      setStatus({ kind: 'ok', text: `Done! Your account email is now ${r.email || pending.email}. Sign in with it from now on.` });
+      setPending(null); setCode('');
+    } catch (err) {
+      setStatus({ kind: 'error', text: authError(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -209,8 +230,10 @@ export function EmailCard() {
     if (!next || next.toLowerCase() === user.email?.toLowerCase()) { setStatus({ kind: 'error', text: 'Enter a new email address.' }); return; }
     setBusy(true);
     try {
-      await FirebaseDB.changeEmail(pw, next);
-      setStatus({ kind: 'ok', text: `We sent a link to ${next}. Your email changes once you click it, then sign in with the new address.` });
+      const ticket = await FirebaseDB.changeEmail(pw, next);
+      setPending({ ticket, email: next });
+      setCode('');
+      setStatus({ kind: 'ok', text: `We sent a 6-digit code to ${next}. Enter it below (or tap the button in that email) to finish.` });
       setEmail('');
       setPw('');
     } catch (err) {
@@ -233,7 +256,22 @@ export function EmailCard() {
       {!user.emailVerified && (
         <div className="mb-5"><VerifyEmailBox compact /></div>
       )}
-      {canEdit ? (
+      {canEdit && pending ? (
+        <form onSubmit={(e) => { e.preventDefault(); confirm(); }} className="flex flex-col gap-3">
+          <div>
+            <label htmlFor="email-code" className={label}>Code sent to {pending.email}</label>
+            <input id="email-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code}
+              onChange={(e) => { const v = e.target.value.replace(/\D/g, '').slice(0, 6); setCode(v); if (v.length === 6) confirm(v); }}
+              placeholder="6-digit code" className={`${input} !w-44 text-lg tracking-[0.35em] font-semibold placeholder:tracking-normal placeholder:text-sm placeholder:font-normal`} />
+          </div>
+          <div className="flex flex-wrap items-center gap-3 mt-1">
+            <button type="submit" disabled={busy || code.length !== 6} className="btn-primary rounded-xl">
+              {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Confirm new email
+            </button>
+            <button type="button" onClick={() => { setPending(null); setStatus(null); }} className="text-sm text-gray-400 hover:text-white">Cancel</button>
+          </div>
+        </form>
+      ) : canEdit ? (
         <form onSubmit={submit} className="flex flex-col gap-3">
           <div>
             <label htmlFor="new-email" className={label}>New email</label>

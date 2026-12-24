@@ -32,14 +32,16 @@ export async function sendVerifyCode(user: User): Promise<{ verified: boolean }>
   return { verified: false };
 }
 
-/** Checks a code (or the one in the email's link). Throws with a friendly message. */
-export async function checkVerifyCode(ticket: string, code: string): Promise<void> {
+/** Checks a code (or the one in the email's link). Throws with a friendly message.
+ * `changed` is set when the ticket was for an email change (Account → Security). */
+export async function checkVerifyCode(ticket: string, code: string): Promise<{ changed: boolean; email: string }> {
   const r = await fetch(`${BASE}/verify/check`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ticket, code }),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || !j.verified) throw new Error(j.error || 'That code didn\'t work.');
   try { sessionStorage.removeItem(KEY); } catch { /* ignore */ }
+  return { changed: !!j.changed, email: j.email || '' };
 }
 
 /** After a code checks out: refresh the signed-in user so emailVerified is true everywhere. */

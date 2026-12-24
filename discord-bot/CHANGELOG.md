@@ -1,5 +1,9 @@
 # Beast Bot Changelog
 
+## [2026-12-24] - Order tracking + receipts on the site, buyers in Admin
+- my-orders.js: orders now include `shipments` (status, shipped/in transit/delivered/estimated dates, tracking, carrier events with place) and `paidWith`. New public `GET /api/orders/track?n=<tracking number>` (10/min per IP) finds a shipment among the newest 300 shipped orders (cached 2 min) and returns only the order number, items and shipment (no prices, email or address).
+- shop.js: Admin → Store → Recent orders now includes each order's email (the site matches it to a TrueBeast account).
+
 ## [2026-12-24] - Account → Orders
 - New my-orders.js, wired into recorder.js: `GET /api/orders/mine` (Firebase ID token, verified email only) returns that email's Shopify orders (items, prices, discounts, shipping, status, tracking; town + country only, Shopify blocks names/street addresses for this app). Cached 1 min per email.
 

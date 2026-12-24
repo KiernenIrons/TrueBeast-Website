@@ -111,7 +111,7 @@ export default function AuthModal() {
     }
     try {
       await resetPassword(email.trim());
-      setNotice('Check your inbox for a link to reset your password.');
+      setNotice('If there\'s an account for that email, a TrueBeast email with a reset link is on its way. Check your inbox (and spam).');
     } catch (err) {
       setError(friendlyError(err));
     }

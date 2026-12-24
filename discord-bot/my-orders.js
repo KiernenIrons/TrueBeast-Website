@@ -50,6 +50,11 @@ async function siteUser(req) {
     return who;
 }
 
+// Shipment details, shared by the orders list and the public tracking lookup.
+const FULFILLMENT_FIELDS = `status displayStatus createdAt estimatedDeliveryAt inTransitAt deliveredAt
+      trackingInfo(first: 5) { company number url }
+      events(first: 30, sortKey: HAPPENED_AT, reverse: true) { nodes { happenedAt status message city province country } }`;
+
 const ORDERS_Q = `query($q: String!) {
   orders(first: 50, sortKey: CREATED_AT, reverse: true, query: $q) { nodes {
     id name createdAt cancelledAt displayFinancialStatus displayFulfillmentStatus email
@@ -68,11 +73,24 @@ const ORDERS_Q = `query($q: String!) {
       discountAllocations { allocatedAmountSet { shopMoney { amount } } }
       product { handle }
     } }
-    fulfillments(first: 10) { displayStatus createdAt trackingInfo(first: 5) { company number url } }
+    paymentGatewayNames
+    fulfillments(first: 10) { ${FULFILLMENT_FIELDS} }
   } }
 }`;
 
 const num = m => Number(m?.shopMoney?.amount ?? 0);
+
+function shipment(f) {
+    return {
+        status: f.displayStatus || f.status || '', createdAt: f.createdAt, inTransitAt: f.inTransitAt || null,
+        deliveredAt: f.deliveredAt || null, estimatedDeliveryAt: f.estimatedDeliveryAt || null,
+        tracking: (f.trackingInfo || []).filter(t => t.number || t.url).map(t => ({ company: t.company || '', number: t.number || '', url: t.url || '' })),
+        events: (f.events?.nodes || []).map(e => ({
+            at: e.happenedAt, status: e.status, message: e.message || '',
+            place: [e.city, e.province, e.country].filter(Boolean).join(', '),
+        })),
+    };
+}
 
 function shape(o) {
     const currency = o.totalPriceSet?.shopMoney?.currencyCode || 'EUR';
@@ -97,6 +115,8 @@ function shape(o) {
             total: Math.max(0, num(l.originalUnitPriceSet) * l.quantity - (l.discountAllocations || []).reduce((n, a) => n + num(a.allocatedAmountSet), 0)),
         })),
         tracking,
+        shipments: (o.fulfillments || []).filter(f => f.status !== 'CANCELLED').map(shipment),
+        paidWith: (o.paymentGatewayNames || []).filter(g => g && g !== 'manual'),
     };
 }
 
@@ -112,6 +132,55 @@ async function ordersFor(email) {
     return data;
 }
 
+// Public lookup by tracking number (the /merch/track page). Knowing the
+// number is enough, like on a carrier's site, so this only returns what a
+// carrier would show plus the items: no prices, email or address.
+const TRACK_Q = `query($after: String) {
+  orders(first: 50, after: $after, sortKey: CREATED_AT, reverse: true, query: "fulfillment_status:shipped OR fulfillment_status:partial OR fulfillment_status:fulfilled") {
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      name createdAt cancelledAt
+      lineItems(first: 20) { nodes { title variantTitle quantity image { url(transform: { maxWidth: 240 }) } } }
+      fulfillments(first: 5) { ${FULFILLMENT_FIELDS} }
+    }
+  }
+}`;
+const normNum = n => String(n || '').replace(/[\s-]+/g, '').toUpperCase();
+let shippedCache = { at: 0, list: [] };
+async function shippedOrders() {
+    if (Date.now() - shippedCache.at < 2 * MIN) return shippedCache.list;
+    const list = [];
+    let after = null;
+    for (let page = 0; page < 6; page++) { // newest 300 shipped orders
+        const d = await gql(TRACK_Q, { after });
+        list.push(...d.orders.nodes);
+        if (!d.orders.pageInfo.hasNextPage) break;
+        after = d.orders.pageInfo.endCursor;
+    }
+    shippedCache = { at: Date.now(), list };
+    return list;
+}
+async function trackByNumber(raw) {
+    const n = normNum(raw);
+    if (n.length < 5 || n.length > 40) return null;
+    for (const o of await shippedOrders()) {
+        for (const f of o.fulfillments || []) {
+            if (f.status === 'CANCELLED') continue;
+            if ((f.trackingInfo || []).some(t => normNum(t.number) === n)) {
+                return {
+                    order: o.name, createdAt: o.createdAt, cancelled: !!o.cancelledAt,
+                    items: (o.lineItems?.nodes || []).map(l => ({
+                        title: l.title, variant: l.variantTitle && l.variantTitle !== 'Default Title' ? l.variantTitle : '',
+                        quantity: l.quantity, image: l.image?.url || null,
+                    })),
+                    shipment: shipment(f),
+                };
+            }
+        }
+    }
+    return null;
+}
+
 async function handleOrdersHttp(req, res, url) {
     const ip = req.headers['fly-client-ip'] || req.socket.remoteAddress;
     if (tooMany(ip, 30)) return send(res, 429, { error: 'Too many requests. Wait a minute and try again.' });
@@ -122,6 +191,11 @@ async function handleOrdersHttp(req, res, url) {
             if (!who) return send(res, 401, { error: 'Sign in to see your orders.' });
             if (!who.verified) return send(res, 200, { verified: false, email: who.email, orders: [] });
             return send(res, 200, { verified: true, email: who.email, orders: await ordersFor(who.email) });
+        }
+        if (p === '/track' && req.method === 'GET') {
+            if (tooMany('t:' + ip, 10)) return send(res, 429, { error: 'Too many lookups. Wait a minute and try again.' });
+            const found = await trackByNumber(url.searchParams.get('n'));
+            return send(res, 200, found ? { found: true, ...found } : { found: false });
         }
         return send(res, 404, { error: 'Not found' });
     } catch (e) {

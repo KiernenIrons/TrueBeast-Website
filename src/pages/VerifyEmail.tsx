@@ -12,6 +12,7 @@ export default function VerifyEmail() {
   const { user } = useAuth();
   const [state, setState] = useState<'busy' | 'ok' | 'err'>('busy');
   const [error, setError] = useState('');
+  const [changed, setChanged] = useState('');
   const ran = useRef(false);
 
   useEffect(() => {
@@ -21,7 +22,7 @@ export default function VerifyEmail() {
     const c = params.get('c') || '';
     if (!t || !c) { setState('err'); setError('This link is missing its code. Send a new one from your account.'); return; }
     checkVerifyCode(t, c)
-      .then(async () => { await refreshVerified(user); setState('ok'); })
+      .then(async (r) => { if (r.changed) setChanged(r.email); await refreshVerified(user); setState('ok'); })
       .catch((e) => { setState('err'); setError(e instanceof Error ? e.message : 'That link didn\'t work.'); });
   }, [params, user]);
 
@@ -40,8 +41,10 @@ export default function VerifyEmail() {
               <div className="w-14 h-14 mx-auto rounded-full bg-orange-500/15 border border-orange-400/30 grid place-items-center">
                 <Check className="w-7 h-7 text-orange-300" />
               </div>
-              <h1 className="font-display text-3xl font-bold uppercase text-white mt-5">Email confirmed</h1>
-              <p className="text-gray-400 mt-2">You're all set. Your merch orders now show in your account.</p>
+              <h1 className="font-display text-3xl font-bold uppercase text-white mt-5">{changed ? 'Email changed' : 'Email confirmed'}</h1>
+              <p className="text-gray-400 mt-2">
+                {changed ? <>Your TrueBeast account now uses <span className="text-white">{changed}</span>. Sign in with it from now on.</> : 'You\'re all set. Your merch orders now show in your account.'}
+              </p>
               <div className="flex flex-wrap justify-center gap-2 mt-6">
                 <Link to="/account#orders" className="btn-primary rounded-xl">See my orders</Link>
                 <Link to="/merch" className="btn-secondary rounded-xl">Visit the store</Link>

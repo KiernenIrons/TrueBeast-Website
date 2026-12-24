@@ -49,6 +49,8 @@
  * Email verification (our own branded code email, replaces Firebase's):
  *   POST /verify/send  — Firebase ID token; emails a 6-digit code, returns a signed ticket
  *   POST /verify/check — { ticket, code }; marks the account's email verified
+ *   POST /auth/change-email — ID token (fresh sign-in) + { newEmail }; code to the new address
+ *   POST /auth/reset   — { email }; branded password reset link to truebeast.io/reset-password
  *
  * VIP routes (no auth required — browser navigations):
  *   GET  /vip/start?uid=DISCORD_USER_ID  — redirects to Discord OAuth
@@ -626,17 +628,19 @@ async function handleVipRecheck(request, env) {
     return new Response(JSON.stringify({ changed, maxTier, oldMaxTier }), { headers: { 'Content-Type': 'application/json' } });
 }
 
-// ── Email verification (our own, Dec 2026) ───────────────────────────────────
-// Replaces Firebase's plain "Verify your email" message (sent from
-// firebaseapp.com, landed in spam). POST /verify/send (Firebase ID token)
-// emails a TrueBeast-branded 6-digit code + a one-tap link from the same Gmail
-// as the ticket emails, and returns a signed ticket. POST /verify/check
-// { ticket, code } marks the account's email verified with the service account.
-// The ticket is HMAC-signed and binds uid + email + expiry; the code is only
-// in the email. Attempts and sends are capped per isolate.
+// ── Account emails (our own, Dec 2026) ───────────────────────────────────────
+// Kiernen: "customers/users shouldn't ever have to hear of Firebase". Every
+// account email is TrueBeast-branded and sent from the same Gmail as the
+// ticket emails, never from firebaseapp.com:
+//   POST /verify/send   (ID token)            6-digit code + one-tap link to confirm the email
+//   POST /auth/change-email (ID token, fresh sign-in) { newEmail }  code + link sent to the NEW address
+//   POST /verify/check  { ticket, code }      confirms the email, or makes the email change
+//   POST /auth/reset    { email }             password reset link to truebeast.io/reset-password
+// Tickets are HMAC-signed and bind uid + email (+ new email) + expiry; the
+// code is only in the email. Attempts and sends are capped per isolate.
 const VERIFY_TTL = 30 * 60 * 1000;
 const verifyAttempts = new Map(); // ticket nonce -> wrong tries
-const verifySends = new Map();    // uid -> [send times]
+const verifySends = new Map();    // key -> [send times]
 
 const b64u = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const b64uText = (s) => b64u(new TextEncoder().encode(s));
@@ -649,71 +653,152 @@ async function verifyHmac(env, text) {
     return b64u(new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(text))));
 }
 
-const escHtml = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+/** True (and counts it) if `key` may send another email: max `max` per 15 minutes. */
+function sendAllowed(key, max) {
+    const now = Date.now();
+    const sends = (verifySends.get(key) || []).filter((t) => now - t < 15 * 60 * 1000);
+    if (sends.length >= max) return false;
+    sends.push(now); verifySends.set(key, sends);
+    if (verifySends.size > 5000) verifySends.clear();
+    return true;
+}
 
-function verifyEmailHtml(name, code, link) {
-    const BODY = "Inter,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
-    const DISPLAY = "'Barlow Condensed','Arial Narrow',Arial,Helvetica,sans-serif";
-    const digits = code.split('').map((d) => `<td style="padding:0 4px"><div style="width:44px;height:56px;line-height:56px;text-align:center;background:#1b1019;border:1px solid #5a3a4f;border-radius:12px;font:700 30px ${BODY};color:#ffffff">${d}</div></td>`).join('');
+const escHtml = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const MAIL_BODY = "Inter,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+const MAIL_DISPLAY = "'Barlow Condensed','Arial Narrow',Arial,Helvetica,sans-serif";
+
+/** The shared TrueBeast email: glow header image, dark plum card, footer. */
+function brandEmail({ preheader, title, intro, inner = '', button, note }) {
+    const btn = button ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0"><tr><td style="background:#fb7c37;border-radius:12px;mso-padding-alt:14px 26px"><a href="${escHtml(button.href)}" style="display:inline-block;padding:14px 26px;font-family:${MAIL_BODY};font-size:15px;line-height:20px;font-weight:700;color:#1a0c08;text-decoration:none">${escHtml(button.label)}</a></td></tr></table>` : '';
     return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark"><meta name="supported-color-schemes" content="dark">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet"></head>
 <body style="margin:0;padding:0;background:#140b12">
-<span style="display:none!important;visibility:hidden;opacity:0;height:0;width:0;overflow:hidden">Your TrueBeast code is ${code}</span>
+<span style="display:none!important;visibility:hidden;opacity:0;height:0;width:0;overflow:hidden">${escHtml(preheader)}</span>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#140b12"><tr><td align="center">
   <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px">
     <tr><td><img src="https://truebeast.io/assets/email/header.jpg" width="600" alt="TrueBeast" style="display:block;width:100%;max-width:600px;height:auto;border:0"></td></tr>
     <tr><td style="padding:0 20px">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:separate;background:#241520;border:1px solid #3a2433;border-radius:20px">
         <tr><td style="padding:30px">
-          <h1 style="margin:0 0 12px;font:700 38px/1.05 ${DISPLAY};text-transform:uppercase;color:#ffffff">Confirm your email</h1>
-          <p style="margin:0 0 22px;font:400 15px/1.6 ${BODY};color:#e6d6df">Hey ${escHtml(name || 'there')}! Enter this code on truebeast.io to confirm it's you. Then you can see your merch orders and everything else linked to your account.</p>
-          <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 24px"><tr>${digits}</tr></table>
-          <a href="${escHtml(link)}" style="display:inline-block;padding:14px 26px;background:#fb7c37;border-radius:12px;font:700 15px ${BODY};color:#1a0c08;text-decoration:none">Or confirm with one tap</a>
-          <p style="margin:18px 0 0;font:400 13px/1.6 ${BODY};color:#b9a3b2">The code works for 30 minutes. Didn't make a TrueBeast account? You can ignore this email.</p>
+          <h1 style="margin:0 0 12px;font-family:${MAIL_DISPLAY};font-size:38px;line-height:40px;font-weight:700;text-transform:uppercase;color:#ffffff">${escHtml(title)}</h1>
+          <p style="margin:0 0 22px;font-family:${MAIL_BODY};font-size:15px;line-height:24px;color:#e6d6df">${intro}</p>
+          ${inner}${btn}
+          ${note ? `<p style="margin:18px 0 0;font-family:${MAIL_BODY};font-size:13px;line-height:21px;color:#b9a3b2">${note}</p>` : ''}
         </td></tr>
       </table>
     </td></tr>
     <tr><td align="center" style="padding:24px 20px 36px">
-      <p style="margin:0;font:400 13px ${BODY};color:#e6d6df"><a href="https://truebeast.io" style="color:#e6d6df;text-decoration:none">truebeast.io</a></p>
+      <p style="margin:0;font-family:${MAIL_BODY};font-size:13px;color:#e6d6df"><a href="https://truebeast.io" style="color:#e6d6df;text-decoration:none">truebeast.io</a></p>
     </td></tr>
   </table>
 </td></tr></table></body></html>`;
 }
 
-async function handleVerifySend(request, env, corsHeaders) {
+/** Six code boxes. Longhand font properties only: a `font:` shorthand resets
+ * line-height, which left the digits sitting at the top of their boxes. */
+function codeBoxes(code) {
+    const cell = (d) => `<td width="46" height="58" align="center" valign="middle" style="width:46px;height:58px;padding:0;background:#1b1019;border:1px solid #5a3a4f;border-radius:12px;font-family:${MAIL_BODY};font-size:30px;line-height:58px;mso-line-height-rule:exactly;font-weight:700;color:#ffffff;text-align:center;vertical-align:middle">${d}</td>`;
+    const gap = '<td width="8" style="width:8px;font-size:0;line-height:0">&nbsp;</td>';
+    return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 24px;border-collapse:separate"><tr>${code.split('').map(cell).join(gap)}</tr></table>`;
+}
+
+async function sendMail(env, to, subject, html) {
+    const res = await fetch(env.APPS_SCRIPT_URL, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, redirect: 'follow',
+        body: JSON.stringify({ secret: env.APPS_SCRIPT_SECRET, to, senderName: 'TrueBeast', subject, html }),
+    }).catch(() => null);
+    const out = res ? await res.json().catch(() => ({})) : {};
+    return !!(res && res.ok && !out.error);
+}
+
+/** The signed-in account behind a Bearer ID token (checked by Firebase), plus the token's claims. */
+async function tokenUser(request) {
     const m = /^Bearer (\S{20,4096})$/.exec(request.headers.get('Authorization') || '');
-    if (!m) return jsonResponse({ error: 'Sign in first.' }, 401, corsHeaders);
+    if (!m) return null;
     const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${FIREBASE_WEB_KEY}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken: m[1] }),
     }).catch(() => null);
     const u = r && r.ok ? (await r.json().catch(() => ({}))).users?.[0] : null;
-    if (!u?.localId || !u.email || u.disabled) return jsonResponse({ error: 'Sign in first.' }, 401, corsHeaders);
-    if (u.emailVerified) return jsonResponse({ verified: true }, 200, corsHeaders);
+    if (!u?.localId || !u.email || u.disabled) return null;
+    let claims = {};
+    try { claims = JSON.parse(fromB64uText(m[1].split('.')[1] || '')); } catch { /* lookup already vouched for it */ }
+    return { u, claims };
+}
 
-    const now = Date.now();
-    const sends = (verifySends.get(u.localId) || []).filter((t) => now - t < 15 * 60 * 1000);
-    if (sends.length >= 4) return jsonResponse({ error: 'We already sent a few codes. Check your inbox (and spam), or try again in 15 minutes.' }, 429, corsHeaders);
-    sends.push(now); verifySends.set(u.localId, sends);
-    if (verifySends.size > 5000) verifySends.clear();
+async function adminAuth(env, path, body) {
+    const token = await getGoogleAccessToken(env);
+    if (!token) return { error: 'no token' };
+    const projectId = env.FIREBASE_PROJECT_ID || 'truebeast-support';
+    const r = await fetch(`https://identitytoolkit.googleapis.com/v1/projects/${projectId}/${path}`, {
+        method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    }).catch(() => null);
+    if (!r) return { error: 'network' };
+    const j = await r.json().catch(() => ({}));
+    return r.ok ? j : { error: j.error?.message || `HTTP ${r.status}` };
+}
 
+/** Makes a code + signed ticket. `extra` rides in the ticket (e.g. the new email). */
+async function makeTicket(env, u, extra = {}) {
     const n = crypto.getRandomValues(new Uint32Array(2));
     const code = String(n[0] % 1000000).padStart(6, '0');
-    const payload = b64uText(JSON.stringify({ u: u.localId, e: u.email.toLowerCase(), x: now + VERIFY_TTL, n: n[1].toString(36) }));
+    const payload = b64uText(JSON.stringify({ u: u.localId, e: u.email.toLowerCase(), x: Date.now() + VERIFY_TTL, n: n[1].toString(36), ...extra }));
     const ticket = `${payload}.${await verifyHmac(env, payload + '|' + code)}`;
-    const link = `https://truebeast.io/verify-email?t=${encodeURIComponent(ticket)}&c=${code}`;
+    return { code, ticket, link: `https://truebeast.io/verify-email?t=${encodeURIComponent(ticket)}&c=${code}` };
+}
 
-    const res = await fetch(env.APPS_SCRIPT_URL, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, redirect: 'follow',
-        body: JSON.stringify({
-            secret: env.APPS_SCRIPT_SECRET, to: u.email, senderName: 'TrueBeast',
-            subject: `Your TrueBeast code: ${code}`, html: verifyEmailHtml(u.displayName, code, link),
-        }),
-    }).catch(() => null);
-    const out = res ? await res.json().catch(() => ({})) : {};
-    if (!res || !res.ok || out.error) return jsonResponse({ error: 'Couldn\'t send the email right now. Try again in a minute.' }, 502, corsHeaders);
+async function handleVerifySend(request, env, corsHeaders) {
+    const who = await tokenUser(request);
+    if (!who) return jsonResponse({ error: 'Sign in first.' }, 401, corsHeaders);
+    const { u } = who;
+    if (u.emailVerified) return jsonResponse({ verified: true }, 200, corsHeaders);
+    if (!sendAllowed('v:' + u.localId, 4)) return jsonResponse({ error: 'We already sent a few codes. Check your inbox (and spam), or try again in 15 minutes.' }, 429, corsHeaders);
+
+    const { code, ticket, link } = await makeTicket(env, u);
+    const ok = await sendMail(env, u.email, `Your TrueBeast code: ${code}`, brandEmail({
+        preheader: `Your TrueBeast code is ${code}`,
+        title: 'Confirm your email',
+        intro: `Hey ${escHtml(u.displayName || 'there')}! Enter this code on <a href="https://truebeast.io" style="color:#ffb486">truebeast.io</a> to confirm it's you. Then you can see your merch orders and everything else linked to your account.`,
+        inner: codeBoxes(code),
+        button: { href: link, label: 'Or confirm with one tap' },
+        note: 'The code works for 30 minutes. Didn\'t make a TrueBeast account? You can ignore this email.',
+    }));
+    if (!ok) return jsonResponse({ error: 'Couldn\'t send the email right now. Try again in a minute.' }, 502, corsHeaders);
     return jsonResponse({ sent: true, ticket, email: u.email }, 200, corsHeaders);
+}
+
+async function handleChangeEmailSend(request, env, corsHeaders) {
+    const who = await tokenUser(request);
+    if (!who) return jsonResponse({ error: 'Sign in first.' }, 401, corsHeaders);
+    const { u, claims } = who;
+    // The site re-checks the current password right before this; insist on it.
+    if (!claims.auth_time || Date.now() / 1000 - claims.auth_time > 10 * 60) {
+        return jsonResponse({ error: 'For safety, enter your current password again.' }, 401, corsHeaders);
+    }
+    if (!(u.providerUserInfo || []).some((p) => p.providerId === 'password')) {
+        return jsonResponse({ error: 'You sign in with Google, so your email comes from your Google account.' }, 400, corsHeaders);
+    }
+    let body = {};
+    try { body = await request.json(); } catch { /* empty */ }
+    const ne = String(body.newEmail || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(ne) || ne.length > 200) return jsonResponse({ error: 'Enter a valid email address.' }, 400, corsHeaders);
+    if (ne === u.email.toLowerCase()) return jsonResponse({ error: 'That\'s already your email.' }, 400, corsHeaders);
+    const taken = await adminAuth(env, 'accounts:lookup', { email: [ne] });
+    if (taken.users?.length) return jsonResponse({ error: 'That email is already used by another TrueBeast account.' }, 400, corsHeaders);
+    if (!sendAllowed('c:' + u.localId, 4)) return jsonResponse({ error: 'We already sent a few codes. Check that inbox (and spam), or try again in 15 minutes.' }, 429, corsHeaders);
+
+    const { code, ticket, link } = await makeTicket(env, u, { ne });
+    const ok = await sendMail(env, ne, `Your TrueBeast code: ${code}`, brandEmail({
+        preheader: `Your TrueBeast code is ${code}`,
+        title: 'Confirm your new email',
+        intro: `Hey ${escHtml(u.displayName || 'there')}! You asked to change your TrueBeast account email to this address. Enter this code on <a href="https://truebeast.io/account#security" style="color:#ffb486">truebeast.io</a> to finish.`,
+        inner: codeBoxes(code),
+        button: { href: link, label: 'Or confirm with one tap' },
+        note: 'The code works for 30 minutes. Didn\'t ask for this? Ignore this email and nothing changes.',
+    }));
+    if (!ok) return jsonResponse({ error: 'Couldn\'t send the email right now. Try again in a minute.' }, 502, corsHeaders);
+    return jsonResponse({ sent: true, ticket, email: ne }, 200, corsHeaders);
 }
 
 async function handleVerifyCheck(request, env, corsHeaders) {
@@ -734,24 +819,70 @@ async function handleVerifyCheck(request, env, corsHeaders) {
         return jsonResponse({ error: 'That code isn\'t right. Check the email and try again.' }, 400, corsHeaders);
     }
 
-    const token = await getGoogleAccessToken(env);
-    const projectId = env.FIREBASE_PROJECT_ID || 'truebeast-support';
-    if (!token) return jsonResponse({ error: 'Couldn\'t confirm right now. Try again in a minute.' }, 500, corsHeaders);
-    // Only if the account still has the email the code was sent to.
-    const look = await fetch(`https://identitytoolkit.googleapis.com/v1/projects/${projectId}/accounts:lookup`, {
-        method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ localId: [t.u] }),
-    }).then((x) => x.json()).catch(() => ({}));
+    // Only if the account still has the email the code was sent for.
+    const look = await adminAuth(env, 'accounts:lookup', { localId: [t.u] });
+    if (look.error) return jsonResponse({ error: 'Couldn\'t confirm right now. Try again in a minute.' }, 500, corsHeaders);
     const acct = look.users?.[0];
-    if (!acct || (acct.email || '').toLowerCase() !== t.e) return jsonResponse({ error: 'This code was for a different email. Send a new code.' }, 400, corsHeaders);
+    const now = (acct?.email || '').toLowerCase();
+
+    if (t.ne) {
+        // Email change: the code went to the new address, so it's theirs.
+        if (now === t.ne) { verifyAttempts.delete(t.n); return jsonResponse({ verified: true, changed: true, email: t.ne }, 200, corsHeaders); }
+        if (!acct || now !== t.e) return jsonResponse({ error: 'Your account email changed since this code was sent. Start again from Account → Security.' }, 400, corsHeaders);
+        const up = await adminAuth(env, 'accounts:update', { localId: t.u, email: t.ne, emailVerified: true });
+        if (up.error) {
+            return jsonResponse({ error: /EMAIL_EXISTS/.test(up.error) ? 'That email is already used by another TrueBeast account.' : 'Couldn\'t change it right now. Try again in a minute.' }, up.error.includes('EMAIL_EXISTS') ? 400 : 500, corsHeaders);
+        }
+        verifyAttempts.delete(t.n);
+        // Heads-up to the old address, in case it wasn't them.
+        await sendMail(env, t.e, 'Your TrueBeast email was changed', brandEmail({
+            preheader: 'Your TrueBeast account now uses a new email',
+            title: 'Your email was changed',
+            intro: `Your TrueBeast account now signs in with <strong style="color:#ffffff">${escHtml(t.ne)}</strong> instead of this address.`,
+            button: { href: 'https://truebeast.io/tech-support', label: 'Wasn\'t you? Get help' },
+            note: 'If you made this change, you don\'t need to do anything.',
+        })).catch(() => {});
+        return jsonResponse({ verified: true, changed: true, email: t.ne }, 200, corsHeaders);
+    }
+
+    if (!acct || now !== t.e) return jsonResponse({ error: 'This code was for a different email. Send a new code.' }, 400, corsHeaders);
     if (!acct.emailVerified) {
-        const up = await fetch(`https://identitytoolkit.googleapis.com/v1/projects/${projectId}/accounts:update`, {
-            method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ localId: t.u, emailVerified: true }),
-        }).catch(() => null);
-        if (!up || !up.ok) return jsonResponse({ error: 'Couldn\'t confirm right now. Try again in a minute.' }, 500, corsHeaders);
+        const up = await adminAuth(env, 'accounts:update', { localId: t.u, emailVerified: true });
+        if (up.error) return jsonResponse({ error: 'Couldn\'t confirm right now. Try again in a minute.' }, 500, corsHeaders);
     }
     verifyAttempts.delete(t.n);
     return jsonResponse({ verified: true, email: t.e }, 200, corsHeaders);
+}
+
+async function handlePasswordReset(request, env, corsHeaders) {
+    let body = {};
+    try { body = await request.json(); } catch { /* empty */ }
+    const email = String(body.email || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 200) return jsonResponse({ error: 'Enter a valid email address.' }, 400, corsHeaders);
+    const ip = request.headers.get('CF-Connecting-IP') || 'x';
+    if (!sendAllowed('ri:' + ip, 8) || !sendAllowed('re:' + email, 3)) {
+        return jsonResponse({ error: 'We already sent a few reset emails. Check your inbox (and spam), or try again in 15 minutes.' }, 429, corsHeaders);
+    }
+    // Same answer whether or not the account exists, so this can't be used to
+    // find out who has an account.
+    const look = await adminAuth(env, 'accounts:lookup', { email: [email] });
+    const acct = look.users?.[0];
+    if (acct && !acct.disabled) {
+        const gen = await adminAuth(env, 'accounts:sendOobCode', { requestType: 'PASSWORD_RESET', email, returnOobLink: true });
+        let oob = '';
+        try { oob = new URL(gen.oobLink).searchParams.get('oobCode') || ''; } catch { /* none */ }
+        if (!oob) return jsonResponse({ error: 'Couldn\'t send the email right now. Try again in a minute.' }, 502, corsHeaders);
+        const google = (acct.providerUserInfo || []).some((p) => p.providerId === 'google.com');
+        const ok = await sendMail(env, acct.email, 'Reset your TrueBeast password', brandEmail({
+            preheader: 'Pick a new password for your TrueBeast account',
+            title: 'Reset your password',
+            intro: `Hey ${escHtml(acct.displayName || 'there')}! Tap the button to pick a new password for your TrueBeast account.${google ? ' (You can also keep signing in with Google.)' : ''}`,
+            button: { href: `https://truebeast.io/reset-password?oobCode=${encodeURIComponent(oob)}`, label: 'Pick a new password' },
+            note: 'The link works for 1 hour. Didn\'t ask for this? Ignore this email and your password stays the same.',
+        }));
+        if (!ok) return jsonResponse({ error: 'Couldn\'t send the email right now. Try again in a minute.' }, 502, corsHeaders);
+    }
+    return jsonResponse({ sent: true }, 200, corsHeaders);
 }
 
 export default {
@@ -784,6 +915,7 @@ export default {
             '/firebase/users': ['adminManagement'],
             '/firebase/delete-user': ['adminManagement'],
             '/firebase/disable-user': ['adminManagement'],
+            '/firebase/accounts-by-email': ['merch'],
         };
         if (ADMIN_ROUTES[path]) {
             const denied = await requireAdmin(request, env, corsHeaders, ADMIN_ROUTES[path]);
@@ -823,6 +955,24 @@ export default {
         if (path === '/firebase/delete-user' && request.method === 'POST') {
             return handleFirebaseDeleteUser(request, env, corsHeaders);
         }
+        if (path === '/firebase/accounts-by-email' && request.method === 'POST') {
+            // Admin → Store → Recent orders: which order emails belong to a TrueBeast account.
+            let body = {};
+            try { body = await request.json(); } catch { /* empty */ }
+            const emails = [...new Set((Array.isArray(body.emails) ? body.emails : []).map((e) => String(e).trim().toLowerCase()).filter(Boolean))].slice(0, 100);
+            if (!emails.length) return jsonResponse({}, 200, corsHeaders);
+            const look = await adminAuth(env, 'accounts:lookup', { email: emails });
+            if (look.error) return jsonResponse({ error: 'Couldn\'t look up accounts.' }, 500, corsHeaders);
+            const out = {};
+            for (const u of look.users || []) {
+                out[(u.email || '').toLowerCase()] = {
+                    uid: u.localId, name: u.displayName || '', photo: u.photoUrl || '', verified: !!u.emailVerified,
+                    google: (u.providerUserInfo || []).some((p) => p.providerId === 'google.com'),
+                    createdAt: u.createdAt ? new Date(Number(u.createdAt)).toISOString() : null,
+                };
+            }
+            return jsonResponse(out, 200, corsHeaders);
+        }
         if (path === '/firebase/disable-user' && request.method === 'POST') {
             return handleFirebaseDisableUser(request, env, corsHeaders);
         }
@@ -836,6 +986,8 @@ export default {
         }
         if (path === '/verify/send' && request.method === 'POST') return handleVerifySend(request, env, corsHeaders);
         if (path === '/verify/check' && request.method === 'POST') return handleVerifyCheck(request, env, corsHeaders);
+        if (path === '/auth/change-email' && request.method === 'POST') return handleChangeEmailSend(request, env, corsHeaders);
+        if (path === '/auth/reset' && request.method === 'POST') return handlePasswordReset(request, env, corsHeaders);
 
         if (path === '/vip/recheck' && request.method === 'POST') {
             return handleVipRecheck(request, env);

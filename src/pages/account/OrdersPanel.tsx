@@ -1,40 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ExternalLink, Loader2, Package, Store, Truck, RefreshCw } from 'lucide-react';
+import { Clock, Loader2, Package, Receipt, Store, Truck, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import VerifyEmailBox from '@/components/auth/VerifyEmailBox';
-import { SHOPIFY_CONFIG, formatMoneyExact } from '@/lib/shopify';
-import { useShopPublic } from '@/lib/shopConfig';
+import { TrackingNumber } from '@/components/orders/ShipmentView';
+import { STEPS, day, fetchMine, money, orderSlug, stage, type Mine, type Order } from '@/lib/orders';
 
 // Account → Orders: the signed-in buyer's own Shopify orders, from the bot
-// (discord-bot/my-orders.js), matched by their verified account email.
-const ORDERS_API = `${import.meta.env.VITE_RECORDER_API || 'https://truebeast-beast-bot.fly.dev'}/api/orders`;
-
-interface OrderItem { title: string; variant: string; quantity: number; image: string | null; handle: string | null; unitPrice: number; total: number }
-interface Order {
-  id: string; name: string; createdAt: string; cancelled: boolean;
-  payment: string; fulfillment: string; delivery: string | null; currency: string;
-  subtotal: number; discounts: number; shipping: number; tax: number; total: number; refunded: number;
-  shippingMethod: string; shipTo: string; items: OrderItem[];
-  tracking: { company: string; number: string; url: string }[];
-}
-interface Mine { verified: boolean; email: string; orders: Order[] }
-
-const STEPS = ['Ordered', 'Being made', 'Shipped', 'Delivered'];
-
-function stage(o: Order): { step: number; label: string; tone: 'ok' | 'wait' | 'off' } {
-  if (o.cancelled) return { step: -1, label: 'Cancelled', tone: 'off' };
-  if (o.payment === 'REFUNDED') return { step: -1, label: 'Refunded', tone: 'off' };
-  if (o.payment === 'PENDING' || o.payment === 'AUTHORIZED') return { step: 0, label: 'Waiting for payment', tone: 'wait' };
-  if (o.delivery === 'DELIVERED') return { step: 3, label: 'Delivered', tone: 'ok' };
-  if (o.tracking.length || o.fulfillment === 'FULFILLED' || ['IN_TRANSIT', 'OUT_FOR_DELIVERY', 'ATTEMPTED_DELIVERY', 'READY_FOR_PICKUP'].includes(o.delivery || '')) {
-    return { step: 2, label: o.delivery === 'OUT_FOR_DELIVERY' ? 'Out for delivery' : 'Shipped', tone: 'ok' };
-  }
-  return { step: 1, label: 'Being made', tone: 'ok' };
-}
-
-const money = (n: number, c: string) => formatMoneyExact({ amount: n.toFixed(2), currencyCode: c });
-const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
+// (discord-bot/my-orders.js), matched by their verified account email. Each
+// order links to its tracking page and receipt, both on truebeast.io.
 
 function OrderCard({ o }: { o: Order }) {
   const s = stage(o);
@@ -67,6 +41,25 @@ function OrderCard({ o }: { o: Order }) {
         </div>
       )}
 
+      {s.step >= 0 && (
+        <div className="px-5 sm:px-6 pt-4 space-y-2">
+          {o.tracking.length ? o.tracking.map((t, i) => <TrackingNumber key={i} t={t} />) : (
+            <div className="rounded-xl border border-dashed border-white/15 px-4 py-3 flex items-center gap-3">
+              <Clock className="w-5 h-5 text-gray-500 shrink-0" />
+              <div>
+                <p className="text-[11px] uppercase tracking-wider text-gray-500 font-semibold">Tracking number</p>
+                <p className="text-gray-300 text-sm">Not ready yet. {s.step === 0 ? 'Your order goes to print once the payment is through.' : 'Your gear is being printed. The number shows up here when it ships.'}</p>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="px-5 sm:px-6 pt-4 flex flex-wrap gap-2">
+        {s.step >= 0 && <Link to={`/account/orders/${orderSlug(o)}`} className="btn-primary rounded-xl"><Truck className="w-4 h-4" /> Track this order</Link>}
+        <Link to={`/account/orders/${orderSlug(o)}/receipt`} className="btn-secondary rounded-xl"><Receipt className="w-4 h-4" /> Receipt</Link>
+      </div>
+
       <ul className="px-5 sm:px-6 py-3 divide-y divide-white/5">
         {o.items.map((it, i) => {
           const img = it.image
@@ -80,9 +73,9 @@ function OrderCard({ o }: { o: Order }) {
                 <p className="text-gray-400 text-xs">{[it.variant, `Qty ${it.quantity}`].filter(Boolean).join(' · ')}</p>
               </div>
               <div className="text-right shrink-0">
-                <p className="text-white text-sm">{money(it.total, o.currency)}</p>
-                {it.total < it.unitPrice * it.quantity - 0.005 && (
-                  <p className="text-gray-500 text-xs line-through">{money(it.unitPrice * it.quantity, o.currency)}</p>
+                <p className="text-white text-sm">{money(it.total ?? 0, o.currency)}</p>
+                {(it.total ?? 0) < (it.unitPrice ?? 0) * it.quantity - 0.005 && (
+                  <p className="text-gray-500 text-xs line-through">{money((it.unitPrice ?? 0) * it.quantity, o.currency)}</p>
                 )}
               </div>
             </li>
@@ -94,17 +87,6 @@ function OrderCard({ o }: { o: Order }) {
         <div className="text-sm space-y-1.5">
           {o.shipTo && <p className="text-gray-400">Shipping to <span className="text-gray-200">{o.shipTo}</span></p>}
           {o.shippingMethod && <p className="text-gray-400">Delivery <span className="text-gray-200">{o.shippingMethod}</span></p>}
-          {o.tracking.map((t, i) => (
-            <p key={i} className="text-gray-400">
-              Tracking{t.company ? ` (${t.company})` : ''}:{' '}
-              {t.url
-                ? <a href={t.url} target="_blank" rel="noopener noreferrer" className="text-orange-300 hover:underline">{t.number || 'Track parcel'}</a>
-                : <span className="text-gray-200">{t.number}</span>}
-            </p>
-          ))}
-          {!o.tracking.length && s.step === 1 && (
-            <p className="text-gray-500 text-xs">Each item is printed for you. You'll get an email with tracking when it ships.</p>
-          )}
         </div>
         <dl className="text-sm space-y-1">
           <div className="flex justify-between text-gray-400"><dt>Subtotal</dt><dd>{money(o.subtotal + o.discounts, o.currency)}</dd></div>
@@ -121,8 +103,6 @@ function OrderCard({ o }: { o: Order }) {
 
 export default function OrdersPanel() {
   const { user } = useAuth();
-  const shop = useShopPublic();
-  const live = Boolean(shop.storeDomain && shop.storefrontToken);
   const [data, setData] = useState<Mine | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -131,12 +111,7 @@ export default function OrdersPanel() {
     if (!user) return;
     setBusy(true); setError('');
     try {
-      await user.reload().catch(() => {});
-      const token = await user.getIdToken(true);
-      const r = await fetch(`${ORDERS_API}/mine`, { headers: { Authorization: `Bearer ${token}` } });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.error || 'Couldn\'t load your orders right now.');
-      setData(j as Mine);
+      setData(await fetchMine(user, true));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Couldn\'t load your orders right now.');
     } finally {
@@ -148,12 +123,7 @@ export default function OrdersPanel() {
 
   const links = (
     <div className="flex flex-wrap gap-2">
-      <Link to="/merch/track" className="btn-secondary rounded-xl"><Truck className="w-4 h-4" /> Track a parcel</Link>
-      {live && (
-        <a href={`https://${SHOPIFY_CONFIG.storeDomain}/account`} target="_blank" rel="noopener noreferrer" className="btn-secondary rounded-xl">
-          Receipts on our store <ExternalLink className="w-4 h-4" />
-        </a>
-      )}
+      <Link to="/merch/track" className="btn-secondary rounded-xl"><Truck className="w-4 h-4" /> Track by number</Link>
     </div>
   );
 

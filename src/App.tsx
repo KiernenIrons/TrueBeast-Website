@@ -13,6 +13,9 @@ const Giveaways = lazyPage(() => import('./pages/Giveaways'))
 const Merch = lazyPage(() => import('./pages/Merch'))
 const MerchProduct = lazyPage(() => import('./pages/MerchProduct'))
 const MerchTrack = lazyPage(() => import('./pages/MerchTrack'))
+const OrderTrack = lazyPage(() => import('./pages/OrderTrack'))
+const OrderReceipt = lazyPage(() => import('./pages/OrderReceipt'))
+const ResetPassword = lazyPage(() => import('./pages/ResetPassword'))
 const VerifyEmail = lazyPage(() => import('./pages/VerifyEmail'))
 const Games = lazyPage(() => import('./pages/Games'))
 const Admin = lazyPage(() => import('./pages/Admin'))
@@ -99,6 +102,9 @@ export default function App() {
         <Route path="/overlay/puzzle/:id" element={<PuzzleOverlay />} />
         <Route path="/admin" element={<Admin />} />
         <Route path="/account" element={<Account />} />
+        <Route path="/account/orders/:id" element={<OrderTrack />} />
+        <Route path="/account/orders/:id/receipt" element={<OrderReceipt />} />
+        <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/schedule" element={<Schedule />} />
         <Route path="/cards" element={<CardsLeaderboard />} />
         <Route path="/cards/u/:login" element={<CardsProfile />} />

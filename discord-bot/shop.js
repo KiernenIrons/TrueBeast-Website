@@ -555,14 +555,14 @@ async function listOrders() {
     const since = new Date(Date.now() - 30 * 24 * 60 * MIN).toISOString().slice(0, 10);
     const d = await gql(`query($q: String!) {
         orders(first: 100, reverse: true, sortKey: CREATED_AT, query: $q) { nodes {
-            id name createdAt cancelledAt displayFinancialStatus displayFulfillmentStatus
+            id name createdAt cancelledAt displayFinancialStatus displayFulfillmentStatus email
             totalPriceSet { shopMoney { amount currencyCode } }
             subtotalLineItemsQuantity
             lineItems(first: 5) { nodes { title quantity variantTitle } }
         } }
     }`, { q: `created_at:>=${since}` });
     const orders = d.orders.nodes.map(o => ({
-        id: o.id, name: o.name, createdAt: o.createdAt, cancelled: !!o.cancelledAt,
+        id: o.id, name: o.name, createdAt: o.createdAt, cancelled: !!o.cancelledAt, email: (o.email || '').toLowerCase(),
         payment: o.displayFinancialStatus, fulfillment: o.displayFulfillmentStatus,
         total: o.totalPriceSet?.shopMoney, items: o.subtotalLineItemsQuantity,
         lines: o.lineItems.nodes.map(l => `${l.quantity} × ${l.title}${l.variantTitle ? ` (${l.variantTitle})` : ''}`),

@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import SupportersSection from './SupportersSection';
 import { useAuth } from '@/contexts/AuthContext';
+import { FirebaseDB, type OrderAccount } from '@/lib/firebase';
 import { useCountdown } from '@/components/merch/DropTeaser';
 
 // Talks to the bot (discord-bot/shop.js), which holds the Shopify admin credentials.
@@ -38,7 +39,7 @@ interface Discount {
 }
 interface Order {
   id: string; name: string; createdAt: string; cancelled: boolean; payment: string; fulfillment: string;
-  total: { amount: string; currencyCode: string } | null; items: number; lines: string[];
+  total: { amount: string; currencyCode: string } | null; items: number; lines: string[]; email?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -892,6 +893,13 @@ function OrdersSection({ call, status }: { call: Call; status: Status }) {
   useEffect(() => { load(); }, [load]);
 
   const revenue = useMemo(() => Object.entries(data?.last30.revenue ?? {}), [data]);
+  // Who ordered: the TrueBeast account with that order email, if there is one.
+  const [accounts, setAccounts] = useState<Record<string, OrderAccount> | null>(null);
+  useEffect(() => {
+    const emails = [...new Set((data?.orders ?? []).map((o) => o.email).filter(Boolean) as string[])];
+    if (!emails.length) return;
+    FirebaseDB.accountsByEmail(emails).then(setAccounts).catch(() => setAccounts({}));
+  }, [data]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -911,6 +919,7 @@ function OrdersSection({ call, status }: { call: Call; status: Status }) {
                 <a key={o.id} href={status.adminUrl ? `${status.adminUrl}/orders/${numericId(o.id)}` : undefined} target="_blank" rel="noopener noreferrer"
                   className="flex flex-wrap items-center gap-x-5 gap-y-1 py-3 border-b border-white/10 last:border-0 hover:bg-white/5 rounded-lg px-2 -mx-2">
                   <span className="font-mono text-white font-semibold w-16">{o.name}</span>
+                  <Buyer email={o.email} account={o.email ? accounts?.[o.email] : undefined} loading={!accounts && !!o.email} />
                   <span className="text-sm text-gray-300 flex-1 min-w-[12rem] truncate">{o.lines.join(', ')}</span>
                   <span className="text-xs text-gray-400">{when(o.createdAt)}</span>
                   <Pill tone={o.cancelled ? 'bad' : o.payment === 'PAID' ? 'good' : 'muted'}>{o.cancelled ? 'Cancelled' : PAYMENT[o.payment] ?? o.payment}</Pill>
@@ -922,6 +931,24 @@ function OrdersSection({ call, status }: { call: Call; status: Status }) {
           )}
       </Card>
     </div>
+  );
+}
+
+function Buyer({ email, account, loading }: { email?: string; account?: OrderAccount; loading: boolean }) {
+  if (!email) return <span className="text-sm text-gray-500 w-56">No email</span>;
+  const initial = (account?.name || email).trim().charAt(0).toUpperCase();
+  return (
+    <span className="flex items-center gap-2.5 w-56 min-w-0" title={email}>
+      {account?.photo
+        ? <img src={account.photo} alt="" className="w-8 h-8 rounded-full object-cover shrink-0" />
+        : <span className={`w-8 h-8 rounded-full grid place-items-center text-xs font-bold shrink-0 ${account ? 'bg-orange-500/20 text-orange-200' : 'bg-white/5 text-gray-500'}`}>{initial}</span>}
+      <span className="min-w-0">
+        <span className="block text-sm text-white truncate">{account ? (account.name || email.split('@')[0]) : email}</span>
+        <span className="block text-xs text-gray-500 truncate">
+          {loading ? 'Checking…' : account ? `TrueBeast account${account.verified ? '' : ' (email not confirmed)'} · ${email}` : 'No account (guest checkout)'}
+        </span>
+      </span>
+    </span>
   );
 }
 

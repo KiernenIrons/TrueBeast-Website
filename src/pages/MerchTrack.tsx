@@ -1,32 +1,46 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { ArrowLeft, Truck, Search, Mail, Receipt, ExternalLink, PackageCheck, Printer, Home } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, Truck, Search, Mail, Receipt, ExternalLink, PackageCheck, Printer, Home, Loader2, Package } from 'lucide-react';
 import PageLayout from '@/components/layout/PageLayout';
 import { SITE_CONFIG } from '@/config';
 import { DiscordIcon } from '@/components/shared/DiscordIcon';
-import { SHOPIFY_CONFIG } from '@/lib/shopify';
-import { useShopPublic } from '@/lib/shopConfig';
 import { track } from '@/lib/analytics';
+import { useAuth } from '@/contexts/AuthContext';
+import ShipmentView from '@/components/orders/ShipmentView';
+import { day, trackNumber, trackingLinks, type TrackResult } from '@/lib/orders';
 
 const STEPS = [
-  { icon: <Receipt className="w-5 h-5 text-green-400" />, title: 'Order placed', text: 'Your receipt is emailed straight away.' },
+  { icon: <Receipt className="w-5 h-5 text-green-400" />, title: 'Order placed', text: 'Your receipt is in your TrueBeast account.' },
   { icon: <Printer className="w-5 h-5 text-green-400" />, title: 'Printing', text: 'Your gear is made to order. This takes a few days.' },
-  { icon: <Truck className="w-5 h-5 text-green-400" />, title: 'Shipped', text: 'You get a shipping email with your tracking number.' },
+  { icon: <Truck className="w-5 h-5 text-green-400" />, title: 'Shipped', text: 'Your tracking number shows up in your account and by email.' },
   { icon: <Home className="w-5 h-5 text-green-400" />, title: 'Delivered', text: 'Time to rep the Beast.' },
 ];
 
 export default function MerchTrack() {
-  const [trackingNumber, setTrackingNumber] = useState('');
-  const shop = useShopPublic();
-  const configured = Boolean(shop.storeDomain && shop.storefrontToken);
+  const [params, setParams] = useSearchParams();
+  const [trackingNumber, setTrackingNumber] = useState(params.get('n') || '');
+  const [result, setResult] = useState<(TrackResult & { n: string }) | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const { user, openAuth } = useAuth();
 
+  // Looks the number up on our own site; the carrier links come with the result.
+  const lookUp = async (raw: string) => {
+    const n = raw.replace(/\s+/g, '');
+    if (!n) return;
+    track('order_track');
+    setBusy(true); setError(''); setResult(null);
+    try { setResult({ ...(await trackNumber(n)), n }); } catch (e) { setError(e instanceof Error ? e.message : 'Couldn\'t look that up.'); }
+    finally { setBusy(false); }
+  };
   const trackParcel = (e: React.FormEvent) => {
     e.preventDefault();
     const n = trackingNumber.replace(/\s+/g, '');
     if (!n) return;
-    track('order_track');
-    window.open(`https://parcelsapp.com/en/tracking/${encodeURIComponent(n)}`, '_blank', 'noopener,noreferrer');
+    setParams({ n }, { replace: true });
+    lookUp(n);
   };
+  useEffect(() => { const n = params.get('n'); if (n) lookUp(n); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
 
   return (
     <PageLayout
@@ -49,8 +63,8 @@ export default function MerchTrack() {
             Where's my <span className="text-green-500">gear?</span>
           </h1>
           <p className="text-gray-400 text-lg mt-4 max-w-xl leading-relaxed">
-            No account needed. Use the tracking number from your shipping email, or look up your order with the email you
-            checked out with.
+            Put in your tracking number to see where your parcel is, or see all your orders, tracking and receipts in your
+            TrueBeast account.
           </p>
         </div>
 
@@ -62,7 +76,7 @@ export default function MerchTrack() {
             </div>
             <h2 className="text-white font-semibold text-lg">Track a parcel</h2>
             <p className="text-gray-400 text-sm mt-1.5 leading-relaxed">
-              Paste the tracking number from your shipping email to see where your parcel is right now.
+              It's on your order in your account and in your shipping email. No account needed for this.
             </p>
             <form onSubmit={trackParcel} className="flex flex-col sm:flex-row gap-3 mt-auto pt-5">
               <label htmlFor="tracking" className="sr-only">Tracking number</label>
@@ -79,7 +93,7 @@ export default function MerchTrack() {
                 disabled={!trackingNumber.trim()}
                 className="inline-flex items-center justify-center gap-2 bg-green-500 hover:bg-green-400 text-green-950 font-bold rounded-xl px-6 py-3.5 text-sm transition-all disabled:opacity-40 disabled:cursor-not-allowed"
               >
-                <Search className="w-4 h-4" />
+                {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
                 Track
               </button>
             </form>
@@ -90,28 +104,64 @@ export default function MerchTrack() {
             <div className="w-11 h-11 rounded-xl bg-green-500/10 flex items-center justify-center mb-4">
               <Mail className="w-5 h-5 text-green-400" />
             </div>
-            <h2 className="text-white font-semibold text-lg">Find your order &amp; receipt</h2>
+            <h2 className="text-white font-semibold text-lg">Your orders &amp; receipts</h2>
             <p className="text-gray-400 text-sm mt-1.5 leading-relaxed">
-              Enter the email you ordered with and we'll send you a one-time code. No password. You'll see every order,
-              its status, tracking and receipt.
+              Sign in with the email you ordered with. You'll see every order, what's in it, where it is and its receipt.
             </p>
             <div className="mt-auto pt-5">
-              {configured ? (
-                <a
-                  href={`https://${SHOPIFY_CONFIG.storeDomain}/account`}
-                  className="inline-flex w-full items-center justify-center gap-2 border border-white/15 bg-white/5 hover:bg-white/10 text-white font-semibold rounded-xl px-6 py-3.5 text-sm transition-all"
-                >
-                  Look up my order
-                  <ExternalLink className="w-4 h-4 text-gray-400" />
-                </a>
+              {user ? (
+                <Link to="/account#orders" className="inline-flex w-full items-center justify-center gap-2 border border-white/15 bg-white/5 hover:bg-white/10 text-white font-semibold rounded-xl px-6 py-3.5 text-sm transition-all">
+                  See my orders
+                </Link>
               ) : (
-                <div className="w-full text-center border border-white/10 rounded-xl px-6 py-3.5 text-sm text-gray-500">
-                  Available when the store opens
-                </div>
+                <button onClick={() => openAuth('signin')} className="inline-flex w-full items-center justify-center gap-2 border border-white/15 bg-white/5 hover:bg-white/10 text-white font-semibold rounded-xl px-6 py-3.5 text-sm transition-all">
+                  Sign in to see my orders
+                </button>
               )}
             </div>
           </div>
         </div>
+
+        {/* Result of a tracking number lookup */}
+        {error && <div className="glass rounded-2xl p-5 mt-5 text-gray-300 text-sm">{error}</div>}
+        {result && (result.found && result.shipment ? (
+          <div className="mt-5 space-y-4">
+            <div className="glass rounded-2xl p-5 sm:p-6">
+              <p className="text-white font-semibold">Order {result.order}</p>
+              <p className="text-gray-400 text-sm">Placed {day(result.createdAt || '')}</p>
+              <ul className="flex flex-wrap gap-3 mt-4">
+                {(result.items || []).map((it, i) => (
+                  <li key={i} className="flex items-center gap-2.5 pr-2">
+                    {it.image
+                      ? <img src={it.image} alt="" className="w-10 h-10 rounded-lg object-cover bg-white/5" loading="lazy" />
+                      : <div className="w-10 h-10 rounded-lg bg-white/5 grid place-items-center"><Package className="w-4 h-4 text-gray-500" /></div>}
+                    <div className="min-w-0">
+                      <p className="text-white text-sm truncate max-w-[14rem]">{it.title}</p>
+                      <p className="text-gray-500 text-xs">{[it.variant, `Qty ${it.quantity}`].filter(Boolean).join(' · ')}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <ShipmentView s={result.shipment} />
+          </div>
+        ) : (
+          <div className="glass rounded-2xl p-5 sm:p-6 mt-5 space-y-3">
+            <p className="text-white font-semibold">We don't have updates for {result.n} yet</p>
+            <p className="text-gray-400 text-sm leading-relaxed">
+              If your order hasn't shipped yet, there's no tracking number for it. Check your order in your account: it says
+              "Not shipped yet" until it's on its way. If it just shipped, the carrier may not have scanned it yet. You can
+              also check with the carrier directly:
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {trackingLinks({ company: '', number: result.n, url: '' }).map((l) => (
+                <a key={l.href} href={l.href} target="_blank" rel="noopener noreferrer" className="btn-secondary rounded-xl text-sm">
+                  {l.label} <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              ))}
+            </div>
+          </div>
+        ))}
 
         {/* What happens after you order */}
         <h2 className="font-display text-2xl font-bold text-white mt-14 mb-5">What happens after you order</h2>

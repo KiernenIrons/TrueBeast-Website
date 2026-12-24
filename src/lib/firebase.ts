@@ -39,10 +39,10 @@ import {
   signOut,
   GoogleAuthProvider,
   signInWithPopup,
-  sendPasswordResetEmail,
+  verifyPasswordResetCode,
+  confirmPasswordReset,
   updateProfile,
   updatePassword,
-  verifyBeforeUpdateEmail,
   reauthenticateWithCredential,
   reauthenticateWithPopup,
   deleteUser,
@@ -390,6 +390,8 @@ export async function workerFetch(path: string, init: RequestInit = {}): Promise
   if (token) headers.set('Authorization', `Bearer ${token}`);
   return fetch(base + path, { ...init, headers });
 }
+
+export interface OrderAccount { uid: string; name: string; photo: string; verified: boolean; google: boolean; createdAt: string | null }
 
 export const FirebaseDB = {
   /**
@@ -927,6 +929,27 @@ export const FirebaseDB = {
     }
   },
 
+  /** Admin → Store → Recent orders: which of these order emails have a TrueBeast
+   * account (name, photo: the site photo if they set one, else Google's). */
+  async accountsByEmail(emails: string[]): Promise<Record<string, OrderAccount>> {
+    const res = await workerFetch('/firebase/accounts-by-email', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ emails }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data?.error || 'Couldn\'t look up accounts.');
+    const out = data as Record<string, OrderAccount>;
+    if (_db) {
+      await Promise.all(Object.values(out).map(async (a) => {
+        try {
+          const snap = await getDoc(doc(_db!, 'userProfiles', a.uid));
+          const p = snap.exists() ? snap.data().photo : undefined;
+          if (typeof p === 'string') a.photo = p; // '' = they removed it
+        } catch { /* keep the auth photo */ }
+      }));
+    }
+    return out;
+  },
+
   async deleteAuthUser(uid: string): Promise<boolean> {
     try {
       const res = await workerFetch('/firebase/delete-user', {
@@ -1111,7 +1134,25 @@ export const FirebaseDB = {
   async sendPasswordReset(email: string): Promise<void> {
     _ensureApp();
     if (!_isConfigured() || !_auth) throw new Error('Firebase is not configured.');
-    await sendPasswordResetEmail(_auth, email);
+    // Our own TrueBeast-branded email (email worker /auth/reset), not Firebase's.
+    const r = await fetch(`${SITE_CONFIG.email.workerUrl.replace(/\/+$/, '')}/auth/reset`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }),
+    }).catch(() => null);
+    const j = r ? await r.json().catch(() => ({})) : {};
+    if (!r || !r.ok) throw new Error(j.error || 'Couldn\'t send the email right now. Try again in a minute.');
+  },
+
+  /** The email a reset link (/reset-password?oobCode=…) is for; throws if it's used or expired. */
+  async checkResetCode(code: string): Promise<string> {
+    _ensureApp();
+    if (!_isConfigured() || !_auth) throw new Error('Firebase is not configured.');
+    return verifyPasswordResetCode(_auth, code);
+  },
+
+  async finishReset(code: string, newPassword: string): Promise<void> {
+    _ensureApp();
+    if (!_isConfigured() || !_auth) throw new Error('Firebase is not configured.');
+    await confirmPasswordReset(_auth, code, newPassword);
   },
 
   async setDisplayName(name: string): Promise<void> {
@@ -1144,11 +1185,18 @@ export const FirebaseDB = {
     await updatePassword(u, newPassword);
   },
 
-  /** Sends a confirmation link to the new address; the email only changes
-   * once that link is clicked. */
-  async changeEmail(currentPassword: string, newEmail: string): Promise<void> {
+  /** Emails a 6-digit code (+ one-tap link) to the new address, from our
+   * email worker. The email only changes once the code is checked
+   * (checkVerifyCode in verifyEmail.ts). Returns the ticket for that check. */
+  async changeEmail(currentPassword: string, newEmail: string): Promise<string> {
     const u = await this._reauth(currentPassword);
-    await verifyBeforeUpdateEmail(u, newEmail, { url: `${window.location.origin}/account` });
+    const token = await u.getIdToken(true);
+    const r = await fetch(`${SITE_CONFIG.email.workerUrl.replace(/\/+$/, '')}/auth/change-email`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ newEmail }),
+    }).catch(() => null);
+    const j = r ? await r.json().catch(() => ({})) : {};
+    if (!r || !r.ok || !j.ticket) throw new Error(j.error || 'Couldn\'t send the email right now. Try again in a minute.');
+    return j.ticket as string;
   },
 
   /** Deletes the signed-in account for good, after a fresh sign-in (password,
