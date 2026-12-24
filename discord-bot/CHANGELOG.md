@@ -1,5 +1,8 @@
 # Beast Bot Changelog
 
+## [2026-12-24] - Account → Orders
+- New my-orders.js, wired into recorder.js: `GET /api/orders/mine` (Firebase ID token, verified email only) returns that email's Shopify orders (items, prices, discounts, shipping, status, tracking; town + country only, Shopify blocks names/street addresses for this app). Cached 1 min per email.
+
 ## [2026-12-23] - Puzzles: "border done" light + sound
 - puzzles.js: new sound action `border` (`SOUND_KINDS`), played when the last edge piece goes in. Site: a light runs round the finished border, then it flashes.
 

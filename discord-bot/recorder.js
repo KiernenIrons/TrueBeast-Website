@@ -45,6 +45,7 @@ const archiver = require('archiver');
 const { attachPuzzles, handlePuzzleHttp, isPuzzlePath } = require('./puzzles');
 const { isShopPath, handleShopHttp, startShop } = require('./shop');
 const { isSupportersPath, handleSupportersHttp, startSupporters } = require('./supporters');
+const { isOrdersPath, handleOrdersHttp } = require('./my-orders');
 const { isCountdownPath, handleCountdownHttp } = require('./drop-countdown');
 const {
     SlashCommandBuilder, ChannelType, PermissionFlagsBits, MessageFlags, ButtonBuilder, ButtonStyle,
@@ -1728,6 +1729,8 @@ async function handleHttp(req, res) {
     if (isShopPath(url.pathname)) return handleShopHttp(req, res, url);
     // Supporter perks (supporters.js): Twitch subs get their own merch discount codes
     if (isSupportersPath(url.pathname)) return handleSupportersHttp(req, res, url);
+    // Account → Orders on the site (my-orders.js): a signed-in buyer's own Shopify orders
+    if (isOrdersPath(url.pathname)) return handleOrdersHttp(req, res, url);
     // Live drop countdown picture for announcements (drop-countdown.js)
     if (isCountdownPath(url.pathname)) return handleCountdownHttp(req, res, url);
 

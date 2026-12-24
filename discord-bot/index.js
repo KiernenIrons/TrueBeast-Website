@@ -404,6 +404,7 @@ async function partyReact(msg) {
 
 // ── Latest update notes (shown via /bot-updates) ─────────────────────────────
 const UPDATE_NOTES = [
+    { name: '📦 Your merch orders on truebeast.io', value: 'Bought TrueBeast merch? Account → Orders on truebeast.io now lists every order you placed: what you got, sizes, what you paid, where it is (being made, shipped, delivered) and tracking.' },
     { name: '✨ Border done!', value: 'Finish all the edge pieces of a puzzle and a light runs round the border with a little ta-da, so everyone at the table knows the frame is done.' },
     { name: '🖱️ Puzzle cursors: smaller, and they click', value: 'The puzzle cursors are a more normal size now, and they squish in with a little ring at the tip when you click, so you (and everyone else) can see when someone grabs a piece.' },
     { name: '🎵 Better puzzle sound tools', value: 'Puzzle sounds can now change pitch a little every time they play, so they don\'t sound like the same click on repeat, and they can be shaped with an EQ and made louder. New sounds tuned with these are on the way.' },

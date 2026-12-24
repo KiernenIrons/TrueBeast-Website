@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import PuzzlesPanel from '@/pages/account/PuzzlesPanel';
 import PerksPanel from '@/pages/account/PerksPanel';
+import OrdersPanel from '@/pages/account/OrdersPanel';
 import { ProfileCard, EmailCard, PasswordCard, DeleteAccountCard } from '@/pages/account/ProfileSettings';
 import { DiscordIcon } from '@/components/shared/DiscordIcon';
 import { useTheme } from '@/hooks/useTheme';
@@ -50,51 +51,7 @@ function localTicketIds(): string[] {
 // Orders
 // ---------------------------------------------------------------------------
 
-function OrdersPanel({ email }: { email: string | null }) {
-  const shop = useShopPublic();
-  const live = Boolean(shop.storeDomain && shop.storefrontToken);
-  return (
-    <div className="glass rounded-2xl p-6 sm:p-7">
-      {live ? (
-        <div className="flex flex-col sm:flex-row sm:items-center gap-5">
-          <div className="flex-1">
-            <p className="text-white font-semibold">Your orders, receipts and tracking</p>
-            <p className="text-gray-400 text-sm mt-1.5 leading-relaxed">
-              Orders are processed securely by our store. Open your order history and sign in with{' '}
-              <span className="text-gray-200">{email ?? 'the email you ordered with'}</span>. You'll get a one-time code by
-              email, so there's no extra password to remember.
-            </p>
-          </div>
-          <div className="flex flex-col gap-2 shrink-0">
-            <a
-              href={`https://${SHOPIFY_CONFIG.storeDomain}/account`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn-primary rounded-xl"
-            >
-              View my orders <ExternalLink className="w-4 h-4" />
-            </a>
-            <Link to="/merch/track" className="btn-secondary rounded-xl">
-              <Truck className="w-4 h-4" /> Track a parcel
-            </Link>
-          </div>
-        </div>
-      ) : (
-        <div className="flex flex-col sm:flex-row sm:items-center gap-5">
-          <div className="flex-1">
-            <p className="text-white font-semibold">No orders yet</p>
-            <p className="text-gray-400 text-sm mt-1.5 leading-relaxed">
-              The TrueBeast store is opening soon. When you order, your receipts and tracking will be one click away from here.
-            </p>
-          </div>
-          <Link to="/merch" className="btn-secondary rounded-xl shrink-0">
-            <Store className="w-4 h-4" /> Visit the store
-          </Link>
-        </div>
-      )}
-    </div>
-  );
-}
+// Lives in src/pages/account/OrdersPanel.tsx
 
 // ---------------------------------------------------------------------------
 // Tickets
@@ -482,7 +439,7 @@ export default function Account() {
               </div>
             )}
 
-            {section === 'orders' && <OrdersPanel email={user.email} />}
+            {section === 'orders' && <OrdersPanel />}
 
             {section === 'tickets' && (
               <>
