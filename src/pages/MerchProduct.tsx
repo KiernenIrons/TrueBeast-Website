@@ -8,7 +8,6 @@ import { type Product, type ProductVariant, formatMoney, getProduct, percentOff 
 import { useShopPublic, dropFor } from '@/lib/shopConfig';
 import { DropHero } from '@/components/merch/DropTeaser';
 import SupporterPerk from '@/components/merch/SupporterPerk';
-import ArrivesBy from '@/components/merch/ArrivesBy';
 import ProductDescription from '@/components/merch/ProductDescription';
 import { useLocale } from '@/lib/locale';
 
@@ -240,11 +239,9 @@ export default function MerchProduct() {
 
               <SupporterPerk handle={product.handle} price={variant?.price} />
 
-              <ArrivesBy handles={[product.handle]} />
-
               <p className="flex items-center gap-2 text-xs text-gray-500 -mt-2">
                 <Lock className="w-3.5 h-3.5" />
-                Secure, encrypted checkout run by Shopify. We never see your card details.
+                Secure, encrypted checkout run by Shopify. We never see your card details. Made to order, so allow a few extra days.
               </p>
 
               {/* Description from Shopify (written by the store owner) */}

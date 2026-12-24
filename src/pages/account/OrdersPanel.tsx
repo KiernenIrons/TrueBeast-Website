@@ -44,7 +44,7 @@ function OrderCard({ o }: { o: Order }) {
 
       {s.step >= 0 && (
         <div className="px-5 sm:px-6 pt-4 space-y-2">
-          {o.estimate && <EstimateBox e={o.estimate} orderedAt={o.createdAt} />}
+          {o.estimate && <EstimateBox e={o.estimate} />}
           {o.tracking.length ? o.tracking.map((t, i) => <TrackingNumber key={i} t={t} />) : (
             <div className="rounded-xl border border-dashed border-white/15 px-4 py-3 flex items-center gap-3">
               <Clock className="w-5 h-5 text-gray-500 shrink-0" />

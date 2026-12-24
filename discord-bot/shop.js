@@ -238,8 +238,6 @@ function publicView() {
         storefrontToken: state.storefrontToken || '',
         banner: bannerLive ? state.banner : null,
         drops,
-        // Making + shipping days, so product pages and the cart can say roughly when it arrives.
-        delivery: deliverySettings(),
         updatedAt: new Date().toISOString(),
     };
 }
@@ -823,7 +821,6 @@ async function handleShopHttp(req, res, url) {
         if (p === '/delivery' && req.method === 'POST') {
             try { saveDelivery(body); } catch (e) { if (e.status) return send(res, e.status, { error: e.message }); throw e; }
             await saveState();
-            syncPublic();
             return send(res, 200, deliverySettings());
         }
 

@@ -63,7 +63,7 @@ function Tracker({ o, reload }: { o: Order; reload: () => Promise<void> }) {
             ))}
           </div>
         )}
-        {s.step >= 0 && o.estimate && <div className="mt-5"><EstimateBox e={o.estimate} big orderedAt={o.createdAt} /></div>}
+        {s.step >= 0 && o.estimate && <div className="mt-5"><EstimateBox e={o.estimate} big /></div>}
       </div>
 
       {s.step < 0 ? (
