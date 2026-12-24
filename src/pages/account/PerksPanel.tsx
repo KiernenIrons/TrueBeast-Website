@@ -137,8 +137,8 @@ export default function PerksPanel() {
               <div className="flex flex-col gap-3">{me.codes.map((c) => <CodeRow key={c.productId} c={c} />)}</div>
               <div className="glass rounded-2xl p-4 text-sm text-gray-300">
                 <p className="font-semibold text-white mb-1">How to use them</p>
-                Add the item to your cart and enter its code at checkout. Sign in at checkout with <span className="text-white">{me.email}</span> (the email on
-                this account): the codes only work for you. One code per order. <Link to="/merch" className="text-orange-300 hover:text-orange-200 inline-flex items-center gap-1">Go to merch <ExternalLink className="w-3 h-3" /></Link>
+                Stay signed in here and add the items to your cart: your codes go on by themselves, whatever email or payment you use at checkout
+                (PayPal or card). They&apos;re just for you, so please don&apos;t share them: a code used on someone else&apos;s order gets replaced. <Link to="/merch" className="text-orange-300 hover:text-orange-200 inline-flex items-center gap-1">Go to merch <ExternalLink className="w-3 h-3" /></Link>
               </div>
             </>
           ) : <p className="text-sm text-gray-400">No supporter discounts on merch right now. Check back soon!</p>)}

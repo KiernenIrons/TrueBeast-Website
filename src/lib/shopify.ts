@@ -94,6 +94,8 @@ export interface Cart {
   codes: { code: string; applicable: boolean }[];
   /** Email checkout is pre-filled with (a signed-in visitor's), or null. */
   buyerEmail: string | null;
+  /** The signed account tag (`_tb_account`) the bot uses to tie the order to a TrueBeast account. */
+  accountTag?: string | null;
   lines: CartLine[];
 }
 
@@ -274,6 +276,7 @@ const CART_FIELDS = `
   cost { subtotalAmount { amount currencyCode } }
   discountCodes { code applicable }
   buyerIdentity { email }
+  attributes { key value }
   lines(first: 100) {
     nodes {
       id quantity
@@ -291,6 +294,9 @@ const CART_FIELDS = `
   }
 `;
 
+// Cart attribute the bot reads on the order (leading _ = hidden at checkout). discord-bot/supporters.js ACCOUNT_KEY.
+const ACCOUNT_KEY = '_tb_account';
+
 function toCart(c: any): Cart {
   return {
     id: c.id,
@@ -299,6 +305,7 @@ function toCart(c: any): Cart {
     subtotal: c.cost.subtotalAmount,
     discountCodes: (c.discountCodes ?? []).map((d: any) => d.code as string),
     buyerEmail: c.buyerIdentity?.email ?? null,
+    accountTag: (c.attributes ?? []).find((a: any) => a.key === ACCOUNT_KEY)?.value ?? null,
     codes: (c.discountCodes ?? []).map((d: any) => ({ code: d.code as string, applicable: !!d.applicable })),
     lines: c.lines.nodes.map((l: any) => ({
       id: l.id,
@@ -389,6 +396,18 @@ export async function setCartBuyerEmail(cartId: string, email: string): Promise<
   );
   firstUserError(data.cartBuyerIdentityUpdate.userErrors);
   return toCart(data.cartBuyerIdentityUpdate.cart);
+}
+/** Tags the cart with the signed-in visitor's account, so the order is theirs (and their supporter codes count as theirs)
+ *  whatever email they check out with (PayPal fills in the PayPal one). */
+export async function setCartAccountTag(cartId: string, tag: string): Promise<Cart> {
+  const data = await storefront<any>(
+    `mutation Attrs($cartId: ID!, $attributes: [AttributeInput!]!) {
+      cartAttributesUpdate(cartId: $cartId, attributes: $attributes) { cart { ${CART_FIELDS} } userErrors { message } }
+    }`,
+    { cartId, attributes: [{ key: ACCOUNT_KEY, value: tag }] },
+  );
+  firstUserError(data.cartAttributesUpdate.userErrors);
+  return toCart(data.cartAttributesUpdate.cart);
 }
 /** Moves the cart to the visitor's market (currency) so checkout charges in it. */
 export async function updateCartCountry(cartId: string): Promise<Cart | null> {

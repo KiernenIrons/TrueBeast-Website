@@ -14,6 +14,7 @@ import {
   updateCartCountry,
   setCartDiscountCodes,
   setCartBuyerEmail,
+  setCartAccountTag,
 } from '@/lib/shopify';
 import { useSupporterMe, useSupporterOffers, bestPct } from '@/lib/supporters';
 import { useAuth } from '@/contexts/AuthContext';
@@ -131,7 +132,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
   );
 
   // Supporter codes (Twitch subs): keep one in the cart for each item they have a code for, and
-  // the signed-in visitor's email on it (pre-fills checkout). Other codes the visitor typed at
+  // the signed-in visitor's email + account tag on it (email pre-fills checkout; the tag ties the order
+  // to the account, since the codes work for any checkout email). Other codes the visitor typed at
   // checkout are left alone. Runs in the background and again, awaited, when Checkout is pressed,
   // so a background attempt that failed can't send a supporter to checkout at full price.
   const me = useSupporterMe();
@@ -139,6 +141,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
     let next = c;
     const email = user?.email ?? null;
     if (email && next.buyerEmail?.toLowerCase() !== email.toLowerCase()) next = await setCartBuyerEmail(next.id, email);
+    // Ties the order to this account even when they pay with a different email (PayPal, or typed at checkout).
+    if (me?.tag && next.accountTag !== me.tag) next = await setCartAccountTag(next.id, me.tag);
     const handles = new Set(next.lines.map((l) => l.productHandle));
     const mine = (me?.active ? me.codes ?? [] : []).filter((x) => handles.has(x.handle)).map((x) => x.code);
     const others = next.discountCodes.filter((x) => !x.startsWith('TB-SUB-'));
@@ -147,7 +151,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     if (!same) next = await setCartDiscountCodes(next.id, want);
     return next;
   }, [me, user]);
-  const cartKey = cart ? `${cart.id}|${cart.lines.map((l) => l.productHandle).join(',')}|${cart.discountCodes.join(',')}|${cart.buyerEmail ?? ''}` : '';
+  const cartKey = cart ? `${cart.id}|${cart.lines.map((l) => l.productHandle).join(',')}|${cart.discountCodes.join(',')}|${cart.buyerEmail ?? ''}|${cart.accountTag ?? ''}` : '';
   useEffect(() => {
     if (!cart) return;
     syncCart(cart).then((c) => { if (c !== cart) save(c); }).catch((e) => console.warn('[Cart] supporter code/email sync failed:', e));

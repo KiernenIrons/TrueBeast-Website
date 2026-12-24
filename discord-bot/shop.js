@@ -780,4 +780,5 @@ async function startShop() {
 }
 
 // gql / whoIs / userErrors are shared with supporters.js (supporter discount codes).
-module.exports = { isShopPath, handleShopHttp, startShop, gql, whoIs, userErrors, isConnected, scopesGranted: () => token.scopes };
+module.exports = { isShopPath, handleShopHttp, startShop, gql, whoIs, userErrors, isConnected, scopesGranted: () => token.scopes,
+    adminUrl: () => (creds().shop ? `https://admin.shopify.com/store/${creds().shop.replace(/\.myshopify\.com$/, '')}` : null) };

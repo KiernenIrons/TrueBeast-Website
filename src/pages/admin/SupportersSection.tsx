@@ -13,11 +13,17 @@ interface Item {
 }
 interface Floor { keep: number; feeFixed: number; vat: number; feePct: number; suggestProfit: number }
 interface AdminView {
-  storeConnected: boolean; error: string; missingScopes: string[];
+  storeConnected: boolean; error: string;
   twitch: { appSet: boolean; clientId: string; channel: string; connected: boolean; redirectUri: string };
   shipping: string; currency: string; items: Item[]; floor?: Floor;
   supporters: { twitchId: string; twitchLogin: string; active: boolean; tier: number; codes: number; checkedAt?: string }[];
   locked?: { twitchId: string; twitchLogin: string }[];
+  alerts?: Alert[];
+}
+interface Alert {
+  id: string; kind: 'missed' | 'shared'; orderId: string; order: string; at: string; url: string | null;
+  owner: string; buyerEmail: string; tier?: number; how?: 'account' | 'email'; amount?: string; currency?: string;
+  lines?: { title: string; quantity: number; pct: number; amount: string }[]; code?: string; buyerLogin?: string;
 }
 
 const TIERS: { k: Tier; label: string }[] = [{ k: 't1', label: 'Tier 1' }, { k: 't2', label: 'Tier 2' }, { k: 't3', label: 'Tier 3' }];
@@ -112,17 +118,39 @@ export default function SupportersSection({ canConnect }: { canConnect: boolean 
         <h3 className="flex items-center gap-2 text-white font-semibold mb-2"><Heart className="w-4 h-4 text-orange-300" /> Supporter perks</h3>
         <p className="text-sm text-gray-400 max-w-3xl">
           Twitch subscribers connect their Twitch on <span className="text-white">truebeast.io → Account → Supporter perks</span>. While they&apos;re subscribed they
-          get their own discount code for each item below, at the % for their tier. Only they can use it (signed in at checkout with their account email), as often
-          as they like, until their sub ends. Subs are rechecked every 3 hours.
+          get their own discount code for each item below, at the % for their tier, as often as they like until their sub ends. The site adds the codes to their cart
+          by itself while they&apos;re signed in, so any checkout email or payment works (PayPal or card). Every new order is checked: a sub who paid full price, or
+          a code used on someone else&apos;s order, shows up under Orders to check. Subs are rechecked every 3 hours.
         </p>
       </section>
 
-      {view.missingScopes.length > 0 && (
-        <div className="glass rounded-2xl p-4 text-sm text-gray-200 flex gap-2">
-          <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-orange-300" />
-          <span>Codes can&apos;t be locked to one person yet: the Shopify app needs <span className="text-white font-semibold">{view.missingScopes.join(', ')}</span>.
-            In Shopify&apos;s Dev Dashboard open the app → Versions → New version, tick those access scopes, release it, then approve the update in your store.</span>
-        </div>
+      {!!view.alerts?.length && (
+        <section className="glass rounded-2xl p-5 sm:p-6">
+          <h3 className="flex items-center gap-2 text-white font-semibold mb-1"><AlertTriangle className="w-4 h-4 text-orange-300" /> Orders to check ({view.alerts.length})</h3>
+          <p className="text-sm text-gray-400 mb-3">Found by checking every new order. Refund in Shopify (Refund → type the amount, leave quantities at 0), then press Done.</p>
+          <div className="divide-y divide-white/10">
+            {view.alerts.map((a) => (
+              <div key={a.id} className="py-3 flex flex-wrap items-start gap-3 text-sm">
+                <div className="min-w-0 flex-1">
+                  {a.kind === 'missed' ? (
+                    <>
+                      <p className="text-white"><span className="font-semibold">{a.order}</span>: {a.owner} (Tier {a.tier} sub) paid full price. Refund <span className="text-orange-300 font-semibold">{money(a.amount ?? 0, a.currency || view.currency)}</span></p>
+                      <p className="text-gray-400">{(a.lines ?? []).map((l) => `${l.quantity} × ${l.title} (${l.pct}% = ${money(l.amount, a.currency || view.currency)})`).join(', ')}</p>
+                      <p className="text-gray-500 text-xs">Matched by {a.how === 'account' ? 'their signed-in account' : 'their account email'} · checkout email {a.buyerEmail}</p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="text-white"><span className="font-semibold">{a.order}</span>: {a.owner}&apos;s supporter code was used by someone else{a.buyerLogin ? ` (${a.buyerLogin})` : ''}.</p>
+                      <p className="text-gray-400">Checkout email {a.buyerEmail || 'unknown'} · code {a.code}. {a.owner} got new codes, so the old ones no longer work. Cancel or keep the order, your call.</p>
+                    </>
+                  )}
+                </div>
+                {a.url && <a href={a.url} target="_blank" rel="noreferrer" className="btn-secondary rounded-xl !py-1.5 text-sm">Open in Shopify <ExternalLink className="w-3.5 h-3.5" /></a>}
+                <button type="button" disabled={busy} onClick={() => run(() => call<AdminView>('/admin/alert-done', { id: a.id }), 'Done.')} className="btn-secondary rounded-xl !py-1.5 text-sm">Done</button>
+              </div>
+            ))}
+          </div>
+        </section>
       )}
 
       {/* Twitch */}

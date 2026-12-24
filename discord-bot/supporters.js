@@ -6,11 +6,20 @@
  * here; we learn their Twitch user ID and ask Twitch (with Kiernen's
  * broadcaster token, scope channel:read:subscriptions) whether they're
  * subscribed and at which tier. Subscribers get one Shopify discount code per
- * item Kiernen picked, at the % set for their tier, limited to their own
- * Shopify customer (found or created by their account email), so the code only
- * works when they're signed in at checkout with that email. Unlimited uses
- * while subscribed; codes are deleted when the sub ends (rechecked every 3h,
- * and whenever they open the page).
+ * item Kiernen picked, at the % set for their tier. Unlimited uses while
+ * subscribed; codes are deleted when the sub ends (rechecked every 3h, and
+ * whenever they open the page).
+ *
+ * Codes work for any checkout email (Dec 2026): they used to be limited to the
+ * Shopify customer with the account's email, but PayPal fills checkout with the
+ * PayPal email, and card buyers can type any email, so real subs paid full
+ * price. Instead the site puts the codes in the cart itself (never shown) and
+ * tags the cart with a signed account tag (`_tb_account`, see accountTag). The
+ * order watcher (watchOrders) then checks every new order: a TB-SUB code on an
+ * order not tagged with its owner's account = the code got shared, so the
+ * owner gets fresh codes and Admin is told; a known supporter's order with
+ * no supporter code = a missed discount, listed in Admin with the amount to
+ * refund. Tagged orders also show in that account's Account → Orders.
  *
  * Price floor: a % is never allowed to bring an item below what TapStitch
  * charges (Shopify's "Cost per item", which TapStitch fills in) + the shipping
@@ -27,7 +36,7 @@ const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
 const crypto = require('crypto');
-const { gql, whoIs, userErrors, isConnected, scopesGranted } = require('./shop');
+const { gql, whoIs, userErrors, isConnected, adminUrl } = require('./shop');
 
 const FIREBASE_API_KEY = process.env.FIREBASE_API_KEY;
 const DATA_DIR = process.env.RECORDINGS_DIR || (fs.existsSync('/data') ? '/data' : path.join(__dirname, 'data'));
@@ -52,11 +61,15 @@ let st = {
     twitch: { clientId: '', clientSecret: '', broadcasterId: '', broadcasterLogin: '', refreshToken: '' },
     shipping: '0',
     items: {},  // productId -> { t1, t2, t3 } percentages
-    users: {},  // uid -> { email, twitchId, twitchLogin, tier, active, checkedAt, customerId, codes: { productId: { code, id, pct } } }
+    users: {},  // uid -> { email, twitchId, twitchLogin, tier, active, checkedAt, codes: { productId: { code, id, pct, open } } }
     // twitchId -> { uid, login }. A Twitch account stays locked to the first TrueBeast account that
     // connected it, even after Disconnect, so one sub can't be passed around several accounts.
     // Only an admin can unlock one (Admin → Store → Supporters).
     claims: {},
+    // Order watcher (watchOrders): what it has looked at, and what it found for Admin.
+    watch: { since: '', seen: {} },  // seen: orderId -> checked at (ms)
+    orderOwners: {},                 // orderId -> uid, for orders tagged with an account
+    alerts: [],                      // { id, kind: 'missed'|'shared', orderId, order, at, ... }
 };
 
 // ── State ────────────────────────────────────────────────────────────────────
@@ -64,6 +77,9 @@ async function load() {
     try { st = { ...st, ...JSON.parse(await fsp.readFile(FILE, 'utf8')) }; } catch { /* first run */ }
     if (!st.secret) { st.secret = crypto.randomBytes(32).toString('hex'); await save(); }
     st.claims = st.claims || {};
+    st.watch = st.watch || { since: '', seen: {} };
+    st.orderOwners = st.orderOwners || {};
+    st.alerts = st.alerts || [];
     let added = false;
     for (const [uid, u] of Object.entries(st.users)) {
         if (u.twitchId && !st.claims[u.twitchId]) { st.claims[u.twitchId] = { uid, login: u.twitchLogin }; added = true; }
@@ -103,6 +119,14 @@ function readState(s) {
     const a = Buffer.from(sign(p)), b = Buffer.from(sig);
     if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
     try { const o = JSON.parse(Buffer.from(p, 'base64url').toString()); return o.e > Date.now() ? o : null; } catch { return null; }
+}
+// The cart tag for an account: "<uid>.<signature>", so an order can't be pinned on an account by hand.
+const accountTag = uid => `${uid}.${sign('acct:' + uid).slice(0, 22)}`;
+function tagOwner(tag) {
+    const [uid, sig] = String(tag || '').split('.');
+    if (!uid || !sig || !/^[\w-]{10,128}$/.test(uid)) return null;
+    const a = Buffer.from(accountTag(uid)), b = Buffer.from(`${uid}.${sig}`);
+    return a.length === b.length && crypto.timingSafeEqual(a, b) ? uid : null;
 }
 const twitchReady = () => !!(st.twitch.clientId && st.twitch.clientSecret);
 const broadcasterReady = () => twitchReady() && !!(st.twitch.refreshToken && st.twitch.broadcasterId);
@@ -206,20 +230,6 @@ async function productsInfo(force) {
     return infoCache.data;
 }
 
-async function customerId(u) {
-    if (u.customerId) return u.customerId;
-    const q = await gql('query($q: String!) { customers(first: 1, query: $q) { nodes { id } } }', { q: `email:"${u.email.replace(/"/g, '')}"` });
-    let id = q.customers.nodes[0]?.id;
-    if (!id) {
-        const c = await gql('mutation($i: CustomerInput!) { customerCreate(input: $i) { customer { id } userErrors { field message } } }', { i: { email: u.email } });
-        userErrors(c.customerCreate.userErrors);
-        id = c.customerCreate.customer.id;
-    }
-    u.customerId = id;
-    await save();
-    return id;
-}
-
 function newCode() {
     const abc = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
     let s = '';
@@ -227,9 +237,10 @@ function newCode() {
     return `TB-SUB-${s}`;
 }
 
-async function createCode(u, item, pct, cust) {
+// Codes work for any buyer (see the top of this file): the cart tag + order watcher stand in for the old customer lock.
+async function createCode(u, item, pct) {
     const code = newCode();
-    const base = {
+    const input = {
         title: `Supporter T${u.tier} · ${item.title} · ${u.twitchLogin}`.slice(0, 120), code, startsAt: new Date().toISOString(),
         customerGets: { value: { percentage: pct / 100 }, items: { products: { productsToAdd: [item.productId] } } },
         // Supporter codes each cover one item, so they can stack with each other (one per item in
@@ -237,19 +248,18 @@ async function createCode(u, item, pct, cust) {
         // so they can't stack on top and push an item under the floor.
         combinesWith: { orderDiscounts: false, productDiscounts: true, shippingDiscounts: true },
         appliesOncePerCustomer: false, usageLimit: null,
+        context: { all: 'ALL' },
     };
-    const run = async input => {
-        const d = await gql('mutation($d: DiscountCodeBasicInput!) { discountCodeBasicCreate(basicCodeDiscount: $d) { codeDiscountNode { id } userErrors { field message } } }', { d: input });
-        userErrors(d.discountCodeBasicCreate.userErrors);
-        return d.discountCodeBasicCreate.codeDiscountNode.id;
-    };
-    let id;
-    try { id = await run({ ...base, context: { customers: { add: [cust] } } }); }
-    catch (e) {
-        if (!/context|customerSelection|InputObject|argument|field/i.test(e.message)) throw e;
-        id = await run({ ...base, customerSelection: { customers: { add: [cust] } } });
-    }
-    return { code, id, pct };
+    const d = await gql('mutation($d: DiscountCodeBasicInput!) { discountCodeBasicCreate(basicCodeDiscount: $d) { codeDiscountNode { id } userErrors { field message } } }', { d: input });
+    userErrors(d.discountCodeBasicCreate.userErrors);
+    return { code, id: d.discountCodeBasicCreate.codeDiscountNode.id, pct, open: true };
+}
+// Codes made before Dec 25 2026 were limited to one Shopify customer: open them up.
+async function openCode(c) {
+    const d = await gql('mutation($id: ID!, $d: DiscountCodeBasicInput!) { discountCodeBasicUpdate(id: $id, basicCodeDiscount: $d) { codeDiscountNode { id } userErrors { field message } } }',
+        { id: c.id, d: { context: { all: 'ALL' } } });
+    userErrors(d.discountCodeBasicUpdate.userErrors);
+    c.open = true;
 }
 async function updateCodePct(c, item, pct) {
     const d = await gql('mutation($id: ID!, $d: DiscountCodeBasicInput!) { discountCodeBasicUpdate(id: $id, basicCodeDiscount: $d) { codeDiscountNode { id } userErrors { field message } } }',
@@ -290,15 +300,16 @@ function syncUser(uid) {
             try { await deleteCode(c); delete u.codes[pid]; }
             catch (e) { console.error('[Supporters] delete code failed:', e.message); }
         }
-        const cust = Object.keys(want).length ? await customerId(u) : null;
         for (const [pid, pct] of Object.entries(want)) {
             const item = info.byId[pid];
             const have = u.codes[pid];
             try {
-                if (!have) u.codes[pid] = await createCode(u, item, pct, cust);
-                else if (have.pct !== pct) {
-                    try { await updateCodePct(have, item, pct); }
-                    catch { u.codes[pid] = await createCode(u, item, pct, cust); } // deleted in Shopify by hand
+                if (!have) u.codes[pid] = await createCode(u, item, pct);
+                else {
+                    try {
+                        if (have.pct !== pct) await updateCodePct(have, item, pct);
+                        if (!have.open) await openCode(have);
+                    } catch { await deleteCode(have).catch(() => {}); u.codes[pid] = await createCode(u, item, pct); } // deleted in Shopify by hand
                 }
             } catch (e) { console.error(`[Supporters] code for ${item.title} failed:`, e.message); u.lastError = e.message; }
         }
@@ -324,10 +335,114 @@ async function syncEveryone(alsoRecheck) {
     }
 }
 
+// ── Order watcher ────────────────────────────────────────────────────────────
+// Every few minutes: look at new orders for shared supporter codes and missed supporter discounts.
+const WATCH_Q = `query($q: String!, $after: String) {
+  orders(first: 50, after: $after, sortKey: CREATED_AT, query: $q) { pageInfo { hasNextPage endCursor } nodes {
+    id name createdAt email cancelledAt customAttributes { key value } discountCodes
+    lineItems(first: 50) { nodes { quantity title product { id }
+      originalUnitPriceSet { shopMoney { amount currencyCode } }
+      discountAllocations { discountApplication { ... on DiscountCodeApplication { code } } } } }
+  } } }`;
+const ACCOUNT_KEY = '_tb_account';
+const isSub = c => /^TB-SUB-/i.test(c || '');
+
+function alert(a) {
+    if (st.alerts.some(x => x.kind === a.kind && x.orderId === a.orderId)) return;
+    st.alerts.unshift({ id: crypto.randomBytes(6).toString('hex'), at: new Date().toISOString(), ...a });
+    st.alerts = st.alerts.slice(0, 100);
+    console.log(`[Supporters] ${a.kind} on ${a.order}`);
+}
+
+// A code turned up on someone else's order: the owner gets new codes, the old ones stop working.
+async function replaceCodes(uid) {
+    const u = st.users[uid];
+    if (!u) return;
+    for (const c of Object.values(u.codes || {})) await deleteCode(c).catch(() => {});
+    u.codes = {};
+    await save();
+    await syncUser(uid);
+}
+
+let watching = false;
+async function watchOrders() {
+    if (watching || !isConnected()) return;
+    watching = true;
+    try {
+        const startedAt = Date.now();
+        const since = st.watch.since || new Date(Date.now() - 3 * 24 * 60 * MIN).toISOString();
+        const orders = [];
+        let after = null;
+        for (let page = 0; page < 6; page++) {
+            const d = await gql(WATCH_Q, { q: `created_at:>='${since}'`, after });
+            orders.push(...d.orders.nodes);
+            if (!d.orders.pageInfo.hasNextPage) break;
+            after = d.orders.pageInfo.endCursor;
+        }
+        const codeOwner = {};
+        for (const [uid, u] of Object.entries(st.users)) for (const c of Object.values(u.codes || {})) codeOwner[c.code.toUpperCase()] = uid;
+        const byEmail = {};
+        for (const [uid, u] of Object.entries(st.users)) if (u.email) byEmail[u.email.toLowerCase()] = uid;
+        let info = null;
+        const replace = new Set();
+        let changed = false;
+        for (const o of orders) {
+            if (st.watch.seen[o.id]) continue;
+            st.watch.seen[o.id] = Date.now();
+            changed = true;
+            const email = (o.email || '').toLowerCase();
+            const tagged = tagOwner((o.customAttributes || []).find(a => a.key === ACCOUNT_KEY)?.value);
+            if (tagged) st.orderOwners[o.id] = tagged;
+            const buyer = tagged || byEmail[email] || null;
+
+            // Shared codes: a supporter code on an order that isn't its owner's.
+            for (const code of (o.discountCodes || []).filter(isSub)) {
+                const owner = codeOwner[code.toUpperCase()];
+                if (!owner || owner === tagged || (!tagged && st.users[owner]?.email?.toLowerCase() === email)) continue;
+                const u = st.users[owner];
+                alert({ kind: 'shared', orderId: o.id, order: o.name, code, owner: u?.twitchLogin || '', ownerUid: owner, buyerEmail: email,
+                    buyerLogin: tagged ? st.users[tagged]?.twitchLogin || '' : '' });
+                replace.add(owner);
+            }
+
+            // Missed discounts: a subscribed supporter's order with items their codes would have covered.
+            const u = buyer && st.users[buyer];
+            if (!u?.active || !u.tier || o.cancelledAt) continue;
+            info = info || await productsInfo();
+            const lines = [];
+            let total = 0, currency = '';
+            for (const l of o.lineItems.nodes) {
+                const item = l.product && info.byId[l.product.id];
+                if (!item) continue;
+                if ((l.discountAllocations || []).some(a => isSub(a.discountApplication?.code))) continue;
+                const pct = pctFor(u, item);
+                if (pct < 1) continue;
+                const unit = Number(l.originalUnitPriceSet.shopMoney.amount);
+                const amount = Math.round(unit * l.quantity * pct) / 100;
+                currency = l.originalUnitPriceSet.shopMoney.currencyCode;
+                total += amount;
+                lines.push({ title: l.title, quantity: l.quantity, pct, amount: money(amount) });
+            }
+            if (lines.length) alert({ kind: 'missed', orderId: o.id, order: o.name, owner: u.twitchLogin, ownerUid: buyer, tier: u.tier, buyerEmail: email,
+                how: tagged ? 'account' : 'email', amount: money(total), currency, lines });
+        }
+        for (const uid of replace) await replaceCodes(uid).catch(e => console.error('[Supporters] replace codes:', e.message));
+        // Next time, look back a little before now (orders can land a bit late in search) and skip the ones seen.
+        st.watch.since = new Date(startedAt - 2 * 60 * MIN).toISOString();
+        for (const [id, at] of Object.entries(st.watch.seen)) if (Date.now() - at > 4 * 24 * 60 * MIN) delete st.watch.seen[id];
+        if (changed || replace.size) await save();
+    } catch (e) {
+        console.error('[Supporters] order watch:', e.message);
+    } finally { watching = false; }
+}
+
+/** Order IDs tagged with this account at checkout (for Account → Orders when the checkout email differs). */
+const ordersTaggedFor = uid => Object.entries(st.orderOwners).filter(([, u]) => u === uid).map(([id]) => id);
+
 // ── What each side sees ──────────────────────────────────────────────────────
 async function meView(who) {
     const u = st.users[who.uid];
-    const base = { ready: broadcasterReady() && isConnected(), canConnect: twitchReady(), email: who.email };
+    const base = { ready: broadcasterReady() && isConnected(), canConnect: twitchReady(), email: who.email, tag: accountTag(who.uid) };
     if (!u) return { ...base, connected: false };
     let codes = [];
     try {
@@ -342,12 +457,10 @@ async function meView(who) {
 }
 
 async function adminView() {
-    const granted = scopesGranted() || [];
     let info = null, err = '';
     if (isConnected()) { try { info = await productsInfo(true); } catch (e) { err = e.message; } }
     return {
         storeConnected: isConnected(), error: err,
-        missingScopes: ['read_customers', 'write_customers'].filter(s => granted.length && !granted.includes(s) && !granted.includes(s.replace('read_', 'write_'))),
         twitch: { appSet: twitchReady(), clientId: st.twitch.clientId, channel: st.twitch.broadcasterLogin || '', connected: broadcasterReady(), redirectUri: REDIRECT_URI },
         shipping: st.shipping, currency: info?.currency || 'EUR',
         // For the tab's live maths while typing: share of a price left after VAT and the card fee's %.
@@ -356,6 +469,8 @@ async function adminView() {
         supporters: Object.values(st.users).map(u => ({ twitchId: u.twitchId, twitchLogin: u.twitchLogin, active: !!u.active, tier: u.tier || 0, codes: Object.keys(u.codes || {}).length, checkedAt: u.checkedAt })),
         // Locked to an account that has since disconnected them.
         locked: Object.entries(st.claims).filter(([tid, c]) => st.users[c.uid]?.twitchId !== tid).map(([tid, c]) => ({ twitchId: tid, twitchLogin: c.login })),
+        // From the order watcher: missed supporter discounts (to refund) and codes used by someone else.
+        alerts: st.alerts.map(a => ({ ...a, url: adminUrl() ? `${adminUrl()}/orders/${a.orderId.split('/').pop()}` : null })),
     };
 }
 
@@ -506,6 +621,11 @@ async function handleSupportersHttp(req, res, url) {
                 await save();
                 return send(res, 200, await adminView());
             }
+            if (p === '/admin/alert-done' && req.method === 'POST') {
+                st.alerts = st.alerts.filter(a => a.id !== String(body.id || ''));
+                await save();
+                return send(res, 200, await adminView());
+            }
             if (p === '/admin/recheck' && req.method === 'POST') {
                 syncEveryone(true).catch(() => {});
                 return send(res, 200, { ok: true });
@@ -518,7 +638,7 @@ async function handleSupportersHttp(req, res, url) {
         if (!who) return send(res, 401, { error: 'Sign in first.' });
         if (p === '/me' && req.method === 'GET') {
             const u = st.users[who.uid];
-            if (u && u.email !== who.email) { u.email = who.email; u.customerId = ''; } // account email changed
+            if (u && u.email !== who.email) u.email = who.email; // account email changed
             if (u?.twitchId && broadcasterReady() && (!u.checkedAt || Date.now() - new Date(u.checkedAt).getTime() > 30 * MIN)) {
                 await recheck(who.uid).catch(e => console.error('[Supporters] recheck:', e.message));
             }
@@ -567,7 +687,10 @@ async function startSupporters() {
     setInterval(() => { if (broadcasterReady() && isConnected()) syncEveryone(true).catch(() => {}); }, 3 * 60 * MIN);
     // And once soon after boot, so settings changed while the bot was down apply straight away.
     setTimeout(() => { if (broadcasterReady() && isConnected()) syncEveryone(false).catch(() => {}); }, MIN);
+    // New orders: shared codes + missed supporter discounts (and which account each order came from).
+    setInterval(() => watchOrders(), 3 * MIN);
+    setTimeout(() => watchOrders(), 2 * MIN);
     console.log(`[Supporters] ready (${broadcasterReady() ? `Twitch channel ${st.twitch.broadcasterLogin}` : 'Twitch not connected'}, ${Object.keys(st.users).length} supporters)`);
 }
 
-module.exports = { isSupportersPath, handleSupportersHttp, startSupporters };
+module.exports = { isSupportersPath, handleSupportersHttp, startSupporters, ordersTaggedFor };

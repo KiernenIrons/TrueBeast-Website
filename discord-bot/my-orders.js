@@ -10,6 +10,7 @@
  * street addresses (protected customer data), so only town + country are shown.
  */
 const { gql } = require('./shop');
+const { ordersTaggedFor } = require('./supporters');
 
 const MIN = 60 * 1000;
 const FIREBASE_API_KEY = process.env.FIREBASE_API_KEY;
@@ -120,15 +121,20 @@ function shape(o) {
     };
 }
 
-const cache = new Map(); // email -> { at, data }
-async function ordersFor(email) {
-    const hit = cache.get(email);
+// The account's orders: placed with its email, or tagged with the account at checkout (the site
+// tags the cart, so an order paid with a different PayPal/checkout email still shows up).
+const cache = new Map(); // uid|email -> { at, data }
+async function ordersFor(email, uid) {
+    const key = `${uid}|${email}`;
+    const hit = cache.get(key);
     if (hit && Date.now() - hit.at < MIN) return hit.data;
-    const d = await gql(ORDERS_Q, { q: `email:"${email.replace(/["\\]/g, '')}"` });
-    // Shopify's search is fuzzy; keep only exact email matches.
-    const data = d.orders.nodes.filter(o => (o.email || '').toLowerCase() === email).map(shape);
+    const tagged = new Set(uid ? ordersTaggedFor(uid).slice(-40) : []);
+    const ids = [...tagged].map(id => ` OR id:${id.split('/').pop().replace(/\D/g, '')}`).join('');
+    const d = await gql(ORDERS_Q, { q: `email:"${email.replace(/["\\]/g, '')}"${ids}` });
+    // Shopify's search is fuzzy; keep only exact email matches (and the tagged orders).
+    const data = d.orders.nodes.filter(o => tagged.has(o.id) || (o.email || '').toLowerCase() === email).map(shape);
     if (cache.size > 500) cache.clear();
-    cache.set(email, { at: Date.now(), data });
+    cache.set(key, { at: Date.now(), data });
     return data;
 }
 
@@ -190,7 +196,7 @@ async function handleOrdersHttp(req, res, url) {
             const who = await siteUser(req);
             if (!who) return send(res, 401, { error: 'Sign in to see your orders.' });
             if (!who.verified) return send(res, 200, { verified: false, email: who.email, orders: [] });
-            return send(res, 200, { verified: true, email: who.email, orders: await ordersFor(who.email) });
+            return send(res, 200, { verified: true, email: who.email, orders: await ordersFor(who.email, who.uid) });
         }
         if (p === '/track' && req.method === 'GET') {
             if (tooMany('t:' + ip, 10)) return send(res, 429, { error: 'Too many lookups. Wait a minute and try again.' });

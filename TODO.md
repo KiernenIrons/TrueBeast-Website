@@ -7,6 +7,12 @@
 - Add countries/currencies (Settings → Markets). Today it only sells to Ireland in EUR; the site's currency menu switches to real local prices automatically once markets exist.
 - Optional: checkout on our own domain (e.g. shop.truebeast.io, CNAME to shops.myshopify.com in Cloudflare, DNS only).
 
+## PayPal tracking (waiting on Kiernen, Dec 25 2026)
+
+Send tracking numbers to PayPal automatically for PayPal orders, so PayPal Seller Protection covers them. Waiting on whether payments go through Kiernen's personal or business PayPal going forward.
+- First check whether it's already done: Shopify syncs tracking to PayPal by itself for orders paid with PayPal Express once a fulfillment with tracking exists. Look at #1002 in PayPal after TapStitch ships it.
+- If not: PayPal REST API `POST /v1/shipping/trackers-batch` (needs a PayPal business account + a REST app's client ID/secret). Hook it into the bot: when a Shopify order paid with PayPal gets a fulfillment with tracking, look up the PayPal transaction ID from the order's transactions (`gateway: paypal`, `authorizationCode`/receipt) and post the carrier + number.
+
 ## Discord drops role (one click)
 
 Store → Drops & banner → Discord drops → "Make #drops" creates the channel, the Drops role and the pinned Notify me post. After that the role shows up in Announcements' Role buttons.

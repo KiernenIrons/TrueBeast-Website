@@ -9,7 +9,7 @@ export interface TierOffer { t1?: number; t2?: number; t3?: number }
 export interface Offers { ready: boolean; offers: Record<string, TierOffer> }
 export interface PerkCode { productId: string; title: string; handle: string; image: string | null; pct: number; code: string; price: string; after: string; currency: string }
 export interface SupporterMe {
-  ready: boolean; email: string; connected: boolean;
+  ready: boolean; email: string; connected: boolean; tag?: string;
   twitchLogin?: string; active?: boolean; tier?: number; checkedAt?: string; codes?: PerkCode[];
 }
 

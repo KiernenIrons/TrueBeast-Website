@@ -404,6 +404,7 @@ async function partyReact(msg) {
 
 // ── Latest update notes (shown via /bot-updates) ─────────────────────────────
 const UPDATE_NOTES = [
+    { name: '💜 Sub discounts with any payment', value: 'Twitch subs: your merch discount now works however you pay, PayPal or card, even if your PayPal email is different from your truebeast.io one. Just stay signed in on truebeast.io and your codes go into your cart by themselves. Orders paid with another email now show in Account → Orders too.' },
     { name: '📦 Your merch orders on truebeast.io', value: 'Bought TrueBeast merch? Account → Orders on truebeast.io lists every order you placed: what you got, sizes and what you paid. Each order has a Track this order page with your tracking number and every update from the carrier, plus a receipt you can print or save as a PDF. No tracking number yet? It tells you your gear is still being made.' },
     { name: '✨ Border done!', value: 'Finish all the edge pieces of a puzzle and a light runs round the border with a little ta-da, so everyone at the table knows the frame is done.' },
     { name: '🖱️ Puzzle cursors: smaller, and they click', value: 'The puzzle cursors are a more normal size now, and they squish in with a little ring at the tip when you click, so you (and everyone else) can see when someone grabs a piece.' },
