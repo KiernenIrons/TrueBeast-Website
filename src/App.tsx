@@ -13,6 +13,7 @@ const Giveaways = lazyPage(() => import('./pages/Giveaways'))
 const Merch = lazyPage(() => import('./pages/Merch'))
 const MerchProduct = lazyPage(() => import('./pages/MerchProduct'))
 const MerchTrack = lazyPage(() => import('./pages/MerchTrack'))
+const VerifyEmail = lazyPage(() => import('./pages/VerifyEmail'))
 const Games = lazyPage(() => import('./pages/Games'))
 const Admin = lazyPage(() => import('./pages/Admin'))
 const Account = lazyPage(() => import('./pages/Account'))
@@ -84,6 +85,7 @@ export default function App() {
         <Route path="/submit-review" element={<Navigate to="/reviews" replace />} />
         <Route path="/merch" element={<Merch />} />
         <Route path="/merch/track" element={<MerchTrack />} />
+        <Route path="/verify-email" element={<VerifyEmail />} />
         <Route path="/merch/:handle" element={<MerchProduct />} />
         <Route path="/giveaways" element={<Giveaways />} />
         <Route path="/games" element={<Games />} />

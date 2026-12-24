@@ -46,6 +46,10 @@
  *   YOUTUBE_CLIENT_SECRET          — Google/YouTube OAuth client secret
  *   YOUTUBE_CREATOR_REFRESH        — Creator YouTube OAuth refresh token (youtube.channel-memberships.creator scope)
  *
+ * Email verification (our own branded code email, replaces Firebase's):
+ *   POST /verify/send  — Firebase ID token; emails a 6-digit code, returns a signed ticket
+ *   POST /verify/check — { ticket, code }; marks the account's email verified
+ *
  * VIP routes (no auth required — browser navigations):
  *   GET  /vip/start?uid=DISCORD_USER_ID  — redirects to Discord OAuth
  *   GET  /vip/callback                   — handles OAuth callback, writes Firestore
@@ -622,6 +626,134 @@ async function handleVipRecheck(request, env) {
     return new Response(JSON.stringify({ changed, maxTier, oldMaxTier }), { headers: { 'Content-Type': 'application/json' } });
 }
 
+// ── Email verification (our own, Dec 2026) ───────────────────────────────────
+// Replaces Firebase's plain "Verify your email" message (sent from
+// firebaseapp.com, landed in spam). POST /verify/send (Firebase ID token)
+// emails a TrueBeast-branded 6-digit code + a one-tap link from the same Gmail
+// as the ticket emails, and returns a signed ticket. POST /verify/check
+// { ticket, code } marks the account's email verified with the service account.
+// The ticket is HMAC-signed and binds uid + email + expiry; the code is only
+// in the email. Attempts and sends are capped per isolate.
+const VERIFY_TTL = 30 * 60 * 1000;
+const verifyAttempts = new Map(); // ticket nonce -> wrong tries
+const verifySends = new Map();    // uid -> [send times]
+
+const b64u = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const b64uText = (s) => b64u(new TextEncoder().encode(s));
+const fromB64uText = (s) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)));
+
+async function verifyHmac(env, text) {
+    const secret = env.VERIFY_SECRET || env.VIP_STATE_SECRET || env.FIREBASE_SERVICE_ACCOUNT_KEY || '';
+    if (!secret) throw new Error('no secret');
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode('tb-verify:' + secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    return b64u(new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(text))));
+}
+
+const escHtml = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+function verifyEmailHtml(name, code, link) {
+    const BODY = "Inter,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+    const DISPLAY = "'Barlow Condensed','Arial Narrow',Arial,Helvetica,sans-serif";
+    const digits = code.split('').map((d) => `<td style="padding:0 4px"><div style="width:44px;height:56px;line-height:56px;text-align:center;background:#1b1019;border:1px solid #5a3a4f;border-radius:12px;font:700 30px ${BODY};color:#ffffff">${d}</div></td>`).join('');
+    return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark"><meta name="supported-color-schemes" content="dark">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet"></head>
+<body style="margin:0;padding:0;background:#140b12">
+<span style="display:none!important;visibility:hidden;opacity:0;height:0;width:0;overflow:hidden">Your TrueBeast code is ${code}</span>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#140b12"><tr><td align="center">
+  <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px">
+    <tr><td><img src="https://truebeast.io/assets/email/header.jpg" width="600" alt="TrueBeast" style="display:block;width:100%;max-width:600px;height:auto;border:0"></td></tr>
+    <tr><td style="padding:0 20px">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:separate;background:#241520;border:1px solid #3a2433;border-radius:20px">
+        <tr><td style="padding:30px">
+          <h1 style="margin:0 0 12px;font:700 38px/1.05 ${DISPLAY};text-transform:uppercase;color:#ffffff">Confirm your email</h1>
+          <p style="margin:0 0 22px;font:400 15px/1.6 ${BODY};color:#e6d6df">Hey ${escHtml(name || 'there')}! Enter this code on truebeast.io to confirm it's you. Then you can see your merch orders and everything else linked to your account.</p>
+          <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 24px"><tr>${digits}</tr></table>
+          <a href="${escHtml(link)}" style="display:inline-block;padding:14px 26px;background:#fb7c37;border-radius:12px;font:700 15px ${BODY};color:#1a0c08;text-decoration:none">Or confirm with one tap</a>
+          <p style="margin:18px 0 0;font:400 13px/1.6 ${BODY};color:#b9a3b2">The code works for 30 minutes. Didn't make a TrueBeast account? You can ignore this email.</p>
+        </td></tr>
+      </table>
+    </td></tr>
+    <tr><td align="center" style="padding:24px 20px 36px">
+      <p style="margin:0;font:400 13px ${BODY};color:#e6d6df"><a href="https://truebeast.io" style="color:#e6d6df;text-decoration:none">truebeast.io</a></p>
+    </td></tr>
+  </table>
+</td></tr></table></body></html>`;
+}
+
+async function handleVerifySend(request, env, corsHeaders) {
+    const m = /^Bearer (\S{20,4096})$/.exec(request.headers.get('Authorization') || '');
+    if (!m) return jsonResponse({ error: 'Sign in first.' }, 401, corsHeaders);
+    const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${FIREBASE_WEB_KEY}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken: m[1] }),
+    }).catch(() => null);
+    const u = r && r.ok ? (await r.json().catch(() => ({}))).users?.[0] : null;
+    if (!u?.localId || !u.email || u.disabled) return jsonResponse({ error: 'Sign in first.' }, 401, corsHeaders);
+    if (u.emailVerified) return jsonResponse({ verified: true }, 200, corsHeaders);
+
+    const now = Date.now();
+    const sends = (verifySends.get(u.localId) || []).filter((t) => now - t < 15 * 60 * 1000);
+    if (sends.length >= 4) return jsonResponse({ error: 'We already sent a few codes. Check your inbox (and spam), or try again in 15 minutes.' }, 429, corsHeaders);
+    sends.push(now); verifySends.set(u.localId, sends);
+    if (verifySends.size > 5000) verifySends.clear();
+
+    const n = crypto.getRandomValues(new Uint32Array(2));
+    const code = String(n[0] % 1000000).padStart(6, '0');
+    const payload = b64uText(JSON.stringify({ u: u.localId, e: u.email.toLowerCase(), x: now + VERIFY_TTL, n: n[1].toString(36) }));
+    const ticket = `${payload}.${await verifyHmac(env, payload + '|' + code)}`;
+    const link = `https://truebeast.io/verify-email?t=${encodeURIComponent(ticket)}&c=${code}`;
+
+    const res = await fetch(env.APPS_SCRIPT_URL, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, redirect: 'follow',
+        body: JSON.stringify({
+            secret: env.APPS_SCRIPT_SECRET, to: u.email, senderName: 'TrueBeast',
+            subject: `Your TrueBeast code: ${code}`, html: verifyEmailHtml(u.displayName, code, link),
+        }),
+    }).catch(() => null);
+    const out = res ? await res.json().catch(() => ({})) : {};
+    if (!res || !res.ok || out.error) return jsonResponse({ error: 'Couldn\'t send the email right now. Try again in a minute.' }, 502, corsHeaders);
+    return jsonResponse({ sent: true, ticket, email: u.email }, 200, corsHeaders);
+}
+
+async function handleVerifyCheck(request, env, corsHeaders) {
+    let body;
+    try { body = await request.json(); } catch { return jsonResponse({ error: 'Bad request' }, 400, corsHeaders); }
+    const ticket = String(body.ticket || '');
+    const code = String(body.code || '').replace(/\D/g, '');
+    const [payload, sig] = ticket.split('.');
+    let t = null;
+    try { t = JSON.parse(fromB64uText(payload || '')); } catch { /* bad */ }
+    if (!t?.u || !sig) return jsonResponse({ error: 'That link or code isn\'t valid. Send a new code.' }, 400, corsHeaders);
+    if (t.x < Date.now()) return jsonResponse({ error: 'That code has expired. Send a new one.' }, 400, corsHeaders);
+    const tries = verifyAttempts.get(t.n) || 0;
+    if (tries >= 6) return jsonResponse({ error: 'Too many wrong tries. Send a new code.' }, 429, corsHeaders);
+    if (code.length !== 6 || await verifyHmac(env, payload + '|' + code) !== sig) {
+        verifyAttempts.set(t.n, tries + 1);
+        if (verifyAttempts.size > 5000) verifyAttempts.clear();
+        return jsonResponse({ error: 'That code isn\'t right. Check the email and try again.' }, 400, corsHeaders);
+    }
+
+    const token = await getGoogleAccessToken(env);
+    const projectId = env.FIREBASE_PROJECT_ID || 'truebeast-support';
+    if (!token) return jsonResponse({ error: 'Couldn\'t confirm right now. Try again in a minute.' }, 500, corsHeaders);
+    // Only if the account still has the email the code was sent to.
+    const look = await fetch(`https://identitytoolkit.googleapis.com/v1/projects/${projectId}/accounts:lookup`, {
+        method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ localId: [t.u] }),
+    }).then((x) => x.json()).catch(() => ({}));
+    const acct = look.users?.[0];
+    if (!acct || (acct.email || '').toLowerCase() !== t.e) return jsonResponse({ error: 'This code was for a different email. Send a new code.' }, 400, corsHeaders);
+    if (!acct.emailVerified) {
+        const up = await fetch(`https://identitytoolkit.googleapis.com/v1/projects/${projectId}/accounts:update`, {
+            method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ localId: t.u, emailVerified: true }),
+        }).catch(() => null);
+        if (!up || !up.ok) return jsonResponse({ error: 'Couldn\'t confirm right now. Try again in a minute.' }, 500, corsHeaders);
+    }
+    verifyAttempts.delete(t.n);
+    return jsonResponse({ verified: true, email: t.e }, 200, corsHeaders);
+}
+
 export default {
     async fetch(request, env) {
         const origin = request.headers.get('Origin') || '';
@@ -702,6 +834,9 @@ export default {
         if (path === '/vip/callback' && request.method === 'GET') {
             return handleVipCallback(request, env);
         }
+        if (path === '/verify/send' && request.method === 'POST') return handleVerifySend(request, env, corsHeaders);
+        if (path === '/verify/check' && request.method === 'POST') return handleVerifyCheck(request, env, corsHeaders);
+
         if (path === '/vip/recheck' && request.method === 'POST') {
             return handleVipRecheck(request, env);
         }

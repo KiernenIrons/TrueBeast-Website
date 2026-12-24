@@ -40,7 +40,6 @@ import {
   GoogleAuthProvider,
   signInWithPopup,
   sendPasswordResetEmail,
-  sendEmailVerification,
   updateProfile,
   updatePassword,
   verifyBeforeUpdateEmail,
@@ -1098,7 +1097,8 @@ export const FirebaseDB = {
     }
     const cred = await createUserWithEmailAndPassword(_auth, email, password);
     // A verified email lets tickets sent before signing up show on the account.
-    sendEmailVerification(cred.user).catch(() => {});
+    // Our own branded code email (verifyEmail.ts), not Firebase's.
+    import('@/lib/verifyEmail').then((m) => m.sendVerifyCode(cred.user)).catch(() => {});
     return cred;
   },
 
@@ -1179,7 +1179,7 @@ export const FirebaseDB = {
 
   async resendVerification(): Promise<void> {
     _ensureApp();
-    if (_auth?.currentUser) await sendEmailVerification(_auth.currentUser);
+    if (_auth?.currentUser) await (await import('@/lib/verifyEmail')).sendVerifyCode(_auth.currentUser);
   },
 
   /** Profile photo: a small JPEG data URL in userProfiles/{uid}, or null to

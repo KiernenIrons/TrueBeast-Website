@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { FirebaseDB } from '@/lib/firebase';
 import PhotoCropper from '@/pages/account/PhotoCropper';
+import VerifyEmailBox from '@/components/auth/VerifyEmailBox';
 
 // ---------------------------------------------------------------------------
 // Profile & security on the Account page: photo, username, email, password.
@@ -219,27 +220,19 @@ export function EmailCard() {
     }
   };
 
-  const resend = async () => {
-    setStatus(null);
-    try {
-      await FirebaseDB.resendVerification();
-      setStatus({ kind: 'ok', text: `Verification email sent to ${user.email}.` });
-    } catch (err) {
-      setStatus({ kind: 'error', text: authError(err) });
-    }
-  };
-
   return (
     <Card icon={<Mail className="w-4.5 h-4.5" />} title="Email">
       <p className="text-sm text-gray-400 mb-4">
         Current: <span className="text-white font-medium break-all">{user.email}</span>
         {!user.emailVerified && (
           <>
-            {' '}· <span className="text-gray-400">not verified</span>{' '}
-            <button type="button" onClick={resend} className="text-orange-300 hover:text-orange-200 font-semibold">Resend link</button>
+            {' '}· <span className="text-gray-400">not confirmed yet</span>
           </>
         )}
       </p>
+      {!user.emailVerified && (
+        <div className="mb-5"><VerifyEmailBox compact /></div>
+      )}
       {canEdit ? (
         <form onSubmit={submit} className="flex flex-col gap-3">
           <div>

@@ -445,7 +445,7 @@ export default function Account() {
               <>
                 {!user.emailVerified && (
                   <p className="text-sm text-gray-400 mb-4">
-                    Verify your email (check your inbox for the link) to also see tickets you sent before you made an account.
+                    Confirm your email (Security tab) to also see tickets you sent before you made an account.
                   </p>
                 )}
                 <TicketsPanel uid={user.uid} email={user.emailVerified ? user.email : null} />

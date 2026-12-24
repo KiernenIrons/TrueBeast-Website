@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ExternalLink, Loader2, Package, Store, Truck, RefreshCw, MailCheck } from 'lucide-react';
+import { ExternalLink, Loader2, Package, Store, Truck, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { FirebaseDB } from '@/lib/firebase';
+import VerifyEmailBox from '@/components/auth/VerifyEmailBox';
 import { SHOPIFY_CONFIG, formatMoneyExact } from '@/lib/shopify';
 import { useShopPublic } from '@/lib/shopConfig';
 
@@ -126,7 +126,6 @@ export default function OrdersPanel() {
   const [data, setData] = useState<Mine | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [sent, setSent] = useState(false);
 
   const load = async () => {
     if (!user) return;
@@ -175,26 +174,11 @@ export default function OrdersPanel() {
 
   if (data && !data.verified) {
     return (
-      <div className="glass rounded-2xl p-6 sm:p-7 space-y-4">
-        <div>
-          <p className="text-white font-semibold">Verify your email to see your orders</p>
-          <p className="text-gray-400 text-sm mt-1.5 leading-relaxed">
-            Orders are matched to <span className="text-gray-200">{data.email}</span>. Click the link we emailed you, then come back here.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            onClick={async () => { await FirebaseDB.resendVerification().catch(() => {}); setSent(true); }}
-            disabled={sent}
-            className="btn-primary rounded-xl"
-          >
-            <MailCheck className="w-4 h-4" /> {sent ? 'Email sent' : 'Send the link again'}
-          </button>
-          <button onClick={load} disabled={busy} className="btn-secondary rounded-xl">
-            {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />} I've verified it
-          </button>
-        </div>
-      </div>
+      <VerifyEmailBox
+        title="Confirm your email to see your orders"
+        blurb={`Orders are matched to ${data.email}. We'll email you a 6-digit code, so we know the orders are really yours.`}
+        onVerified={load}
+      />
     );
   }
 
