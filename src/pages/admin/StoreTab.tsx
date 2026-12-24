@@ -4,6 +4,7 @@ import {
   Plus, Trash2, Power, Rocket, X, Tag, Copy, Megaphone, ChevronDown, ChevronUp, Sparkles, Heart,
 } from 'lucide-react';
 import SupportersSection from './SupportersSection';
+import DeliveryTimes from './DeliveryTimes';
 import { useAuth } from '@/contexts/AuthContext';
 import { FirebaseDB, type OrderAccount } from '@/lib/firebase';
 import { useCountdown } from '@/components/merch/DropTeaser';
@@ -930,6 +931,7 @@ function OrdersSection({ call, status }: { call: Call; status: Status }) {
             </div>
           )}
       </Card>
+      <DeliveryTimes call={call} />
     </div>
   );
 }

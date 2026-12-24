@@ -1,5 +1,9 @@
 # Beast Bot Changelog
 
+## [2026-12-25] - Estimated delivery dates on orders
+- shop.js: `deliveryEstimate()` = order date + slowest item's making time (`production` by handle, else `defaultProduction`) + the shipping method's days (matched by name in the order's shipping line, else the first method); after shipping, ship date + shipping days, or the carrier's estimate. Settings in shop.json `delivery` (defaults from TapStitch: Special Line 9-14, Express 5-7, T-shirt 1-3, others 4-6), `GET/POST /api/shop/delivery` (perm `merch`).
+- my-orders.js: each order has `estimate { from, to, basis, late }` (null once delivered/cancelled).
+
 ## [2026-12-25] - Supporter codes work with any checkout email
 - supporters.js: codes are no longer limited to the Shopify customer with the account email (PayPal fills checkout with the PayPal email, so a Tier 3 sub paid full price on #1002). New codes use `context: { all: ALL }`; existing ones are opened up on the next sync (`openCode`, `open: true`). Removed the customer lookup/create.
 - The site tags each cart with a signed account tag (`_tb_account` cart attribute, `accountTag`, returned as `tag` by `/me`). New order watcher (`watchOrders`, every 3 min, `st.watch`): a TB-SUB code on an order not tagged with its owner's account (and not that owner's email) = shared, so the owner gets fresh codes and an alert is saved; a subscribed supporter's order (by tag or account email) with covered items but no supporter code = missed discount, saved with the amount to refund. Admin view returns `alerts` (with Shopify order links), `POST /admin/alert-done` clears one.

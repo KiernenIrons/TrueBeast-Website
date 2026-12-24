@@ -4,6 +4,7 @@ import { ArrowLeft, Clock, CreditCard, Loader2, Package, Shirt, Receipt, Refresh
 import PageLayout from '@/components/layout/PageLayout';
 import OrderGate from '@/components/orders/OrderGate';
 import ShipmentView from '@/components/orders/ShipmentView';
+import EstimateBox from '@/components/orders/EstimateBox';
 import { STEPS, day, orderSlug, stage, type Order, type Shipment } from '@/lib/orders';
 
 // /account/orders/:id — "Track this order": status, every parcel with its
@@ -62,6 +63,7 @@ function Tracker({ o, reload }: { o: Order; reload: () => Promise<void> }) {
             ))}
           </div>
         )}
+        {s.step >= 0 && o.estimate && <div className="mt-5"><EstimateBox e={o.estimate} big /></div>}
       </div>
 
       {s.step < 0 ? (

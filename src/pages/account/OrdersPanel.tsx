@@ -4,6 +4,7 @@ import { Clock, Loader2, Package, Receipt, Store, Truck, RefreshCw } from 'lucid
 import { useAuth } from '@/contexts/AuthContext';
 import VerifyEmailBox from '@/components/auth/VerifyEmailBox';
 import { TrackingNumber } from '@/components/orders/ShipmentView';
+import EstimateBox from '@/components/orders/EstimateBox';
 import { STEPS, day, fetchMine, money, orderSlug, stage, type Mine, type Order } from '@/lib/orders';
 
 // Account → Orders: the signed-in buyer's own Shopify orders, from the bot
@@ -43,6 +44,7 @@ function OrderCard({ o }: { o: Order }) {
 
       {s.step >= 0 && (
         <div className="px-5 sm:px-6 pt-4 space-y-2">
+          {o.estimate && <EstimateBox e={o.estimate} />}
           {o.tracking.length ? o.tracking.map((t, i) => <TrackingNumber key={i} t={t} />) : (
             <div className="rounded-xl border border-dashed border-white/15 px-4 py-3 flex items-center gap-3">
               <Clock className="w-5 h-5 text-gray-500 shrink-0" />

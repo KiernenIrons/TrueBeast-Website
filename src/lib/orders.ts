@@ -23,6 +23,21 @@ export interface Order {
   subtotal: number; discounts: number; shipping: number; tax: number; total: number; refunded: number;
   shippingMethod: string; shipTo: string; items: OrderItem[];
   tracking: Tracking[]; shipments?: Shipment[]; paidWith?: string[];
+  /** Estimated delivery window from the bot (null once delivered or cancelled). */
+  estimate?: Estimate | null;
+}
+export interface Estimate { from: string; to: string; basis: 'carrier' | 'shipped' | 'ordered'; late: boolean }
+
+const short = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+/** "Jan 6 – Jan 13" (one date when the carrier gave one). */
+export function estimateRange(e: Estimate) {
+  return e.from.slice(0, 10) === e.to.slice(0, 10) ? short(e.to) : `${short(e.from)} – ${short(e.to)}`;
+}
+export function estimateNote(e: Estimate) {
+  if (e.late) return 'Running a little behind, sorry! It should be with you any day now.';
+  if (e.basis === 'carrier') return 'From the carrier.';
+  if (e.basis === 'shipped') return 'Based on when it shipped.';
+  return 'Includes making your gear and shipping it to you.';
 }
 export interface Mine { verified: boolean; email: string; orders: Order[] }
 
