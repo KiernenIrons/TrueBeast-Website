@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Clock, CreditCard, Loader2, Package, Printer, Receipt, RefreshCw } from 'lucide-react';
+import { ArrowLeft, Clock, CreditCard, Loader2, Package, Shirt, Receipt, RefreshCw } from 'lucide-react';
 import PageLayout from '@/components/layout/PageLayout';
 import OrderGate from '@/components/orders/OrderGate';
 import ShipmentView from '@/components/orders/ShipmentView';
@@ -75,12 +75,12 @@ function Tracker({ o, reload }: { o: Order; reload: () => Promise<void> }) {
         <div className="glass rounded-2xl p-5 sm:p-6 space-y-4">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-xl bg-white/5 grid place-items-center">
-              {s.step === 0 ? <CreditCard className="w-5 h-5 text-violet-300" /> : <Printer className="w-5 h-5 text-orange-300" />}
+              {s.step === 0 ? <CreditCard className="w-5 h-5 text-violet-300" /> : <Shirt className="w-5 h-5 text-orange-300" />}
             </div>
             <div>
               <p className="text-white font-semibold text-lg">Not shipped yet</p>
               <p className="text-gray-400 text-sm">
-                {s.step === 0 ? 'We\'re waiting for the payment to go through. Then your order goes to print.' : 'Your gear is being printed just for you.'}
+                {s.step === 0 ? 'We\'re waiting for the payment to go through. Then we start making your gear.' : 'Your gear is being made just for you.'}
               </p>
             </div>
           </div>

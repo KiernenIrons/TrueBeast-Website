@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Truck, Search, Mail, Receipt, ExternalLink, PackageCheck, Printer, Home, Loader2, Package } from 'lucide-react';
+import { ArrowLeft, Truck, Search, Mail, Receipt, ExternalLink, PackageCheck, Shirt, Home, Loader2, Package } from 'lucide-react';
 import PageLayout from '@/components/layout/PageLayout';
 import { SITE_CONFIG } from '@/config';
 import { DiscordIcon } from '@/components/shared/DiscordIcon';
@@ -11,7 +11,7 @@ import { day, trackNumber, trackingLinks, type TrackResult } from '@/lib/orders'
 
 const STEPS = [
   { icon: <Receipt className="w-5 h-5 text-green-400" />, title: 'Order placed', text: 'Your receipt is in your TrueBeast account.' },
-  { icon: <Printer className="w-5 h-5 text-green-400" />, title: 'Printing', text: 'Your gear is made to order. This takes a few days.' },
+  { icon: <Shirt className="w-5 h-5 text-green-400" />, title: 'Being made', text: 'Your gear is made to order. This takes a few days.' },
   { icon: <Truck className="w-5 h-5 text-green-400" />, title: 'Shipped', text: 'Your tracking number shows up in your account and by email.' },
   { icon: <Home className="w-5 h-5 text-green-400" />, title: 'Delivered', text: 'Time to rep the Beast.' },
 ];

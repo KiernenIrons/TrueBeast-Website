@@ -48,7 +48,7 @@ function OrderCard({ o }: { o: Order }) {
               <Clock className="w-5 h-5 text-gray-500 shrink-0" />
               <div>
                 <p className="text-[11px] uppercase tracking-wider text-gray-500 font-semibold">Tracking number</p>
-                <p className="text-gray-300 text-sm">Not ready yet. {s.step === 0 ? 'Your order goes to print once the payment is through.' : 'Your gear is being printed. The number shows up here when it ships.'}</p>
+                <p className="text-gray-300 text-sm">Not ready yet. {s.step === 0 ? 'We start making your gear once the payment is through.' : 'Your gear is being made just for you. The number shows up here when it ships.'}</p>
               </div>
             </div>
           )}
