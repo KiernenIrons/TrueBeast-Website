@@ -9,7 +9,7 @@
  * up with their address. Shopify doesn't let this app read buyer names or
  * street addresses (protected customer data), so only town + country are shown.
  */
-const { gql, deliveryEstimate } = require('./shop');
+const { gql } = require('./shop');
 const { ordersTaggedFor } = require('./supporters');
 
 const MIN = 60 * 1000;
@@ -117,12 +117,6 @@ function shape(o) {
         })),
         tracking,
         shipments: (o.fulfillments || []).filter(f => f.status !== 'CANCELLED').map(shipment),
-        // Estimated delivery window (making time + shipping time, Admin → Store → Orders → Delivery times).
-        estimate: deliveryEstimate({
-            createdAt: o.createdAt, cancelled: !!o.cancelledAt, shippingMethod: o.shippingLine?.title,
-            handles: (o.lineItems?.nodes || []).map(l => l.product?.handle).filter(Boolean),
-            shipments: (o.fulfillments || []).filter(f => f.status !== 'CANCELLED').map(shipment),
-        }),
         paidWith: (o.paymentGatewayNames || []).filter(g => g && g !== 'manual'),
     };
 }

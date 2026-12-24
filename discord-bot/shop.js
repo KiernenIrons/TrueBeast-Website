@@ -51,69 +51,7 @@ let state = {
     publicationId: '', storefrontToken: '',
     banner: { text: '', endsAt: null },
     drops: {}, // productId → { productId, handle, title, image, price, currency, releaseAt, status, createdAt, releasedAt }
-    delivery: null, // see DELIVERY_DEFAULT
 };
-
-// Delivery estimates for buyers (Account → Orders), from TapStitch's times (Dec 2026): days to make each
-// item, and days in transit per shipping method (matched by name against the order's shipping line).
-// Edited in Admin → Store → Orders → Delivery times.
-const DELIVERY_DEFAULT = {
-    methods: [{ name: 'Special Line', min: 9, max: 14 }, { name: 'Express', min: 5, max: 7 }],
-    production: { 'essential-cotton-t-shirt': [1, 3] }, // handle -> [min, max] days
-    defaultProduction: [4, 6],
-};
-const deliverySettings = () => state.delivery || DELIVERY_DEFAULT;
-const DAY = 24 * 60 * MIN;
-
-/**
- * Estimated delivery window for an order: { from, to, basis: 'carrier'|'shipped'|'ordered', late }.
- * Before it ships: order date + the slowest item's making time + shipping time. After it ships:
- * the carrier's date if it has one, else ship date + shipping time. null when delivered or cancelled.
- */
-function deliveryEstimate({ createdAt, cancelled, shippingMethod, handles, shipments }) {
-    if (cancelled) return null;
-    const live = (shipments || []).filter(s => s && !/CANCEL/i.test(s.status || ''));
-    if (live.length && live.every(s => s.deliveredAt || /DELIVERED/i.test(s.status || ''))) return null;
-    const d = deliverySettings();
-    const title = String(shippingMethod || '').toLowerCase();
-    const m = d.methods.find(x => x.name && title.includes(x.name.toLowerCase())) || d.methods[0] || { min: 9, max: 14 };
-    const carrier = live.map(s => s.estimatedDeliveryAt).filter(Boolean).sort().pop();
-    let from, to, basis;
-    if (carrier) { from = to = new Date(carrier).getTime(); basis = 'carrier'; }
-    else if (live.length) {
-        const shipped = Math.min(...live.map(s => new Date(s.inTransitAt || s.createdAt).getTime()));
-        from = shipped + m.min * DAY; to = shipped + m.max * DAY; basis = 'shipped';
-    } else {
-        const made = (handles || []).map(h => d.production[h] || d.defaultProduction);
-        const pMin = Math.max(0, ...made.map(x => x[0])), pMax = Math.max(0, ...made.map(x => x[1]));
-        const at = new Date(createdAt).getTime();
-        from = at + (pMin + m.min) * DAY; to = at + (pMax + m.max) * DAY; basis = 'ordered';
-    }
-    return { from: new Date(from).toISOString(), to: new Date(to).toISOString(), basis, late: to < Date.now() - DAY };
-}
-
-function saveDelivery(body) {
-    const int = (v, lo, hi) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= lo && n <= hi ? n : null; };
-    const pair = (a, label) => {
-        const lo = int(a?.[0], 0, 120), hi = int(a?.[1], 0, 120);
-        if (lo === null || hi === null || hi < lo) throw Object.assign(new Error(`${label}: enter whole days, with the second number at least the first.`), { status: 400 });
-        return [lo, hi];
-    };
-    const methods = (Array.isArray(body.methods) ? body.methods : []).slice(0, 20).map(x => {
-        const name = String(x?.name || '').trim().slice(0, 60);
-        if (!name) throw Object.assign(new Error('Every shipping method needs a name.'), { status: 400 });
-        const [min, max] = pair([x.min, x.max], name);
-        return { name, min, max };
-    });
-    if (!methods.length) throw Object.assign(new Error('Add at least one shipping method.'), { status: 400 });
-    const production = {};
-    for (const [h, a] of Object.entries(body.production || {}).slice(0, 200)) {
-        if (!/^[a-z0-9-]{1,120}$/.test(h) || a === null) continue;
-        production[h] = pair(a, h);
-    }
-    state.delivery = { methods, production, defaultProduction: pair(body.defaultProduction, 'Default making time') };
-    return state.delivery;
-}
 let token = { value: '', expiresAt: 0, scopes: [] };
 let lastError = '';
 
@@ -817,12 +755,6 @@ async function handleShopHttp(req, res, url) {
         }
 
         if (p === '/orders' && req.method === 'GET') return send(res, 200, await listOrders());
-        if (p === '/delivery' && req.method === 'GET') return send(res, 200, deliverySettings());
-        if (p === '/delivery' && req.method === 'POST') {
-            try { saveDelivery(body); } catch (e) { if (e.status) return send(res, e.status, { error: e.message }); throw e; }
-            await saveState();
-            return send(res, 200, deliverySettings());
-        }
 
         return send(res, 404, { error: 'Not found' });
     } catch (e) {
@@ -848,5 +780,5 @@ async function startShop() {
 }
 
 // gql / whoIs / userErrors are shared with supporters.js (supporter discount codes).
-module.exports = { isShopPath, handleShopHttp, startShop, gql, whoIs, userErrors, isConnected, scopesGranted: () => token.scopes, deliveryEstimate,
+module.exports = { isShopPath, handleShopHttp, startShop, gql, whoIs, userErrors, isConnected, scopesGranted: () => token.scopes,
     adminUrl: () => (creds().shop ? `https://admin.shopify.com/store/${creds().shop.replace(/\.myshopify\.com$/, '')}` : null) };
