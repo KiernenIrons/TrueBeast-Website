@@ -1,3 +1,4 @@
+import ArrivesBy from '@/components/merch/ArrivesBy';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { X, Minus, Plus, ShoppingBag, Lock, Loader2, ShieldCheck, Twitch, Tag } from 'lucide-react';
@@ -402,6 +403,7 @@ function CartDrawer() {
               </p>
             )}
             <p className="text-gray-500 text-xs">Shipping and taxes are calculated at checkout.</p>
+            <ArrivesBy handles={lines.map((l) => l.productHandle)} compact />
             <CartSupporterNote lines={lines} onNavigate={closeCart} />
             <a
               href={cart.checkoutUrl}

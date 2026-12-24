@@ -24,11 +24,19 @@ export interface ShopDrop {
   hidden?: boolean;
 }
 
+export interface DeliverySettings {
+  methods: { name: string; min: number; max: number }[];
+  production: Record<string, [number, number]>;
+  defaultProduction: [number, number];
+}
+
 export interface ShopPublic {
   storeDomain: string;
   storefrontToken: string;
   banner: { text: string; endsAt: string | null } | null;
   drops: ShopDrop[];
+  /** Making + shipping days (discord-bot/shop.js DELIVERY_DEFAULT, Admin → Store → Orders → Delivery times). */
+  delivery?: DeliverySettings;
   /** Link to the Discord message with the Notify me (Drops role) button. */
 }
 

@@ -3,6 +3,7 @@
 ## [2026-12-25] - Estimated delivery dates on orders
 - shop.js: `deliveryEstimate()` = order date + slowest item's making time (`production` by handle, else `defaultProduction`) + the shipping method's days (matched by name in the order's shipping line, else the first method); after shipping, ship date + shipping days, or the carrier's estimate. Settings in shop.json `delivery` (defaults from TapStitch: Special Line 9-14, Express 5-7, T-shirt 1-3, others 4-6), `GET/POST /api/shop/delivery` (perm `merch`).
 - my-orders.js: each order has `estimate { from, to, basis, late }` (null once delivered/cancelled).
+- The delivery settings are also in the public mirror (`siteSettings/shop` → `delivery`), so product pages and the cart show "Order today, arrives about …".
 
 ## [2026-12-25] - Supporter codes work with any checkout email
 - supporters.js: codes are no longer limited to the Shopify customer with the account email (PayPal fills checkout with the PayPal email, so a Tier 3 sub paid full price on #1002). New codes use `context: { all: ALL }`; existing ones are opened up on the next sync (`openCode`, `open: true`). Removed the customer lookup/create.

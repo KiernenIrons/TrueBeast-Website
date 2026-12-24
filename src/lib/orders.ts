@@ -33,10 +33,14 @@ const short = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day
 export function estimateRange(e: Estimate) {
   return e.from.slice(0, 10) === e.to.slice(0, 10) ? short(e.to) : `${short(e.from)} – ${short(e.to)}`;
 }
-export function estimateNote(e: Estimate) {
+export function estimateNote(e: Estimate, orderedAt?: string) {
   if (e.late) return 'Running a little behind, sorry! It should be with you any day now.';
   if (e.basis === 'carrier') return 'From the carrier.';
   if (e.basis === 'shipped') return 'Based on when it shipped.';
+  if (orderedAt) {
+    const d = (iso: string) => Math.round((new Date(iso).getTime() - new Date(orderedAt).getTime()) / 86_400_000);
+    return `${d(e.from)}–${d(e.to)} days from your order, making your gear and shipping it included.`;
+  }
   return 'Includes making your gear and shipping it to you.';
 }
 export interface Mine { verified: boolean; email: string; orders: Order[] }
