@@ -559,6 +559,7 @@ async function listOrders() {
             totalPriceSet { shopMoney { amount currencyCode } }
             subtotalLineItemsQuantity
             lineItems(first: 5) { nodes { title quantity variantTitle } }
+            fulfillments(first: 5) { status trackingInfo(first: 3) { company number url } }
         } }
     }`, { q: `created_at:>=${since}` });
     const orders = d.orders.nodes.map(o => ({
@@ -566,6 +567,8 @@ async function listOrders() {
         payment: o.displayFinancialStatus, fulfillment: o.displayFulfillmentStatus,
         total: o.totalPriceSet?.shopMoney, items: o.subtotalLineItemsQuantity,
         lines: o.lineItems.nodes.map(l => `${l.quantity} × ${l.title}${l.variantTitle ? ` (${l.variantTitle})` : ''}`),
+        tracking: (o.fulfillments || []).filter(f => f.status !== 'CANCELLED').flatMap(f => f.trackingInfo || [])
+            .filter(t => t.number || t.url).map(t => ({ company: t.company || '', number: t.number || '', url: t.url || '' })),
     }));
     const paid = orders.filter(o => !o.cancelled && /PAID|PARTIALLY_REFUNDED/.test(o.payment || ''));
     const revenue = {};
@@ -755,6 +758,11 @@ async function handleShopHttp(req, res, url) {
         }
 
         if (p === '/orders' && req.method === 'GET') return send(res, 200, await listOrders());
+        if (p === '/orders/view' && req.method === 'GET') {
+            // Required here, not at the top: my-orders.js requires this file.
+            const view = await require('./my-orders').orderView(url.searchParams.get('n'));
+            return view ? send(res, 200, view) : send(res, 404, { error: 'No order with that number.' });
+        }
 
         return send(res, 404, { error: 'Not found' });
     } catch (e) {

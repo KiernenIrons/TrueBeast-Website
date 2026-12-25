@@ -14,7 +14,7 @@
       "https://www.twitch.tv/realtruebeast"
     ]
   },
-  "noindex": ["d", "account", "my-tickets", "ticket", "merch/track", "verify-email", "reset-password", "account/*", "admin", "overlay", "rec", "meet/*", "games/puzzles/*", "cards/u/*"],
+  "noindex": ["d", "account", "my-tickets", "ticket", "merch/track", "verify-email", "reset-password", "account/*", "admin", "admin/*", "overlay", "rec", "meet/*", "games/puzzles/*", "cards/u/*"],
   "noindexExcept": ["games/puzzles/new", "games/puzzles/groups"],
   "pages": {
     "": {

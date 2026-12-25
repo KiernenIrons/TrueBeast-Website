@@ -4,14 +4,16 @@ import { Clock, Loader2, Package, Receipt, Store, Truck, RefreshCw } from 'lucid
 import { useAuth } from '@/contexts/AuthContext';
 import VerifyEmailBox from '@/components/auth/VerifyEmailBox';
 import { TrackingNumber } from '@/components/orders/ShipmentView';
+import { useOrderBase } from '@/components/orders/OrderBase';
 import { STEPS, day, fetchMine, money, orderSlug, stage, type Mine, type Order } from '@/lib/orders';
 
 // Account → Orders: the signed-in buyer's own Shopify orders, from the bot
 // (discord-bot/my-orders.js), matched by their verified account email. Each
 // order links to its tracking page and receipt, both on truebeast.io.
 
-function OrderCard({ o }: { o: Order }) {
+export function OrderCard({ o }: { o: Order }) {
   const s = stage(o);
+  const { base } = useOrderBase();
   const count = o.items.reduce((n, i) => n + i.quantity, 0);
   return (
     <div className="glass rounded-2xl overflow-hidden">
@@ -56,8 +58,8 @@ function OrderCard({ o }: { o: Order }) {
       )}
 
       <div className="px-5 sm:px-6 pt-4 flex flex-wrap gap-2">
-        {s.step >= 0 && <Link to={`/account/orders/${orderSlug(o)}`} className="btn-primary rounded-xl"><Truck className="w-4 h-4" /> Track this order</Link>}
-        <Link to={`/account/orders/${orderSlug(o)}/receipt`} className="btn-secondary rounded-xl"><Receipt className="w-4 h-4" /> Receipt</Link>
+        {s.step >= 0 && <Link to={`${base}/${orderSlug(o)}`} className="btn-primary rounded-xl"><Truck className="w-4 h-4" /> Track this order</Link>}
+        <Link to={`${base}/${orderSlug(o)}/receipt`} className="btn-secondary rounded-xl"><Receipt className="w-4 h-4" /> Receipt</Link>
       </div>
 
       <ul className="px-5 sm:px-6 py-3 divide-y divide-white/5">

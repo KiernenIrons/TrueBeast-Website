@@ -4,21 +4,27 @@ import { ArrowLeft, Clock, CreditCard, Loader2, Package, Shirt, Receipt, Refresh
 import PageLayout from '@/components/layout/PageLayout';
 import OrderGate from '@/components/orders/OrderGate';
 import ShipmentView from '@/components/orders/ShipmentView';
+import { ACCOUNT_BASE, ADMIN_BASE, OrderBase, useOrderBase } from '@/components/orders/OrderBase';
+import { OrderCard } from '@/pages/account/OrdersPanel';
 import { STEPS, day, orderSlug, stage, type Order, type Shipment } from '@/lib/orders';
 
 // /account/orders/:id — "Track this order": status, every parcel with its
-// tracking number and carrier updates, all on truebeast.io.
-export default function OrderTrack() {
+// tracking number and carrier updates, all on truebeast.io. Also served at
+// /admin/orders/:id (admin = true): any order, as its buyer sees it.
+export default function OrderTrack({ admin = false }: { admin?: boolean }) {
   const { id = '' } = useParams();
+  const base = admin ? ADMIN_BASE : ACCOUNT_BASE;
   return (
+    <OrderBase.Provider value={base}>
     <PageLayout title={`Track order #${id} | TrueBeast`} description="Where your TrueBeast merch order is right now.">
       <section className="max-w-3xl mx-auto px-5 sm:px-8 py-10 sm:py-14">
-        <Link to="/account#orders" className="inline-flex items-center gap-2 text-sm text-gray-400 hover:text-white mb-6">
-          <ArrowLeft className="w-4 h-4" /> My orders
+        <Link to={base.back} className="inline-flex items-center gap-2 text-sm text-gray-400 hover:text-white mb-6">
+          <ArrowLeft className="w-4 h-4" /> {base.backLabel}
         </Link>
         <OrderGate slug={id}>{(o, reload) => <Tracker o={o} reload={reload} />}</OrderGate>
       </section>
     </PageLayout>
+    </OrderBase.Provider>
   );
 }
 
@@ -31,6 +37,7 @@ function Tracker({ o, reload }: { o: Order; reload: () => Promise<void> }) {
     : o.tracking.length ? [{ status: o.delivery || '', createdAt: o.createdAt, inTransitAt: null, deliveredAt: null, estimatedDeliveryAt: null, tracking: o.tracking, events: [] }]
       : [];
   const count = o.items.reduce((n, i) => n + i.quantity, 0);
+  const { base, admin } = useOrderBase();
 
   const refresh = async () => {
     setBusy(true);
@@ -41,6 +48,11 @@ function Tracker({ o, reload }: { o: Order; reload: () => Promise<void> }) {
 
   return (
     <div className="space-y-5">
+      {admin && <>
+        <p className="text-xs uppercase tracking-wider text-gray-500 font-semibold -mb-2">Their Account → Orders card</p>
+        <OrderCard o={o} />
+        <p className="text-xs uppercase tracking-wider text-gray-500 font-semibold -mb-2 pt-3">Their Track this order page</p>
+      </>}
       <div className="glass rounded-2xl p-5 sm:p-6">
         <div className="flex flex-wrap items-start gap-3">
           <div className="flex-1 min-w-0">
@@ -116,7 +128,7 @@ function Tracker({ o, reload }: { o: Order; reload: () => Promise<void> }) {
         <button onClick={refresh} disabled={busy} className="btn-secondary rounded-xl">
           {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />} Check for updates
         </button>
-        <Link to={`/account/orders/${orderSlug(o)}/receipt`} className="btn-secondary rounded-xl"><Receipt className="w-4 h-4" /> Receipt</Link>
+        <Link to={`${base}/${orderSlug(o)}/receipt`} className="btn-secondary rounded-xl"><Receipt className="w-4 h-4" /> Receipt</Link>
         <span className="text-xs text-gray-500 ml-1">Checked {checked.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span>
       </div>
     </div>

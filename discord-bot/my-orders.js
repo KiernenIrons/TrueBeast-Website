@@ -10,7 +10,7 @@
  * street addresses (protected customer data), so only town + country are shown.
  */
 const { gql } = require('./shop');
-const { ordersTaggedFor } = require('./supporters');
+const { ordersTaggedFor, orderOwner } = require('./supporters');
 
 const MIN = 60 * 1000;
 const FIREBASE_API_KEY = process.env.FIREBASE_API_KEY;
@@ -187,6 +187,23 @@ async function trackByNumber(raw) {
     return null;
 }
 
+// One order exactly as its buyer sees it, for Admin → Store → Orders → Customer view (the shop
+// route checks the admin has Store access). Plus who it belongs to, so Kiernen can see whether it
+// shows up in anyone's Account → Orders.
+async function orderView(num) {
+    const n = String(num || "").replace(/\D/g, "").slice(0, 12);
+    if (!n) return null;
+    const d = await gql(ORDERS_Q, { q: `name:#${n}` });
+    const o = d.orders.nodes.find(x => x.name.replace(/^#/, "") === n);
+    if (!o) return null;
+    const { adminUrl } = require('./shop');
+    const base = adminUrl();
+    return {
+        order: shape(o), email: (o.email || "").toLowerCase(), tagged: orderOwner(o.id),
+        shopifyUrl: base ? `${base}/orders/${o.id.split("/").pop()}` : null,
+    };
+}
+
 async function handleOrdersHttp(req, res, url) {
     const ip = req.headers['fly-client-ip'] || req.socket.remoteAddress;
     if (tooMany(ip, 30)) return send(res, 429, { error: 'Too many requests. Wait a minute and try again.' });
@@ -210,4 +227,4 @@ async function handleOrdersHttp(req, res, url) {
     }
 }
 
-module.exports = { isOrdersPath, handleOrdersHttp };
+module.exports = { isOrdersPath, handleOrdersHttp, orderView };

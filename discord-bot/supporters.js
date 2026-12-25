@@ -439,6 +439,14 @@ async function watchOrders() {
 /** Order IDs tagged with this account at checkout (for Account → Orders when the checkout email differs). */
 const ordersTaggedFor = uid => Object.entries(st.orderOwners).filter(([, u]) => u === uid).map(([id]) => id);
 
+/** The account an order was tagged with at checkout, for Admin → Store → Orders → Customer view. */
+function orderOwner(orderId) {
+    const uid = st.orderOwners[orderId];
+    if (!uid) return null;
+    const u = st.users[uid];
+    return { uid, email: u?.email || "", twitch: u?.twitchLogin || "" };
+}
+
 // ── What each side sees ──────────────────────────────────────────────────────
 async function meView(who) {
     const u = st.users[who.uid];
@@ -693,4 +701,4 @@ async function startSupporters() {
     console.log(`[Supporters] ready (${broadcasterReady() ? `Twitch channel ${st.twitch.broadcasterLogin}` : 'Twitch not connected'}, ${Object.keys(st.users).length} supporters)`);
 }
 
-module.exports = { isSupportersPath, handleSupportersHttp, startSupporters, ordersTaggedFor };
+module.exports = { isSupportersPath, handleSupportersHttp, startSupporters, ordersTaggedFor, orderOwner };

@@ -1,5 +1,9 @@
 # Beast Bot Changelog
 
+## [2026-12-25] - Customer view of any order for admins
+- my-orders.js: `orderView(num)` returns one order shaped exactly like `/api/orders/mine` gives it to the buyer, plus the order email, the account it was tagged with at checkout (`orderOwner` from supporters.js) and its Shopify link. Served as `GET /api/shop/orders/view?n=` (shop.js, Store access required; my-orders is required inside the route because it requires shop.js).
+- shop.js: `/api/shop/orders` now includes each order's tracking numbers.
+
 ## [2026-12-25] - Removed our own delivery estimates
 - Took out `deliveryEstimate` / Delivery times (shop.js, my-orders.js) and the public `delivery` mirror again: Kiernen doesn't want dates the site makes up, since TapStitch's times can change without him seeing. Only the carrier's own estimate (Shopify fulfillment `estimatedDeliveryAt`) still shows, once an order ships.
 

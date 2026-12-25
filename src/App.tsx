@@ -104,6 +104,8 @@ export default function App() {
         <Route path="/account" element={<Account />} />
         <Route path="/account/orders/:id" element={<OrderTrack />} />
         <Route path="/account/orders/:id/receipt" element={<OrderReceipt />} />
+        <Route path="/admin/orders/:id" element={<OrderTrack admin />} />
+        <Route path="/admin/orders/:id/receipt" element={<OrderReceipt admin />} />
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/schedule" element={<Schedule />} />
         <Route path="/cards" element={<CardsLeaderboard />} />

@@ -2,6 +2,7 @@ import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Printer, Truck } from 'lucide-react';
 import PageLayout from '@/components/layout/PageLayout';
 import OrderGate from '@/components/orders/OrderGate';
+import { ACCOUNT_BASE, ADMIN_BASE, OrderBase, useOrderBase } from '@/components/orders/OrderBase';
 import { day, money, orderSlug, type Mine, type Order } from '@/lib/orders';
 
 // /account/orders/:id/receipt — the receipt on our own site, laid out like
@@ -23,15 +24,17 @@ const PAYMENT: Record<string, string> = {
 const GATEWAY: Record<string, string> = { shopify_payments: 'Card', paypal: 'PayPal', 'shop_pay': 'Shop Pay' };
 const gateway = (g: string) => GATEWAY[g.toLowerCase()] || g.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
-export default function OrderReceipt() {
+export default function OrderReceipt({ admin = false }: { admin?: boolean }) {
   const { id = '' } = useParams();
   return (
+    <OrderBase.Provider value={admin ? ADMIN_BASE : ACCOUNT_BASE}>
     <PageLayout title={`Receipt for order #${id} | TrueBeast`} description="Your TrueBeast merch receipt.">
       <style>{PRINT_CSS}</style>
       <section className="max-w-3xl mx-auto px-5 sm:px-8 py-10 sm:py-14">
         <OrderGate slug={id}>{(o, _r, data) => <Receipt o={o} data={data} />}</OrderGate>
       </section>
     </PageLayout>
+    </OrderBase.Provider>
   );
 }
 
@@ -39,14 +42,15 @@ function Receipt({ o, data }: { o: Order; data: Mine }) {
   const ink = 'text-[#160d18]';
   const soft = 'text-[#6b5866]';
   const line = 'border-[#e8dde3]';
+  const { base, back, backLabel } = useOrderBase();
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-        <Link to="/account#orders" className="inline-flex items-center gap-2 text-sm text-gray-400 hover:text-white">
-          <ArrowLeft className="w-4 h-4" /> My orders
+        <Link to={back} className="inline-flex items-center gap-2 text-sm text-gray-400 hover:text-white">
+          <ArrowLeft className="w-4 h-4" /> {backLabel}
         </Link>
         <div className="flex flex-wrap gap-2">
-          <Link to={`/account/orders/${orderSlug(o)}`} className="btn-secondary rounded-xl"><Truck className="w-4 h-4" /> Track this order</Link>
+          <Link to={`${base}/${orderSlug(o)}`} className="btn-secondary rounded-xl"><Truck className="w-4 h-4" /> Track this order</Link>
           <button onClick={() => window.print()} className="btn-primary rounded-xl"><Printer className="w-4 h-4" /> Print or save as PDF</button>
         </div>
       </div>

@@ -42,6 +42,23 @@ export async function fetchMine(user: User, fresh = false): Promise<Mine> {
   return j as Mine;
 }
 
+/** What Admin → Store → Orders → Customer view gets: the order as its buyer sees it, plus who it belongs to. */
+export interface AdminOrderView {
+  order: Order; email: string; shopifyUrl: string | null;
+  /** The TrueBeast account the cart was tagged with at checkout (signed in), if any. */
+  tagged: { uid: string; email: string; twitch: string } | null;
+}
+const SHOP_API = ORDERS_API.replace(/\/api\/orders$/, '/api/shop');
+
+/** Any order by number, for admins with Store access (the bot checks). */
+export async function fetchAsAdmin(user: User, slug: string): Promise<AdminOrderView> {
+  const token = await user.getIdToken();
+  const r = await fetch(`${SHOP_API}/orders/view?n=${encodeURIComponent(slug)}`, { headers: { Authorization: `Bearer ${token}` } });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'Couldn\'t load that order right now.');
+  return j as AdminOrderView;
+}
+
 export async function trackNumber(n: string): Promise<TrackResult> {
   const r = await fetch(`${ORDERS_API}/track?n=${encodeURIComponent(n)}`);
   const j = await r.json().catch(() => ({}));

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   RefreshCw, ExternalLink, Loader2, AlertTriangle, CheckCircle2, Package, Clock, Percent, Receipt, Settings2,
-  Plus, Trash2, Power, Rocket, X, Tag, Copy, Megaphone, ChevronDown, ChevronUp, Sparkles, Heart,
+  Plus, Trash2, Power, Rocket, X, Tag, Copy, Megaphone, ChevronDown, ChevronUp, Sparkles, Heart, Eye, Truck,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import SupportersSection from './SupportersSection';
 import { useAuth } from '@/contexts/AuthContext';
 import { FirebaseDB, type OrderAccount } from '@/lib/firebase';
@@ -40,6 +41,7 @@ interface Discount {
 interface Order {
   id: string; name: string; createdAt: string; cancelled: boolean; payment: string; fulfillment: string;
   total: { amount: string; currencyCode: string } | null; items: number; lines: string[]; email?: string;
+  tracking?: { company: string; number: string; url: string }[];
 }
 
 // ---------------------------------------------------------------------------
@@ -105,7 +107,8 @@ const label = 'block text-xs font-semibold text-gray-400 mb-1.5';
 // Tab
 // ---------------------------------------------------------------------------
 
-type Section = 'products' | 'drops' | 'discounts' | 'supporters' | 'orders' | 'setup';
+const SECTIONS = ['products', 'drops', 'discounts', 'supporters', 'orders', 'setup'] as const;
+type Section = typeof SECTIONS[number];
 
 export default function StoreTab() {
   const { user } = useAuth();
@@ -113,7 +116,13 @@ export default function StoreTab() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   // Coming back from connecting Twitch lands on Supporters.
-  const [section, setSection] = useState<Section>(() => (new URLSearchParams(window.location.search).has('twitch') ? 'supporters' : 'products'));
+  // ?section=orders opens a section (the customer view pages link back that way).
+  const [section, setSection] = useState<Section>(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (q.has('twitch')) return 'supporters';
+    const s = q.get('section') as Section | null;
+    return s && SECTIONS.includes(s) ? s : 'products';
+  });
 
   const call = useCallback(async <T,>(path: string, init: RequestInit = {}): Promise<T> => {
     const token = await user?.getIdToken();
@@ -916,8 +925,8 @@ function OrdersSection({ call, status }: { call: Call; status: Status }) {
           : (
             <div className="flex flex-col">
               {data.orders.map((o) => (
-                <a key={o.id} href={status.adminUrl ? `${status.adminUrl}/orders/${numericId(o.id)}` : undefined} target="_blank" rel="noopener noreferrer"
-                  className="flex flex-wrap items-center gap-x-5 gap-y-1 py-3 border-b border-white/10 last:border-0 hover:bg-white/5 rounded-lg px-2 -mx-2">
+                <div key={o.id} className="py-3 border-b border-white/10 last:border-0 px-2 -mx-2">
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
                   <span className="font-mono text-white font-semibold w-16">{o.name}</span>
                   <Buyer email={o.email} account={o.email ? accounts?.[o.email] : undefined} loading={!accounts && !!o.email} />
                   <span className="text-sm text-gray-300 flex-1 min-w-[12rem] truncate">{o.lines.join(', ')}</span>
@@ -925,7 +934,32 @@ function OrdersSection({ call, status }: { call: Call; status: Status }) {
                   <Pill tone={o.cancelled ? 'bad' : o.payment === 'PAID' ? 'good' : 'muted'}>{o.cancelled ? 'Cancelled' : PAYMENT[o.payment] ?? o.payment}</Pill>
                   {!o.cancelled && <Pill tone={o.fulfillment === 'FULFILLED' ? 'good' : 'warn'}>{FULFIL[o.fulfillment] ?? o.fulfillment}</Pill>}
                   <span className="text-white font-semibold tabular-nums w-24 text-right">{o.total ? money(o.total.amount, o.total.currencyCode) : ''}</span>
-                </a>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 mt-2 sm:pl-[5.25rem]">
+                  <span className="text-xs text-gray-400 inline-flex items-center gap-1.5 mr-auto min-w-0">
+                    <Truck className="w-3.5 h-3.5 shrink-0" />
+                    {o.tracking?.length
+                      ? o.tracking.map((t, i) => (
+                        <span key={i} className="inline-flex items-center gap-1">
+                          {t.company && <span className="text-gray-500">{t.company}</span>}
+                          <span className="font-mono text-gray-200 select-all">{t.number || 'No number'}</span>
+                          {t.number && <button type="button" title="Copy tracking number" onClick={() => navigator.clipboard?.writeText(t.number)} className="text-gray-500 hover:text-white"><Copy className="w-3.5 h-3.5" /></button>}
+                        </span>))
+                      : o.cancelled ? 'Cancelled' : 'No tracking number yet'}
+                  </span>
+                  <Link to={`/admin/orders/${o.name.replace(/^#/, '')}`} className="text-xs font-semibold text-violet-200 hover:text-white inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-violet-500/15 border border-violet-400/30">
+                    <Eye className="w-3.5 h-3.5" /> Customer view
+                  </Link>
+                  <Link to={`/admin/orders/${o.name.replace(/^#/, '')}/receipt`} className="text-xs font-semibold text-gray-300 hover:text-white inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/5 border border-white/10">
+                    <Receipt className="w-3.5 h-3.5" /> Receipt
+                  </Link>
+                  {status.adminUrl && (
+                    <a href={`${status.adminUrl}/orders/${numericId(o.id)}`} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-gray-300 hover:text-white inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/5 border border-white/10">
+                      Shopify <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  )}
+                </div>
+                </div>
               ))}
             </div>
           )}
