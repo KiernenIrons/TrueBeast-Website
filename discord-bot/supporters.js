@@ -69,6 +69,7 @@ let st = {
     // Order watcher (watchOrders): what it has looked at, and what it found for Admin.
     watch: { since: '', seen: {} },  // seen: orderId -> checked at (ms)
     orderOwners: {},                 // orderId -> uid, for orders tagged with an account
+    orderLinks: {},                  // orderId -> { email, by, at }: linked by an admin (Customer view), not by a checkout tag
     alerts: [],                      // { id, kind: 'missed'|'shared', orderId, order, at, ... }
 };
 
@@ -79,6 +80,7 @@ async function load() {
     st.claims = st.claims || {};
     st.watch = st.watch || { since: '', seen: {} };
     st.orderOwners = st.orderOwners || {};
+    st.orderLinks = st.orderLinks || {};
     st.alerts = st.alerts || [];
     let added = false;
     for (const [uid, u] of Object.entries(st.users)) {
@@ -444,7 +446,26 @@ function orderOwner(orderId) {
     const uid = st.orderOwners[orderId];
     if (!uid) return null;
     const u = st.users[uid];
-    return { uid, email: u?.email || "", twitch: u?.twitchLogin || "" };
+    const link = st.orderLinks[orderId];
+    return { uid, email: u?.email || link?.email || "", twitch: u?.twitchLogin || "", manual: !!link };
+}
+
+/**
+ * Admin → Store → Orders → Customer view: put an order in an account's Account → Orders by hand
+ * (bought signed out, or before checkouts were tagged, with an email that isn't on the account).
+ * uid null takes a hand-made link off again; checkout tags can't be removed.
+ */
+async function linkOrder(orderId, uid, email, by) {
+    if (uid) {
+        st.orderOwners[orderId] = uid;
+        st.orderLinks[orderId] = { email: String(email || "").toLowerCase().slice(0, 200), by, at: Date.now() };
+    } else {
+        if (!st.orderLinks[orderId]) throw new Error("That order was tagged at checkout, so it stays with that account.");
+        delete st.orderOwners[orderId];
+        delete st.orderLinks[orderId];
+    }
+    await save();
+    return orderOwner(orderId);
 }
 
 // ── What each side sees ──────────────────────────────────────────────────────
@@ -701,4 +722,4 @@ async function startSupporters() {
     console.log(`[Supporters] ready (${broadcasterReady() ? `Twitch channel ${st.twitch.broadcasterLogin}` : 'Twitch not connected'}, ${Object.keys(st.users).length} supporters)`);
 }
 
-module.exports = { isSupportersPath, handleSupportersHttp, startSupporters, ordersTaggedFor, orderOwner };
+module.exports = { isSupportersPath, handleSupportersHttp, startSupporters, ordersTaggedFor, orderOwner, linkOrder };

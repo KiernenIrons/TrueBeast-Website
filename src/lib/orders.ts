@@ -46,7 +46,7 @@ export async function fetchMine(user: User, fresh = false): Promise<Mine> {
 export interface AdminOrderView {
   order: Order; email: string; shopifyUrl: string | null;
   /** The TrueBeast account the cart was tagged with at checkout (signed in), if any. */
-  tagged: { uid: string; email: string; twitch: string } | null;
+  tagged: { uid: string; email: string; twitch: string; manual?: boolean } | null;
 }
 const SHOP_API = ORDERS_API.replace(/\/api\/orders$/, '/api/shop');
 
@@ -56,6 +56,19 @@ export async function fetchAsAdmin(user: User, slug: string): Promise<AdminOrder
   const r = await fetch(`${SHOP_API}/orders/view?n=${encodeURIComponent(slug)}`, { headers: { Authorization: `Bearer ${token}` } });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || 'Couldn\'t load that order right now.');
+  return j as AdminOrderView;
+}
+
+/** Put an order in an account's Account → Orders (uid), or take a hand-made link off (null). */
+export async function linkOrder(user: User, slug: string, uid: string | null, email = ''): Promise<AdminOrderView> {
+  const token = await user.getIdToken();
+  const r = await fetch(`${SHOP_API}/orders/link`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ n: slug, uid, email }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'Couldn\'t change that right now.');
+  cached = null;
   return j as AdminOrderView;
 }
 

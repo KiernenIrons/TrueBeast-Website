@@ -763,6 +763,16 @@ async function handleShopHttp(req, res, url) {
             const view = await require('./my-orders').orderView(url.searchParams.get('n'));
             return view ? send(res, 200, view) : send(res, 404, { error: 'No order with that number.' });
         }
+        if (p === '/orders/link' && req.method === 'POST') {
+            // Link an order to a TrueBeast account (uid from the email worker's account lookup), or unlink.
+            const uid = body.uid === null ? null : String(body.uid || '');
+            if (uid !== null && !/^[A-Za-z0-9]{10,64}$/.test(uid)) return send(res, 400, { error: 'Pick an account first.' });
+            const view = await require('./my-orders').orderView(body.n);
+            if (!view) return send(res, 404, { error: 'No order with that number.' });
+            const tagged = await require('./supporters').linkOrder(`gid://shopify/Order/${view.order.id}`, uid, body.email, who.email);
+            require('./my-orders').forgetCache();
+            return send(res, 200, { ...view, tagged });
+        }
 
         return send(res, 404, { error: 'Not found' });
     } catch (e) {

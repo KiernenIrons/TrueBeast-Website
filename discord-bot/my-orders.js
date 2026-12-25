@@ -227,4 +227,4 @@ async function handleOrdersHttp(req, res, url) {
     }
 }
 
-module.exports = { isOrdersPath, handleOrdersHttp, orderView };
+module.exports = { isOrdersPath, handleOrdersHttp, orderView, forgetCache: () => cache.clear() };

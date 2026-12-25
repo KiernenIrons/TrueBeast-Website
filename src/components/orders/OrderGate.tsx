@@ -72,7 +72,7 @@ export default function OrderGate({ slug, children }: { slug: string; children: 
     </>);
   }
   return <>
-    {view && <AdminOrderPanel view={view} />}
+    {view && <AdminOrderPanel view={view} onChange={(v) => { setView(v); setData({ verified: true, email: v.email, orders: [v.order] }); }} />}
     {children(order, () => load(true), data!)}
   </>;
 }

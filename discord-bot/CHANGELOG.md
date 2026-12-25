@@ -3,6 +3,7 @@
 ## [2026-12-25] - Customer view of any order for admins
 - my-orders.js: `orderView(num)` returns one order shaped exactly like `/api/orders/mine` gives it to the buyer, plus the order email, the account it was tagged with at checkout (`orderOwner` from supporters.js) and its Shopify link. Served as `GET /api/shop/orders/view?n=` (shop.js, Store access required; my-orders is required inside the route because it requires shop.js).
 - shop.js: `/api/shop/orders` now includes each order's tracking numbers.
+- Link to an account: `POST /api/shop/orders/link {n, uid|null, email}` puts an order into that account's Account → Orders (`linkOrder` in supporters.js: `st.orderOwners` + `st.orderLinks` for who/when; only hand-made links can be undone). For orders paid with an email that isn't on the buyer's account (e.g. #1002, bought before checkouts were tagged).
 
 ## [2026-12-25] - Removed our own delivery estimates
 - Took out `deliveryEstimate` / Delivery times (shop.js, my-orders.js) and the public `delivery` mirror again: Kiernen doesn't want dates the site makes up, since TapStitch's times can change without him seeing. Only the carrier's own estimate (Shopify fulfillment `estimatedDeliveryAt`) still shows, once an order ships.
