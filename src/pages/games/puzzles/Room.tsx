@@ -170,7 +170,7 @@ function GateTitle({ children }: { children: ReactNode }) {
   return (
     <>
       <div className="flex items-center gap-2 mb-2">
-        <img src="/assets/logos/tb.png" alt="" className="h-6 w-6 object-contain" />
+        <img src="/assets/logos/tb-icon.png" alt="" className="h-6 w-6 object-contain" />
         <Eyebrow>TrueBeast jigsaw</Eyebrow>
       </div>
       <h1 className="tb-display text-[34px] text-white mb-1 flex items-center gap-2">{children}</h1>
@@ -362,7 +362,7 @@ export default function PuzzleRoom() {
       {!ready && (
         <div className="absolute inset-0 flex items-center justify-center bg-[#1b1019]/80 z-20">
           <div className={`${panel} tb-pop px-6 py-5 w-72 text-center`}>
-            <img src="/assets/logos/tb.png" alt="" className="h-10 w-10 mx-auto mb-2 object-contain animate-pulse" />
+            <img src="/assets/logos/tb-icon.png" alt="" className="h-10 w-10 mx-auto mb-2 object-contain animate-pulse" />
             <div className="tb-display text-lg text-white">{status === 'loading' ? 'Cutting the pieces' : 'Finding the table'}</div>
             <div className="mt-3 h-1.5 rounded-full bg-white/10 overflow-hidden"><div className="h-full bg-gradient-to-r from-[#fb7c37] to-[#c2367a] transition-all" style={{ width: `${Math.round((engine?.loadProgress || 0) * 100)}%` }} /></div>
           </div>

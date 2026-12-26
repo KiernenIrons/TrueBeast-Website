@@ -40,7 +40,7 @@ export default function DeckRemote() {
     const start = cur ? `${location.origin}/d${hashFor(cur)}` : `${location.origin}/d`;
     const manifest = {
       name: 'TrueBeast Deck', short_name: 'Deck', start_url: start, scope: `${location.origin}/d`, display: 'standalone',
-      background_color: BG, theme_color: BG, icons: [{ src: `${location.origin}/assets/logos/tb.png`, sizes: '512x512', type: 'image/png', purpose: 'any' }],
+      background_color: BG, theme_color: BG, icons: [{ src: `${location.origin}/assets/logos/tb-icon.png`, sizes: '512x512', type: 'image/png', purpose: 'any' }],
     };
     const url = URL.createObjectURL(new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' }));
     let link = document.querySelector<HTMLLinkElement>('link[rel="manifest"][data-deck]');
