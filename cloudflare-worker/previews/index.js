@@ -24,10 +24,12 @@ const CARDS_API_KEY = 'AIzaSyDHvQn2RVR53m0dS-T15SY02LQj0pMDU1s';
 const SHOPIFY_API = '2026-10';
 
 const PAGES = [
-  { re: /^\/meet\/([a-z0-9]{6,20})\/?$/, shell: '/meet/', load: meetEvent },
-  { re: /^\/games\/puzzles\/groups\/([A-Za-z0-9]{6,16})\/?$/, shell: '/games/puzzles/groups/', load: puzzleGroup },
-  { re: /^\/games\/puzzles\/([A-Za-z0-9]{6,16})\/?$/, shell: '/games/puzzles/', load: puzzleRoom },
-  { re: /^\/cards\/u\/([A-Za-z0-9_]{1,40})\/?$/, shell: '/cards/', load: cardProfile },
+  // noindex: private or short-lived pages that shouldn't be in search results (seo.json's noindex list).
+  // Google found puzzle rooms and took them for copies of the lobby (Search Console, Dec 2026).
+  { re: /^\/meet\/([a-z0-9]{6,20})\/?$/, shell: '/meet/', load: meetEvent, noindex: true },
+  { re: /^\/games\/puzzles\/groups\/([A-Za-z0-9]{6,16})\/?$/, shell: '/games/puzzles/groups/', load: puzzleGroup, noindex: true },
+  { re: /^\/games\/puzzles\/([A-Za-z0-9]{6,16})\/?$/, shell: '/games/puzzles/', load: puzzleRoom, noindex: true },
+  { re: /^\/cards\/u\/([A-Za-z0-9_]{1,40})\/?$/, shell: '/cards/', load: cardProfile, noindex: true },
   { re: /^\/merch\/([a-z0-9][a-z0-9-]{0,120})\/?$/, shell: '/merch/', load: merchProduct },
 ];
 
@@ -49,18 +51,21 @@ export default {
     if (!shell.ok) return origin;
 
     const pageUrl = SITE + url.pathname.replace(/\/$/, '');
-    return new Response(rewrite(shell, meta, pageUrl).body, {
-      status: 200,
-      headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=60' },
-    });
+    // Merch: only real products may be indexed; teasers (soon-…, upcoming drops) change or vanish at release.
+    const noindex = page.noindex || !!meta?.noindex || (page.shell === '/merch/' && !meta?.product);
+    const headers = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=60' };
+    if (noindex) headers['x-robots-tag'] = 'noindex';
+    return new Response(rewrite(shell, meta, pageUrl, noindex).body, { status: 200, headers });
   },
 };
 
 /** meta = { title, description, image?, imageW?, imageH? } or null (then only og:url changes). */
-function rewrite(shell, meta, pageUrl) {
+function rewrite(shell, meta, pageUrl, noindex = false) {
   const set = (value) => ({ element(el) { if (value) el.setAttribute('content', value); } });
   const drop = { element(el) { el.remove(); } };
   let r = new HTMLRewriter()
+    .on('meta[name="robots"]', noindex ? drop : { element() {} })
+    .on('head', { element(el) { if (noindex) el.append('<meta name="robots" content="noindex">', { html: true }); } })
     .on('meta[property="og:url"]', set(pageUrl))
     .on('link[rel="canonical"]', { element(el) { el.setAttribute('href', pageUrl); } });
   if (!meta) return r.transform(shell);
@@ -174,7 +179,7 @@ async function merchProduct(handle) {
       }),
     }).catch(() => null);
     const p = json?.data?.product;
-    if (p) return merchMeta(p.title, p.description, p.featuredImage?.url);
+    if (p) return { ...merchMeta(p.title, p.description, p.featuredImage?.url), product: true };
   }
   if (drop) {
     return { ...merchMeta(drop.title, '', drop.image), title: `${drop.title} | Coming soon to TrueBeast Merch`, description: 'A new TrueBeast drop is on the way. Get pinged on Discord the moment it drops.' };

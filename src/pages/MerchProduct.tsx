@@ -128,9 +128,12 @@ export default function MerchProduct() {
   const onSale = compareAt && Number(compareAt.amount) > Number(price.amount);
   const canBuy = !!variant?.availableForSale;
   const image = product.images[activeImage];
+  const colours = product.options.find((o) => /colou?r/i.test(o.name))?.values ?? [];
 
   return (
-    <PageLayout title={`${product.title} | TrueBeast Merch`} gradientVariant="green">
+    // Colours in the title: colour versions are separate products with the same name, and Google took them
+    // for copies (keep in step with merchPages in scripts/og-routes.mjs).
+    <PageLayout title={`${product.title}${colours.length ? ` (${colours.join(', ')})` : ''} | TrueBeast Merch`} gradientVariant="green">
       <section className="py-8 sm:py-14">
         <div className="max-w-[80rem] mx-auto px-4 sm:px-6">
           <Link to="/merch" className="inline-flex items-center gap-2 text-sm text-gray-400 hover:text-white transition-colors mb-8">

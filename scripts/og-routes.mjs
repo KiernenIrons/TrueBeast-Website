@@ -109,14 +109,25 @@ export async function merchPages() {
       const res = await fetch(`https://${shop.storeDomain}/api/${SHOPIFY_API}/graphql.json`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Shopify-Storefront-Access-Token': shop.storefrontToken },
-        body: JSON.stringify({ query: '{ products(first: 100) { nodes { handle title description } } }' }),
+        body: JSON.stringify({ query: '{ products(first: 100) { nodes { handle title description featuredImage { url } options { name optionValues { name } } priceRange { minVariantPrice { amount currencyCode } } } } }' }),
       });
       const json = await res.json();
-      for (const p of json.data?.products?.nodes ?? []) {
+      const nodes = json.data?.products?.nodes ?? [];
+      // Colour versions are separate products with the same name (Fleeced Boxy Hoodie twice), and Google
+      // took them for copies of each other (Search Console, Dec 2026): every product has its colours in the
+      // title (MerchProduct.tsx does the same).
+      for (const p of nodes) {
+        const opt = (re) => (p.options || []).find((o) => re.test(o.name))?.optionValues?.map((v) => v.name) ?? [];
+        const colours = opt(/colou?r/i);
+        const ORDER = ['XXS', 'XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL'];
+        const sizes = opt(/size/i).sort((a, b) => (ORDER.indexOf(a) + 1 || 99) - (ORDER.indexOf(b) + 1 || 99));
+        const name = colours.length ? `${p.title} (${colours.join(', ')})` : p.title;
+        const text = (p.description || 'Official TrueBeast merch, made to order and shipped to your door.').replace(/\s+/g, ' ').trim();
         pages.set(p.handle, {
           route: `merch/${p.handle}`,
-          title: `${p.title} | TrueBeast Merch`,
-          description: (p.description || 'Official TrueBeast merch, made to order and shipped to your door.').replace(/\s+/g, ' ').trim().slice(0, 180),
+          title: `${name} | TrueBeast Merch`,
+          description: text.slice(0, 180),
+          product: { name, text, colours, sizes, image: p.featuredImage?.url || null, price: p.priceRange?.minVariantPrice || null },
         });
       }
     }
@@ -126,6 +137,7 @@ export async function merchPages() {
       if (pages.has(d.handle)) continue;
       pages.set(d.handle, {
         route: `merch/${d.handle}`,
+        noindex: true, // a teaser that changes or disappears at release: not for search results
         title: d.hidden ? 'Something new is coming | TrueBeast Merch' : `${d.title} | Coming soon to TrueBeast Merch`,
         description: d.hidden ? 'A new TrueBeast drop is on the way. Join the Discord to hear the moment it drops.' : 'A new TrueBeast drop is on the way. Get pinged on Discord the moment it drops.',
       });
@@ -158,9 +170,9 @@ export async function allPages(root, { merch = true } = {}) {
       image: o.image || p.image,
       auto: !o.title && !p.title,
       seo,
-      ld: seo ? structuredData(p.route, seo, data) : null,
-      shell: seo ? shellHtml(p.route, seo, data, pairs) : '',
-      noindex: isNoindex(p.route, data),
+      shell: seo ? shellHtml(p.route, seo, data, pairs) : p.product ? productShell(p.product) : '',
+      ld: seo ? structuredData(p.route, seo, data) : p.product ? productLd(p.route, p.product) : null,
+      noindex: !!p.noindex || isNoindex(p.route, data),
     });
   };
   for (const route of over.keys()) add({ route });
@@ -257,6 +269,26 @@ function shellHtml(route, seo, data, pairs) {
   }
   h += `<nav style="margin-top:2rem">${SHELL_LINKS.filter(([r]) => r !== route).map(([r, t]) => a(r, t)).join(' · ')}</nav>`;
   return h + '</div>';
+}
+
+/** A product page's name, price, options and description as plain HTML, like shellHtml (React replaces it). */
+function productShell(pr) {
+  let h = `<div class="seo-shell" style="max-width:46rem;margin:0 auto;padding:6rem 1.25rem 3rem;font-family:Inter,system-ui,sans-serif;line-height:1.6;opacity:.85">`;
+  h += `<h1 style="font-size:2rem;margin:0 0 1rem">${esc(pr.name)}</h1>`;
+  if (pr.price) h += `<p>From ${esc(Number(pr.price.amount).toFixed(2))} ${esc(pr.price.currencyCode)}. Official TrueBeast merch, made to order and shipped worldwide.</p>`;
+  if (pr.colours.length) h += `<p>Colours: ${esc(pr.colours.join(', '))}</p>`;
+  if (pr.sizes.length) h += `<p>Sizes: ${esc(pr.sizes.join(', '))}</p>`;
+  for (const para of pr.text.split(/(?<=\.)\s+(?=[A-Z])/).reduce((a, s) => { const l = a[a.length - 1]; if (l && l.length < 280) a[a.length - 1] = `${l} ${s}`; else a.push(s); return a; }, [])) h += `<p>${esc(para)}</p>`;
+  h += `<nav style="margin-top:2rem"><a href="/merch/" style="color:inherit">All TrueBeast merch</a></nav>`;
+  return h + '</div>';
+}
+
+/** Product structured data, so Google can show the price. */
+function productLd(route, pr) {
+  const ld = { '@context': 'https://schema.org', '@type': 'Product', name: pr.name, description: pr.text.slice(0, 500), brand: { '@type': 'Brand', name: 'TrueBeast' }, url: pageUrl(route) };
+  if (pr.image) ld.image = pr.image;
+  if (pr.price) ld.offers = { '@type': 'Offer', price: Number(pr.price.amount).toFixed(2), priceCurrency: pr.price.currencyCode, availability: 'https://schema.org/InStock', url: pageUrl(route) };
+  return ld;
 }
 
 /** sitemap.xml: every page search engines should list (not private or noindex ones). */
