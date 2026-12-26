@@ -87,10 +87,12 @@ export function seoFor(route, data, pairs) {
   if (!c) return null;
   const fill = (s) => s.replace(/\{A\}/g, c.fromName).replace(/\{B\}/g, c.toName);
   const base = data.pages['tools/file-converter'];
+  const x = data.converter.details?.[c.slug] ?? {};
   return {
-    title: fill(data.converter.title), description: fill(data.converter.description),
-    h1: fill(data.converter.h1), intro: fill(data.converter.intro), note: data.converter.notes[c.slug],
-    schema: 'app', category: base.category, faq: base.faq,
+    title: x.title ?? fill(data.converter.title), description: x.description ?? fill(data.converter.description),
+    h1: x.h1 ?? fill(data.converter.h1), intro: x.intro ?? fill(data.converter.intro), note: data.converter.notes[c.slug],
+    steps: x.steps, about: x.about,
+    schema: 'app', category: base.category, faq: [...(x.faq ?? []), ...(base.faq ?? [])],
   };
 }
 
@@ -260,6 +262,8 @@ function shellHtml(route, seo, data, pairs) {
   h += `<h1 style="font-size:2rem;margin:0 0 1rem">${esc(seo.h1 || seo.title)}</h1>`;
   if (seo.intro) h += `<p>${esc(seo.intro)}</p>`;
   if (seo.note) h += `<p>${esc(seo.note)}</p>`;
+  if (seo.steps?.length) h += `<h2 style="font-size:1.3rem;margin-top:2rem">${esc(`How to convert ${seo.h1.replace(/ Converter$/, '')}`)}</h2><ol>${seo.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>`;
+  for (const para of seo.about ?? []) h += `<p>${esc(para)}</p>`;
   if (seo.faq?.length) {
     h += '<h2 style="font-size:1.3rem;margin-top:2rem">Questions</h2>';
     for (const f of seo.faq) h += `<h3 style="font-size:1rem;margin:1rem 0 .25rem">${esc(f.q)}</h3><p style="margin:0">${esc(f.a)}</p>`;

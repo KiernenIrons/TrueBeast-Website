@@ -443,6 +443,26 @@ export default function FileConverter() {
             </div>
           )}
 
+          {/* This landing page's own how-to and background (seo.json converter.details), for people and search */}
+          {pair && (pairSeo?.steps?.length || pairSeo?.about?.length) ? (
+            <div className="mt-14 max-w-3xl mx-auto glass rounded-2xl p-6 sm:p-8 text-left">
+              {pairSeo.steps?.length ? (
+                <>
+                  <h2 className="font-display text-2xl font-bold text-white mb-4">How to convert {shortName(pair.fromName)} to {shortName(pair.toName)}</h2>
+                  <ol className="space-y-3 mb-6">
+                    {pairSeo.steps.map((s, i) => (
+                      <li key={i} className="flex gap-3 text-gray-300 leading-relaxed">
+                        <span className="w-7 h-7 shrink-0 rounded-full bg-orange-500/15 text-orange-300 grid place-items-center text-sm font-bold">{i + 1}</span>
+                        <span className="pt-0.5">{s}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </>
+              ) : null}
+              {pairSeo.about?.map((para, i) => <p key={i} className="text-gray-400 leading-relaxed mb-3 last:mb-0">{para}</p>)}
+            </div>
+          ) : null}
+
           {/* Popular conversions: one page each, so searches like "jpg to png" can find them */}
           <div className="mt-14">
             <div className="flex items-center gap-3 mb-6">
