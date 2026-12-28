@@ -48,6 +48,17 @@ export type EngineEvent =
   | { type: 'preview' } | { type: 'focusChat' };
 
 const BORDER_MS = 2600; // the "border done" light show
+let glowSprite: HTMLCanvasElement | null = null;
+/** A soft round light (white middle, orange edge), drawn once and stamped for the border comets. */
+function borderGlowSprite() {
+  if (!glowSprite) {
+    glowSprite = document.createElement('canvas'); glowSprite.width = glowSprite.height = 64;
+    const x = glowSprite.getContext('2d')!, g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.18, 'rgba(255,235,200,0.9)'); g.addColorStop(0.45, 'rgba(255,170,90,0.35)'); g.addColorStop(1, 'rgba(255,120,40,0)');
+    x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+  }
+  return glowSprite;
+}
 const ROT: [number, number, number, number][] = [[1, 0, 0, 1], [0, 1, -1, 0], [-1, 0, 0, -1], [0, -1, 1, 0]];
 const BTN: MouseButton[] = ['left', 'middle', 'right'];
 /** touch edge panning: dead oval in the middle (fraction of the way from centre to edge), full speed from TOUCH_PAN_FULL out */
@@ -1340,31 +1351,29 @@ export class PuzzleEngine {
     const RUN = 0.65;
     if (!still && k < RUN) {
       const e = k / RUN, head = (1 - Math.pow(1 - e, 2)) * total / 2, tail = Math.min(head, total * 0.18);
-      // what the light has passed stays softly lit
+      // No shadowBlur anywhere: it is very slow on big canvases (Kiernen's laptop fell from 120 to 30 fps).
+      // The glow is one small pre-drawn picture stamped along the path instead.
+      const glow = borderGlowSprite(), R = 26 * dpr;
       for (const dir of [1, -1]) {
+        // what the light has passed stays softly lit
         ctx.beginPath();
-        for (let i = 0; i <= 40; i++) { const [x, y] = at(dir * head * (i / 40)); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }
-        ctx.strokeStyle = 'rgba(255,190,120,0.35)'; ctx.lineWidth = 3 * dpr; ctx.stroke();
-        // the comet: bright head, fading tail
-        for (let i = 0; i < 24; i++) {
-          const a = head - tail * (i / 24), b = head - tail * ((i + 1) / 24);
-          const [x0, y0] = at(dir * a), [x1, y1] = at(dir * b), f = 1 - i / 24;
-          ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1);
-          ctx.strokeStyle = `rgba(255,${Math.round(200 + 55 * f)},${Math.round(140 + 110 * f)},${0.9 * f})`;
-          ctx.lineWidth = (3 + 5 * f) * dpr; ctx.shadowColor = '#ffb36b'; ctx.shadowBlur = 18 * dpr * f; ctx.stroke();
+        for (let i = 0; i <= 24; i++) { const [x, y] = at(dir * head * (i / 24)); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }
+        ctx.strokeStyle = 'rgba(255,170,100,0.18)'; ctx.lineWidth = 8 * dpr; ctx.stroke();
+        ctx.strokeStyle = 'rgba(255,200,140,0.45)'; ctx.lineWidth = 2.5 * dpr; ctx.stroke();
+        // the comet: glow stamps that shrink and fade along the tail, brightest at the head
+        for (let i = 11; i >= 0; i--) {
+          const f = 1 - i / 12, [x, y] = at(dir * (head - tail * (i / 12))), r = R * (0.35 + 0.65 * f);
+          ctx.globalAlpha = f * f; ctx.drawImage(glow, x - r, y - r, r * 2, r * 2);
         }
-        const [hx, hy] = at(dir * head);
-        const grd = ctx.createRadialGradient(hx, hy, 0, hx, hy, 22 * dpr);
-        grd.addColorStop(0, 'rgba(255,255,255,0.95)'); grd.addColorStop(0.3, 'rgba(255,200,120,0.6)'); grd.addColorStop(1, 'rgba(255,140,60,0)');
-        ctx.shadowBlur = 0; ctx.fillStyle = grd; ctx.beginPath(); ctx.arc(hx, hy, 22 * dpr, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = 1;
       }
     } else {
-      // the flash: the whole border lights up, then fades (a soft one for reduced motion)
+      // the flash: the whole border lights up, then fades (a soft one for reduced motion); wide faint strokes = the glow
       const f = still ? Math.sin(Math.PI * k) * 0.8 : (k - RUN) / (1 - RUN), a = still ? f : f < 0.15 ? f / 0.15 : 1 - (f - 0.15) / 0.85;
       outline();
-      ctx.strokeStyle = `rgba(255,215,160,${0.9 * a})`; ctx.lineWidth = (4 + 6 * a) * dpr;
-      ctx.shadowColor = '#ffb36b'; ctx.shadowBlur = 30 * dpr * a; ctx.stroke();
-      ctx.shadowBlur = 0; ctx.strokeStyle = `rgba(255,255,255,${0.8 * a})`; ctx.lineWidth = 2 * dpr; ctx.stroke();
+      for (const [w, col] of [[22, '255,140,60,0.12'], [12, '255,170,100,0.25'], [6, '255,215,160,0.6'], [2, '255,255,255,0.85']] as const) {
+        const [r, g, b, al] = col.split(','); ctx.strokeStyle = `rgba(${r},${g},${b},${Number(al) * a})`; ctx.lineWidth = w * dpr * (0.6 + 0.4 * a); ctx.stroke();
+      }
     }
     ctx.restore();
   }

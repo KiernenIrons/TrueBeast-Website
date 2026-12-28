@@ -1,5 +1,9 @@
 # Beast Bot Changelog
 
+## [2026-12-28] - Puzzle cursors without the white outline; smoother border light
+- Built-in cursors redrawn without the white outer outline (`puzzle-cursors/*B.png`); the live `/data/puzzles/cursors.json` was pointed at the new files.
+- Site: the "border done" light no longer uses canvas shadow blur (big frame-rate drop on laptops).
+
 ## [2026-12-25] - Customer view of any order for admins
 - my-orders.js: `orderView(num)` returns one order shaped exactly like `/api/orders/mine` gives it to the buyer, plus the order email, the account it was tagged with at checkout (`orderOwner` from supporters.js) and its Shopify link. Served as `GET /api/shop/orders/view?n=` (shop.js, Store access required; my-orders is required inside the route because it requires shop.js).
 - shop.js: `/api/shop/orders` now includes each order's tracking numbers.

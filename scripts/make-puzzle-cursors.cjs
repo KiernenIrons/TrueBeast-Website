@@ -44,9 +44,11 @@ const rnd = (x, y, s = 0) => { let h = (x * 374761393 + y * 668265263 + s * 2147
 
 /**
  * Renders a cursor: body = shape mask; paint(x, y, t, info) colours each body pixel (info.edge = on the inner edge).
- * Around the body: a dark outline, then a white outline (like classic pixel cursors), unless overridden.
+ * Around the body: a dark outline. light = an optional second ring outside it (Neon's glow); Kiernen had the
+ * white outer outline removed (Dec 2026). Files end in B (the second version) so browsers don't keep the old ones.
  */
-function makeCursor({ file, frames, delay, body, paint, extra, dark = '#1c1020', light = '#ffffff' }) {
+function makeCursor({ file, frames, delay, body, paint, extra, dark = '#1c1020', light = null }) {
+  file = file.replace(/\.png$/, 'B.png');
   const strip = createCanvas(N * frames, N), c = strip.getContext('2d');
   const outline = grid(), outer = grid();
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (!body[y][x] && n8(body, x, y)) outline[y][x] = true;
