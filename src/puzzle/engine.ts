@@ -119,6 +119,14 @@ export class PuzzleEngine {
   // step, so the screen never shows a half-drawn frame (that showed up as pieces flickering)
   private screenCtx: CanvasRenderingContext2D | null = null;
   private back: HTMLCanvasElement | null = null;
+  // the kept picture of the table (see draw): redrawn only when pieces or the camera change
+  private layer: HTMLCanvasElement | null = null;
+  private layerCtx: CanvasRenderingContext2D | null = null;
+  private layerKey = '';
+  private layerLive = ''; // ids of the moving groups left out of it
+  private layerCam = { x: 0, y: 0 }; // where the camera was when it was drawn
+  // something on top of the table changed (a cursor list, a picture loading): redraw without redrawing the table
+  private overlayDirty = false;
   private hitCtx = document.createElement('canvas').getContext('2d')!;
   private cssW = 0; private cssH = 0; private dpr = 1;
   cam = { x: 0, y: 0, zoom: 0.3 };
@@ -165,7 +173,7 @@ export class PuzzleEngine {
 
   constructor(opts: JoinOpts) {
     loadCursorList();
-    this.offCursors = onCursorsChange(() => { this.dirty = true; }); // a cursor picture finished loading
+    this.offCursors = onCursorsChange(() => { this.overlayDirty = true; }); // a cursor picture finished loading
     this.opts = opts;
     this.connect();
   }
@@ -249,7 +257,7 @@ export class PuzzleEngine {
       case 'error': this.error = { code: m.code, text: m.text, group: m.group }; this.status = 'error'; this.emit(); return;
       case 'kicked': this.error = { code: 'kicked', text: 'You were removed from this puzzle.' }; this.status = 'error'; this.emit(); return;
       case 'sounds': setSharedSounds(m.sounds); return;
-      case 'cursors': setCursorList(m.cursors, m.xmas); this.dirty = true; return;
+      case 'cursors': setCursorList(m.cursors, m.xmas); this.overlayDirty = true; return;
       case 'gone': this.error = { code: 'gone', text: m.reason === 'deleted' ? 'The owner deleted this puzzle.' : 'This puzzle has expired.' }; this.status = 'error'; this.emit(); return;
       case 'pong': this.ping = Math.round(performance.now() - m.n); return;
       case 'tk': {
@@ -260,13 +268,14 @@ export class PuzzleEngine {
           p.x = x; p.y = y; p.last = now;
           p.trail.push({ x, y, t: now }); if (p.trail.length > 14) p.trail.shift();
         }
+
         if (m.m) for (const [id, x, y, r] of m.m) {
           const g = this.groups.get(id);
           if (!g || g.held === this.you?.pid) continue;
           g.x = x; g.y = y; g.r = r;
           this.toFront(g);
         }
-        this.dirty = true;
+        this.overlayDirty = true; // cursors and carried pieces are drawn on top of the kept table picture
         return;
       }
       case 'h': {
@@ -838,7 +847,7 @@ export class PuzzleEngine {
     const g = this.groups.get(d.g); if (!g) { this.drag = null; return; }
     g.x = g.dx = wx + d.offx; g.y = g.dy = wy + d.offy;
     this.queueMove();
-    this.dirty = true;
+    this.overlayDirty = true; // a carried group is drawn on top of the kept table picture
   }
 
   private queueMove() {
@@ -970,7 +979,7 @@ export class PuzzleEngine {
     on(window, 'pointerup', e => this.onPointerUp(e));
     on(window, 'pointercancel', e => this.onPointerUp(e));
     // a lifted finger "leaves" the canvas: keep showing the pocket stack where it last touched
-    on(canvas, 'pointerleave', (e: PointerEvent) => { if (e.pointerType === 'touch') return; this.pointer.inside = false; this.dirty = true; });
+    on(canvas, 'pointerleave', (e: PointerEvent) => { if (e.pointerType === 'touch') return; this.pointer.inside = false; this.overlayDirty = true; });
     on(canvas, 'pointerenter', () => { this.pointer.inside = true; });
     on(canvas, 'wheel', e => this.onWheel(e), { passive: false });
     on(canvas, 'contextmenu', e => e.preventDefault());
@@ -1037,7 +1046,7 @@ export class PuzzleEngine {
     }
     this.queueCursor();
     if (!this.drag && !this.pan) this.applyCanvasCursor();
-    this.dirty = true;
+    this.overlayDirty = true; // a pan moves the camera, which draw() notices; nothing else here changes the table
   }
 
   private onPointerUp(e: PointerEvent) {
@@ -1130,7 +1139,7 @@ export class PuzzleEngine {
     if (this.pocketTap?.pointerId === e.pointerId && Math.hypot(x - this.pocketTap.x, y - this.pocketTap.y) > 10) this.pocketTap = null;
     if (this.pan?.pointerId === e.pointerId) {
       this.cam.x -= (x - this.pan.x) / this.cam.zoom; this.cam.y -= (y - this.pan.y) / this.cam.zoom;
-      this.pan.x = x; this.pan.y = y; this.camAnim = null; this.dirty = true;
+      this.pan.x = x; this.pan.y = y; this.camAnim = null; this.overlayDirty = true;
     }
     if (this.drag?.pointerId === e.pointerId) {
       if (!this.drag.moved && Math.hypot(x - this.drag.sx, y - this.drag.sy) > 8) { this.drag.moved = true; clearTimeout(this.longPress); }
@@ -1221,7 +1230,8 @@ export class PuzzleEngine {
     if (t - this.fpsAt > 1000) { this.fps = Math.round(this.frames * 1000 / (t - this.fpsAt)); this.frames = 0; this.fpsAt = t; }
 
     let active = false;
-    if (this.anim && this.stepAnim(t)) active = true;
+    let scene = false; // the table itself changed (pieces moved, GIF frame, shine); camera moves are caught in draw()
+    if (this.anim && this.stepAnim(t)) active = scene = true;
     // keyboard pan/zoom
     if (this.keys.size) {
       const sp = (this.fast ? 1500 : 600) * dt / this.cam.zoom;
@@ -1300,7 +1310,7 @@ export class PuzzleEngine {
       if (g.dx !== g.x || g.dy !== g.y) {
         g.dx += (g.x - g.dx) * k; g.dy += (g.y - g.dy) * k;
         if (Math.abs(g.x - g.dx) < 0.05 && Math.abs(g.y - g.dy) < 0.05) { g.dx = g.x; g.dy = g.y; }
-        active = true;
+        active = true; // gliding groups are drawn on top of the table picture (see draw)
       }
     }
     const now = performance.now();
@@ -1314,12 +1324,13 @@ export class PuzzleEngine {
     }
     if (this.confetti.length) active = true;
     if (this.borderGlow && now - this.borderGlow < BORDER_MS) active = true;
-    if ((this.highlightOn || this.autoHighlightActive) && s.a11y.shine) active = true;
+    if ((this.highlightOn || this.autoHighlightActive) && s.a11y.shine) active = scene = true;
     if (s.perf.debug) active = true;
 
-    if (!active && !this.dirty) return;
-    this.dirty = false;
-    this.draw(t, s);
+    if (!active && !this.dirty && !this.overlayDirty) return;
+    if (this.dirty) scene = true;
+    this.dirty = false; this.overlayDirty = false;
+    this.draw(t, s, scene);
     if (this.screenCtx && this.back) {
       // one 'copy' blit replaces the whole screen at once (also clears it for transparent overlays)
       const sc = this.screenCtx;
@@ -1378,22 +1389,51 @@ export class PuzzleEngine {
     ctx.restore();
   }
 
-  private draw(t: number, s: PuzzleSettings) {
-    const ctx = this.ctx, cv = this.canvas;
-    if (!ctx || !cv) return;
+  /** Draws a frame. scene = the table (background, frame, pieces) changed and must be redrawn; otherwise the kept
+   *  picture of it is reused and only cursors, labels and effects are drawn on top. With 1100 pieces a full redraw
+   *  is 2200+ drawImage calls, and other players' cursors alone used to trigger one every frame (Kiernen: 44 fps). */
+  private draw(t: number, s: PuzzleSettings, scene = true) {
+    const out = this.ctx, cv = this.canvas;
+    if (!out || !cv) return;
     const dpr = this.dpr, W = cv.width, H = cv.height;
     const overlay = this.opts.mode === 'overlay' ? this.opts.overlay! : null;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    if (overlay && !overlay.bg) ctx.clearRect(0, 0, W, H);
-    else { ctx.fillStyle = overlay?.bg || s.bg; ctx.fillRect(0, 0, W, H); }
-    if (this.status !== 'ready' || !this.meta) return;
+    const bg = (c: CanvasRenderingContext2D, w: number, h: number) => {
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      if (overlay && !overlay.bg) c.clearRect(0, 0, w, h);
+      else { c.fillStyle = overlay?.bg || s.bg; c.fillRect(0, 0, w, h); }
+    };
+    if (this.status !== 'ready' || !this.meta) { bg(out, W, H); this.layerKey = ''; return; }
     const meta = this.meta;
     const S = dpr * this.cam.zoom;
-    const tx = (wx: number) => (wx - this.cam.x) * S + W / 2;
-    const ty = (wy: number) => (wy - this.cam.y) * S + H / 2;
+    // Moving groups (carried by anyone, or gliding to a new spot) are left out of the kept table picture and drawn on
+    // top every frame, so dragging a piece doesn't redraw the other 1000. The picture is rebuilt when that set changes.
+    const live: Group[] = [];
+    let liveKey = '';
+    for (const id of this.order) {
+      const g = this.groups.get(id);
+      if (g && !g.pocket && (g.held || g.dx !== g.x || g.dy !== g.y)) { live.push(g); liveKey += id + ','; }
+    }
+    // The picture is 20% bigger than the screen on each side: panning just slides it (one copy), and it is only
+    // redrawn once the pan goes past that edge, or on a zoom.
+    const MX = Math.round(W * 0.2), MY = Math.round(H * 0.2), LW = W + 2 * MX, LH = H + 2 * MY;
+    if (!this.layer) { this.layer = document.createElement('canvas'); this.layerCtx = this.layer.getContext('2d', { alpha: true }); }
+    if (this.layer.width !== LW || this.layer.height !== LH) { this.layer.width = LW; this.layer.height = LH; scene = true; }
+    const key = `${W}|${H}|${this.cam.zoom}|${dpr}`;
+    if (key !== this.layerKey || liveKey !== this.layerLive) scene = true;
+    let offX = Math.round((this.layerCam.x - this.cam.x) * S), offY = Math.round((this.layerCam.y - this.cam.y) * S);
+    if (Math.abs(offX) > MX || Math.abs(offY) > MY) scene = true;
+    let ctx = this.layerCtx!;
+    if (scene) {
+      this.layerKey = key; this.layerLive = liveKey; this.layerCam = { x: this.cam.x, y: this.cam.y }; offX = offY = 0;
+      bg(ctx, LW, LH);
+    }
+    // while drawing the picture: positions in it (its own camera, plus the margin); switched to the screen afterwards
+    const lc = this.layerCam;
+    let tx = (wx: number) => (wx - lc.x) * S + W / 2 + MX;
+    let ty = (wy: number) => (wy - lc.y) * S + H / 2 + MY;
 
     // frame
-    if (!overlay || overlay.frame) {
+    if (scene && (!overlay || overlay.frame)) {
       ctx.fillStyle = 'rgba(0,0,0,0.13)';
       ctx.fillRect(tx(0), ty(0), meta.w * S, meta.h * S);
       if (s.ghost && !meta.mystery && this.pic && !overlay) {
@@ -1404,21 +1444,18 @@ export class PuzzleEngine {
     }
 
     // pieces
-    const viewL = this.cam.x - (W / 2) / S, viewR = this.cam.x + (W / 2) / S;
-    const viewT = this.cam.y - (H / 2) / S, viewB = this.cam.y + (H / 2) / S;
+    const viewL = lc.x - (W / 2 + MX) / S, viewR = lc.x + (W / 2 + MX) / S;
+    const viewT = lc.y - (H / 2 + MY) / S, viewB = lc.y + (H / 2 + MY) / S;
     const { cols } = meta;
     const pw = this.pw, ph = this.ph, pad = this.pad, sw = pw + 2 * pad, sh = ph + 2 * pad;
     const hl = (this.highlightOn || this.autoHighlightActive) && !overlay;
     const myPid = this.you?.pid;
     const shadowsOn = s.a11y.shadows && this.shadows.length === this.sprites.length && this.shadows.length > 0;
     const L = Math.min(pw, ph);
-    if (!overlay || overlay.pieces) {
-      ctx.imageSmoothingEnabled = true;
-      for (const id of this.order) {
-        const g = this.groups.get(id);
-        if (!g || g.pocket) continue;
+    const showPieces = !overlay || overlay.pieces;
+    const drawGroup = (g: Group) => {
         const [a, b, c, d] = this.worldBB(g);
-        if (c < viewL || a > viewR || d < viewT || b > viewB) continue;
+        if (c < viewL || a > viewR || d < viewT || b > viewB) return;
         const [ra, rb, rc, rd] = ROT[g.r];
         const lifted = g.held === myPid && this.drag?.g === g.id;
         const ox = tx(g.dx), oy = ty(g.dy);
@@ -1463,11 +1500,19 @@ export class PuzzleEngine {
             }
           }
         }
+    };
+    if (scene && showPieces) {
+      ctx.imageSmoothingEnabled = true;
+      for (const id of this.order) {
+        const g = this.groups.get(id);
+        if (!g || g.pocket || (liveKey && live.includes(g))) continue;
+        drawGroup(g);
       }
     }
 
     // finished: fade the whole picture in over the frame so the result has no seams
-    if (this.done && this.pic && (!overlay || overlay.pieces)) {
+    if (!scene) { /* kept picture already has it */ }
+    else if (this.done && this.pic && (!overlay || overlay.pieces)) {
       if (!this.doneShownAt) this.doneShownAt = performance.now();
       const a = Math.min(1, (performance.now() - this.doneShownAt) / 1200);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1476,6 +1521,16 @@ export class PuzzleEngine {
       ctx.globalAlpha = 1;
       if (a < 1) this.dirty = true;
     } else this.doneShownAt = 0;
+
+    // the table picture onto the frame, then everything that moves on its own goes on top
+    out.setTransform(1, 0, 0, 1, 0, 0);
+    out.globalCompositeOperation = 'copy'; out.globalAlpha = 1;
+    out.drawImage(this.layer, offX - MX, offY - MY);
+    out.globalCompositeOperation = 'source-over';
+    ctx = out;
+    tx = (wx: number) => (wx - this.cam.x) * S + W / 2;
+    ty = (wy: number) => (wy - this.cam.y) * S + H / 2;
+    if (showPieces && live.length) { ctx.imageSmoothingEnabled = true; for (const g of live) drawGroup(g); }
 
     // border finished: a light runs round it, then the whole outline flashes and fades
     if (this.borderGlow && (!overlay || overlay.pieces)) {

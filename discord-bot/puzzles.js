@@ -1313,9 +1313,12 @@ function handleMessage(c, msg) {
             touch(room);
             const wasPlaced = g.placed;
             const { final, absorbed } = tryMerge(room, g);
-            if (absorbed.length) { statFor(room, c).c += absorbed.length; if (c.hist) { c.hist.c += absorbed.length; historyDirty = true; } }
-            addPoints(c, absorbed.length + (final.placed && !wasPlaced && !absorbed.length ? 1 : 0));
-            broadcast(room, { t: 'd', p: c.pid, g: final.id, x: final.x, y: final.y, r: final.r, pl: final.placed ? 1 : 0, ab: absorbed, src: g.id, st: absorbed.length ? statsList(room) : undefined });
+            // what this drop counts for the player: every group it joined, or 1 for putting a lone piece straight into the
+            // frame (that used to count for points but not on the players list, Kiernen noticed Dec 2026)
+            const gained = absorbed.length + (final.placed && !wasPlaced && !absorbed.length ? 1 : 0);
+            if (gained) { statFor(room, c).c += gained; if (c.hist) { c.hist.c += gained; historyDirty = true; } }
+            addPoints(c, gained);
+            broadcast(room, { t: 'd', p: c.pid, g: final.id, x: final.x, y: final.y, r: final.r, pl: final.placed ? 1 : 0, ab: absorbed, src: g.id, st: gained ? statsList(room) : undefined });
             if (room.groups.size === 1 && !room.completedAt) {
                 room.completedAt = Date.now();
                 broadcast(room, { t: 'done', at: room.completedAt, startedAt: room.startedAt, stats: statsList(room) });

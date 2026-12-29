@@ -1,5 +1,9 @@
 # Beast Bot Changelog
 
+## [2026-12-29] - Puzzles: frame drops count on the players list; faster big puzzles
+- puzzles.js: dropping a lone piece straight into its spot in the frame now counts +1 for that player on the players list and in their history (it only gave puzzle points before), and sends the updated list.
+- Site: big puzzles redraw far less (kept table picture; only moving pieces, cursors and effects are drawn each frame).
+
 ## [2026-12-28] - Puzzle cursors without the white outline; smoother border light
 - Built-in cursors redrawn without the white outer outline (`puzzle-cursors/*B.png`); the live `/data/puzzles/cursors.json` was pointed at the new files.
 - Site: the "border done" light no longer uses canvas shadow blur (big frame-rate drop on laptops).
