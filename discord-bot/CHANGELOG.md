@@ -1,5 +1,8 @@
 # Beast Bot Changelog
 
+## [2026-12-29] - Puzzles: eye on players using the faint picture
+- puzzles.js: new WS message `ghost` ({v}) sets `c.ghost`; `playerView` carries `ghost`, sent to the table as `pu`. The site sends it when the faint picture in the frame is on (not in mystery puzzles) and again after reconnecting, and shows an eye on that player's cursor on the players list.
+
 ## [2026-12-29] - Puzzles: chat isn't kept between sessions
 - puzzles.js: room chat is no longer written to the room files (and old saved chat is ignored on load); it's cleared when the last player leaves (overlays get `t: 'chatclear'`) and on restart.
 

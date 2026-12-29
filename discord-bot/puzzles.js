@@ -1291,7 +1291,7 @@ function broadcast(room, obj, except) {
     for (const c of room.clients.values()) if (c !== except) send(c.ws, data);
 }
 function playerView(c) {
-    return { pid: c.pid, sk: c.cid ? statId(statKeyOf(c)) : undefined, name: c.name, color: c.color, cursor: c.cursor, owner: c.mod, verified: !!c.user, x: c.x, y: c.y };
+    return { pid: c.pid, sk: c.cid ? statId(statKeyOf(c)) : undefined, name: c.name, color: c.color, cursor: c.cursor, owner: c.mod, verified: !!c.user, ghost: c.ghost ? 1 : 0, x: c.x, y: c.y };
 }
 function pushChat(room, msg) {
     room.chat.push(msg);
@@ -1462,6 +1462,13 @@ function handleMessage(c, msg) {
             c.color = hexColor(msg.color, c.color);
             c.cursor = allowedCursor(c, msg.cursor);
             if (!c.spectator) broadcast(room, { t: 'pu', p: playerView(c) });
+            return;
+        }
+        case 'ghost': { // using the faint picture in the frame: shown to everyone as an eye on the players list
+            const v = !!msg.v;
+            if (c.spectator || v === !!c.ghost) return;
+            c.ghost = v;
+            broadcast(room, { t: 'pu', p: playerView(c) });
             return;
         }
         case 'ping': return send(c.ws, { t: 'pong', n: msg.n });

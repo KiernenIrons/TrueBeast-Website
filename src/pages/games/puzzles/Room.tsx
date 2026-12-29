@@ -268,6 +268,9 @@ export default function PuzzleRoom() {
   }, [engine, toast]);
 
   const meta = engine?.meta;
+  // everyone sees an eye on your players-list cursor while the faint picture is on
+  const ghostUsed = settings.ghost && !!meta && !meta.mystery;
+  useEffect(() => { engine?.setGhost(ghostUsed); }, [engine, ghostUsed]);
   const status = engine?.status;
   const error = engine?.error;
   useEffect(() => {
@@ -615,7 +618,10 @@ function Roster({ engine, onInvite }: { engine: PuzzleEngine; onInvite: () => vo
             <div key={p.pid} className="group relative flex items-center gap-2 pl-1.5 pr-2 py-1 rounded-xl bg-white/[0.03] hover:bg-white/[0.06] overflow-hidden">
               {/* the row itself fills up with the player's share of the puzzle */}
               <div className="absolute inset-y-0 left-0 transition-all duration-500 pointer-events-none" style={{ width: `${pct}%`, background: `linear-gradient(90deg, ${p.color}10, ${p.color}38)` }} />
-              <div className="relative w-7 h-7 rounded-lg bg-black/25 flex items-center justify-center shrink-0"><CursorSwatch id={p.cursor} color={p.color} size={22} /></div>
+              <div className="relative w-7 h-7 rounded-lg bg-black/25 flex items-center justify-center shrink-0">
+                <CursorSwatch id={p.cursor} color={p.color} size={22} />
+                {!!p.ghost && <span title="Using the faint picture in the frame" className="absolute -bottom-px -right-1 h-3.5 w-3.5 rounded-full bg-[#2a1a2b] ring-1 ring-white/30 flex items-center justify-center text-[#e6d9e2]"><Eye size={9} strokeWidth={2.5} /></span>}
+              </div>
               <div className="relative min-w-0 flex-1 flex items-center gap-1 text-[13px] font-semibold">
                 <span className="truncate" style={{ color: p.color }}>{p.name}</span>
                 {p.verified && <BadgeCheck size={12} className="text-sky-300 shrink-0" />}

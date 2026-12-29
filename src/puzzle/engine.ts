@@ -18,7 +18,7 @@ export interface Meta {
   ownerName: string; password?: string; obsKey?: string;
 }
 export interface Player {
-  pid: number; sk?: string; name: string; color: string; cursor: string; owner: boolean; verified: boolean;
+  pid: number; sk?: string; ghost?: number; name: string; color: string; cursor: string; owner: boolean; verified: boolean;
   x: number; y: number; dx: number; dy: number; last: number; trail: TrailPoint[];
   bubble?: { text: string; until: number };
   /** pressed look while they hold a piece (set by the renderer) */
@@ -249,6 +249,7 @@ export class PuzzleEngine {
         this.stats = m.stats || [];
         this.done = m.meta.completedAt ? { at: m.meta.completedAt, startedAt: m.meta.startedAt, stats: this.stats } : null;
         this.drag = null; this.pocket = [];
+        if (this.ghostOn) this.send({ t: 'ghost', v: true }); // a new connection starts with it off on the server
         this.setGroups(m.groups);
         // after a reconnect the server hands our pocketed pieces to the new connection
         for (const g of this.groups.values()) if (g.pocket && g.held === m.you.pid) this.pocket.push(g.id);
@@ -338,7 +339,7 @@ export class PuzzleEngine {
       }
       case 'pj': this.addPlayer(m.p); playSound('join'); this.emit(); return;
       case 'pl': this.players.delete(m.p); this.dirty = true; this.emit(); return;
-      case 'pu': { const p = this.players.get(m.p.pid); if (p) Object.assign(p, { name: m.p.name, color: m.p.color, cursor: m.p.cursor }); this.dirty = true; this.emit(); return; }
+      case 'pu': { const p = this.players.get(m.p.pid); if (p) Object.assign(p, { name: m.p.name, color: m.p.color, cursor: m.p.cursor, ghost: m.p.ghost }); this.dirty = true; this.emit(); return; }
       case 'spec': this.spectators = m.n; this.emit(); return;
       case 'chatclear': this.chat = []; this.emit(); return;
       case 'chat': {
@@ -788,6 +789,13 @@ export class PuzzleEngine {
   // ── Actions used by the UI ───────────────────────────────────────────────
   act(a: OrgAct) { if (this.canAct) this.send({ t: 'act', a }); }
   mod(a: string, extra: Record<string, unknown> = {}) { this.send({ t: 'mod', a, ...extra }); }
+  private ghostOn = false;
+  /** Tell the table whether we're using the faint picture in the frame (eye on the players list). */
+  setGhost(v: boolean) {
+    if (v === this.ghostOn) return;
+    this.ghostOn = v;
+    if (this.connected) this.send({ t: 'ghost', v });
+  }
   sendChat(text: string) { this.send({ t: 'chat', text }); }
   updateProfile() {
     const p = getProfile();
