@@ -608,9 +608,13 @@ function summary(room) {
     };
 }
 
+// Players are matched to their row by this id, not by name: two rows can share a name (Christian's guest row
+// from before he signed in hid his account's 270 pieces, Dec 2026). Hashed so uids aren't sent to everyone.
+function statId(key) { return crypto.createHash('sha256').update('stat:' + key).digest('hex').slice(0, 12); }
+function statKeyOf(c) { return c.user ? 'u:' + c.user.uid : c.cid; }
 function statsList(room) {
-    return Object.values(room.stats).filter(s => s.c > 0).sort((a, b) => b.c - a.c).slice(0, 50)
-        .map(s => ({ name: s.name, color: s.color, c: s.c }));
+    return Object.entries(room.stats).filter(([, s]) => s.c > 0).sort((a, b) => b[1].c - a[1].c).slice(0, 50)
+        .map(([k, s]) => ({ k: statId(k), name: s.name, color: s.color, c: s.c }));
 }
 
 // ── Groups / communities ────────────────────────────────────────────────────
@@ -1287,7 +1291,7 @@ function broadcast(room, obj, except) {
     for (const c of room.clients.values()) if (c !== except) send(c.ws, data);
 }
 function playerView(c) {
-    return { pid: c.pid, name: c.name, color: c.color, cursor: c.cursor, owner: c.mod, verified: !!c.user, x: c.x, y: c.y };
+    return { pid: c.pid, sk: c.cid ? statId(statKeyOf(c)) : undefined, name: c.name, color: c.color, cursor: c.cursor, owner: c.mod, verified: !!c.user, x: c.x, y: c.y };
 }
 function pushChat(room, msg) {
     room.chat.push(msg);
@@ -1347,7 +1351,7 @@ function canAct(room, c) { return !c.spectator && (!room.locked || c.mod); }
 function touch(room) { room.lastActive = Date.now(); room.dirty = true; if (!room.startedAt) room.startedAt = Date.now(); }
 
 function statFor(room, c) {
-    const key = c.user ? 'u:' + c.user.uid : c.cid;
+    const key = statKeyOf(c);
     const s = room.stats[key] || (room.stats[key] = { name: c.name, color: c.color, c: 0 });
     s.name = c.name; s.color = c.color;
     return s;
@@ -1545,6 +1549,14 @@ async function handleJoin(c, msg) {
     }
     c.pid = nextPid++;
     c.room = room;
+    // Played here as a guest on this browser, now signed in: the guest pieces become the account's
+    const guest = c.user && !c.spectator && room.stats[c.cid];
+    if (guest) {
+        const acc = room.stats['u:' + c.user.uid] || (room.stats['u:' + c.user.uid] = { name: guest.name, color: guest.color, c: 0 });
+        acc.c += guest.c;
+        delete room.stats[c.cid];
+        room.dirty = true;
+    }
     c.x = room.img.w / 2; c.y = room.img.h / 2;
     // Reconnect (phones drop sockets a lot): the old socket may not have timed out yet. Hand its pocket to the new
     // connection and retire it, instead of leaving the pieces held by a dead player until the ping sweep notices.

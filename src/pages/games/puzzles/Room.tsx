@@ -584,10 +584,12 @@ function Hud({ engine }: { engine: PuzzleEngine }) {
 // ── Players (top right, always visible) ─────────────────────────────────────
 function Roster({ engine, onInvite }: { engine: PuzzleEngine; onInvite: () => void }) {
   const [open, setOpen] = useState(() => window.innerWidth >= 640);
-  const statByName = new Map(engine.stats.map(s => [s.name, s.c]));
+  // by the row's id (names can repeat, e.g. someone's guest row and account row); by name only for an older server
+  const statById = new Map(engine.stats.filter(s => s.k).map(s => [s.k, s.c]));
+  const statByName = new Map([...engine.stats].reverse().map(s => [s.name, s.c]));
   const merges = Math.max(1, engine.pieceTotal - 1); // joins needed to finish the puzzle
   const players = [...engine.players.values()]
-    .map(p => ({ p, c: statByName.get(p.name) || 0 }))
+    .map(p => ({ p, c: (p.sk ? statById.get(p.sk) : statByName.get(p.name)) || 0 }))
     .sort((a, b) => b.c - a.c || a.p.name.localeCompare(b.p.name));
   const mod = engine.isMod;
   if (!open) {

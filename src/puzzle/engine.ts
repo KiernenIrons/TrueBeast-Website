@@ -18,14 +18,14 @@ export interface Meta {
   ownerName: string; password?: string; obsKey?: string;
 }
 export interface Player {
-  pid: number; name: string; color: string; cursor: string; owner: boolean; verified: boolean;
+  pid: number; sk?: string; name: string; color: string; cursor: string; owner: boolean; verified: boolean;
   x: number; y: number; dx: number; dy: number; last: number; trail: TrailPoint[];
   bubble?: { text: string; until: number };
   /** pressed look while they hold a piece (set by the renderer) */
   press?: PressState;
 }
 export interface ChatMsg { id: string; p?: number; n?: string; col?: string; text: string; ts: number; sys?: boolean; v?: number }
-export interface StatRow { name: string; color: string; c: number }
+export interface StatRow { k?: string; name: string; color: string; c: number }
 interface Group {
   id: number; x: number; y: number; r: number; dx: number; dy: number;
   placed: boolean; pieces: number[]; held: number; pocket: boolean;

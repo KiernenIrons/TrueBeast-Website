@@ -1,5 +1,8 @@
 # Beast Bot Changelog
 
+## [2026-12-29] - Puzzles: players list matched by stat id
+- puzzles.js: stat rows carry `k` (hashed stat key) and `playerView` carries `sk`, so the site matches players to their row by id instead of name (a guest row with the same name hid an account's 270 pieces behind 5). Joining signed in from a browser that played as a guest moves that guest row into the account.
+
 ## [2026-12-29] - Puzzles: sort by shape
 - puzzles.js: new `act` `shapes` (`organizeShapes`): each piece's four sides (flat / tab / hole) are rebuilt from the room seed the same way geometry.ts draws them (`pieceSides`, checked against the real outlines), read as the piece is turned now (`shapeKey`), and every shape gets its own block round the frame (corners, then edges, then by tab count). `spreadNeighbours` got a `strict` mode so pieces never leave their shape block.
 - Site: Sort menu drops Tidy loose pieces and Scatter loose pieces (server still accepts them from old tabs) and gains Sort by shape (key O).
