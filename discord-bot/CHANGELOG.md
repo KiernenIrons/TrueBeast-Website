@@ -1,5 +1,9 @@
 # Beast Bot Changelog
 
+## [2026-12-29] - Puzzles: submitted pictures for the gallery
+- puzzles.js: creating a puzzle from an uploaded or linked picture (with `suggest`, the whole uncropped picture up to 2400px + a 360x240 thumb; GIFs reuse the animation) saves it to `/data/puzzles/submitted` + `submitted.json` (max 500, repeats skipped by hash, removed ones never come back). Admin routes: `GET /api/puzzle-admin/submitted`, `POST …/<id>/approve` (copies the files into the gallery and returns the new gallery id), `DELETE …/<id>`. Pictures are served at `/api/puzzles/submitted/<20-char id>.jpg` without sign-in (unguessable, never listed publicly).
+- Site: create page has "Suggest it for the gallery" (on by default, only for uploads/links); Admin → Puzzles → Submitted lists them with who/when/link, a theme picker, credit and Add to gallery / Remove.
+
 ## [2026-12-29] - Puzzles: eye on players using the faint picture
 - puzzles.js: new WS message `ghost` ({v}) sets `c.ghost`; `playerView` carries `ghost`, sent to the table as `pu`. The site sends it when the faint picture in the frame is on (not in mystery puzzles) and again after reconnecting, and shows an eye on that player's cursor on the players list.
 

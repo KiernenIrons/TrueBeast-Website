@@ -663,7 +663,35 @@ const SFX_EXT = { 'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/wav': 'wav', '
 const SFX_TYPE = { mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', webm: 'audio/webm', m4a: 'audio/mp4', flac: 'audio/flac' };
 const MAX_SFX_BYTES = 15 * 1024 * 1024;
 let gallery = null, puzzleSounds = null, sfxLibrary = [];
+// Submitted pictures (Kiernen, Dec 2026): every uploaded or linked picture someone makes a puzzle from (unless they
+// untick "Suggest it for the gallery") is kept here for Admin → Puzzles → Submitted, where he adds it to a theme or
+// removes it. Files: submitted/<id>.jpg|gif + submitted/t/<id>.jpg; the list is submitted.json. Ids are long and
+// random because the pictures are served without sign-in (an <img> can't send a token); nothing lists them publicly.
+const SUBMIT_DIR = path.join(ROOT, 'submitted');
+const SUBMIT_FILE = path.join(ROOT, 'submitted.json');
+const SUBMIT_MAX = 500;
+let submitted = { items: [], seen: [] }; // seen = hashes of pictures already kept or removed, so repeats aren't re-added
+async function saveSubmission({ data, gif, thumb, w, h, kind, url, user, ownerName, room }) {
+    const hash = crypto.createHash('sha1').update(data).digest('hex').slice(0, 20);
+    if (submitted.seen.includes(hash)) return;
+    const id = rid(20);
+    await fsp.mkdir(path.join(SUBMIT_DIR, 't'), { recursive: true });
+    await fsp.writeFile(path.join(SUBMIT_DIR, id + (gif ? '.gif' : '.jpg')), data);
+    await fsp.writeFile(path.join(SUBMIT_DIR, 't', id + '.jpg'), thumb);
+    submitted.items.unshift({ id, hash, gif: !!gif, w, h, kind, url: url || null, at: Date.now(),
+        by: { name: ownerName, uid: user?.uid || null, email: user?.email || null }, room: { id: room.id, name: room.name } });
+    submitted.seen.push(hash);
+    // too many waiting: drop the oldest
+    for (const old of submitted.items.splice(SUBMIT_MAX)) await dropSubmissionFiles(old);
+    if (submitted.seen.length > 20000) submitted.seen.splice(0, submitted.seen.length - 20000);
+    await writeJson(SUBMIT_FILE, submitted);
+}
+async function dropSubmissionFiles(s) {
+    await fsp.rm(path.join(SUBMIT_DIR, s.id + (s.gif ? '.gif' : '.jpg')), { force: true }).catch(() => {});
+    await fsp.rm(path.join(SUBMIT_DIR, 't', s.id + '.jpg'), { force: true }).catch(() => {});
+}
 async function loadAdminData() {
+    try { submitted = JSON.parse(await fsp.readFile(SUBMIT_FILE, 'utf8')); } catch { submitted = { items: [], seen: [] }; }
     await fsp.mkdir(path.join(GALLERY_DIR, 't'), { recursive: true });
     await fsp.mkdir(SFX_DIR, { recursive: true });
     await fsp.mkdir(CURSOR_DIR, { recursive: true });
@@ -806,6 +834,8 @@ async function handleAdminHttp(req, res, p) {
     if (sf && req.method === 'GET') return sendFile(res, path.join(SFX_DIR, sf[1]), SFX_TYPE[sf[2]]);
     const cf = /^\/api\/puzzles\/cursors\/([A-Za-z0-9]{10,20}\.png)$/.exec(p);
     if (cf && req.method === 'GET') return sendFile(res, path.join(CURSOR_DIR, cf[1]), 'image/png');
+    const sm = /^\/api\/puzzles\/submitted\/((?:t\/)?[A-Za-z0-9]{20}\.(jpg|gif))$/.exec(p);
+    if (sm && req.method === 'GET') return sendFile(res, path.join(SUBMIT_DIR, sm[1]), sm[2] === 'gif' ? 'image/gif' : 'image/jpeg');
     const gf = /^\/api\/puzzles\/gallery\/((?:t\/)?[A-Za-z0-9]{10,20}\.(?:jpg|gif))$/.exec(p);
     if (gf && req.method === 'GET') {
         const file = path.join(GALLERY_DIR, gf[1]);
@@ -886,6 +916,29 @@ async function handleAdminHttp(req, res, p) {
         await fsp.writeFile(path.join(CURSOR_DIR, file), data);
         return sendJson(res, 200, { file });
     }
+    if (p === '/api/puzzle-admin/submitted' && req.method === 'GET') {
+        const base = '/api/puzzles/submitted/';
+        return sendJson(res, 200, { items: submitted.items.map(s => ({ ...s, hash: undefined, file: base + s.id + (s.gif ? '.gif' : '.jpg'), thumb: base + 't/' + s.id + '.jpg', live: rooms.has(s.room.id) })) });
+    }
+    const sb = /^\/api\/puzzle-admin\/submitted\/([A-Za-z0-9]{20})(\/approve)?$/.exec(p);
+    if (sb) {
+        const s = submitted.items.find(x => x.id === sb[1]);
+        if (!s) return sendJson(res, 404, { error: 'That picture is already gone.' });
+        if (sb[2] && req.method === 'POST') {
+            // copy it into the gallery's own files; the admin page then adds it to a theme and saves the gallery
+            const gid = rid(14), ext = s.gif ? '.gif' : '.jpg';
+            await fsp.copyFile(path.join(SUBMIT_DIR, s.id + ext), path.join(GALLERY_DIR, gid + ext));
+            await fsp.copyFile(path.join(SUBMIT_DIR, 't', s.id + '.jpg'), path.join(GALLERY_DIR, 't', gid + '.jpg'));
+            return sendJson(res, 200, { id: gid, gif: s.gif, w: s.w, h: s.h });
+        }
+        if (!sb[2] && req.method === 'DELETE') {
+            submitted.items = submitted.items.filter(x => x !== s);
+            await dropSubmissionFiles(s);
+            await writeJson(SUBMIT_FILE, submitted);
+            return sendJson(res, 200, { ok: true });
+        }
+        return sendJson(res, 405, { error: 'Method not allowed' });
+    }
     if (p === '/api/puzzle-admin/rooms' && req.method === 'GET') {
         const list = [...rooms.values()].sort((a, b) => playerCount(b) - playerCount(a) || b.lastActive - a.lastActive)
             .map(r => ({ ...summary(r), thumb: imgUrl(r.img.thumb), animated: !!r.img.anim, spectators: r.clients.size - playerCount(r) }));
@@ -918,7 +971,7 @@ async function handleHttp(req, res, url) {
         return;
     }
     if (p === '/api/puzzle-stream') return handleStream(req, res, url);
-    if (p.startsWith('/api/puzzle-gallery') || p.startsWith('/api/puzzle-sounds') || p.startsWith('/api/puzzle-cursors') || p.startsWith('/api/puzzle-admin') || p.startsWith('/api/puzzles/gallery/') || p.startsWith('/api/puzzles/sfx/') || p.startsWith('/api/puzzles/cursors/')) return handleAdminHttp(req, res, p);
+    if (p.startsWith('/api/puzzles/submitted/') || p.startsWith('/api/puzzle-gallery') || p.startsWith('/api/puzzle-sounds') || p.startsWith('/api/puzzle-cursors') || p.startsWith('/api/puzzle-admin') || p.startsWith('/api/puzzles/gallery/') || p.startsWith('/api/puzzles/sfx/') || p.startsWith('/api/puzzles/cursors/')) return handleAdminHttp(req, res, p);
 
     const im = /^\/api\/puzzles\/img\/([A-Za-z0-9]{6,20}(?:_t)?\.(?:jpg|gif))$/.exec(p);
     if (im && req.method === 'GET') {
@@ -1072,6 +1125,17 @@ async function createRoom(req, res) {
     if (gif) await fsp.writeFile(path.join(IMG_DIR, room.img.anim.file), gif);
     rooms.set(id, room);
     await saveRoom(room);
+    // uploaded or linked pictures go to Admin → Puzzles → Submitted (never gallery picks); a failure here never stops the puzzle
+    if (body.suggest && (body.suggest.kind === 'upload' || body.suggest.kind === 'link')) {
+        const sg = body.suggest;
+        const orig = gif ? null : decode(sg.image);
+        const sthumb = decode(sg.thumb);
+        const sw = Math.round(num(sg.w)), sh = Math.round(num(sg.h));
+        if ((gif || orig) && sthumb && sw > 0 && sh > 0 && sw <= 20000 && sh <= 20000)
+            saveSubmission({ data: gif || orig, gif: !!gif, thumb: sthumb, w: sw, h: sh, kind: sg.kind,
+                url: sg.kind === 'link' && /^https?:\/\//.test(sg.url || '') ? String(sg.url).slice(0, 500) : null,
+                user, ownerName: room.ownerName, room }).catch(e => console.error('[Puzzles] submission save failed:', e.message));
+    }
     console.log(`[Puzzles] Created ${id} (${cols}x${rows}${gif ? ', animated' : ''}${room.hard ? ', hard' : ''}${room.mystery ? ', mystery' : ''}) by ${room.ownerName}`);
     return sendJson(res, 200, { id, ownerKey: room.ownerKey, obsKey: room.obsKey });
 }

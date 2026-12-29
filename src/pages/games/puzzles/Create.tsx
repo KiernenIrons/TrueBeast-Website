@@ -68,6 +68,23 @@ function vivid(ctx: CanvasRenderingContext2D, w: number, h: number) {
   ctx.putImageData(im, 0, 0);
 }
 
+/** The whole uncropped picture (max 2400px, no Vivid boost) + a 360x240 thumb, for Admin → Puzzles → Submitted.
+ *  A GIF is sent once already as the animation, so only its size and thumb go along. */
+function suggestion(im: HTMLImageElement, from: { kind: string; url?: string }, isGif: boolean) {
+  const w0 = im.naturalWidth, h0 = im.naturalHeight;
+  const tc = document.createElement('canvas'); tc.width = 360; tc.height = 240;
+  const tk = Math.max(360 / w0, 240 / h0);
+  tc.getContext('2d')!.drawImage(im, (360 - w0 * tk) / 2, (240 - h0 * tk) / 2, w0 * tk, h0 * tk);
+  const thumb = tc.toDataURL('image/jpeg', 0.8);
+  if (isGif) return { kind: from.kind, url: from.url, thumb, w: w0, h: h0 };
+  const k = Math.min(1, MAX_OUT / Math.max(w0, h0));
+  const cv = document.createElement('canvas'); cv.width = Math.round(w0 * k); cv.height = Math.round(h0 * k);
+  const x = cv.getContext('2d')!; x.imageSmoothingQuality = 'high'; x.drawImage(im, 0, 0, cv.width, cv.height);
+  let q = 0.88, image = cv.toDataURL('image/jpeg', q);
+  while (image.length > 7_500_000 && q > 0.5) { q -= 0.1; image = cv.toDataURL('image/jpeg', q); }
+  return { kind: from.kind, url: from.url, image, thumb, w: cv.width, h: cv.height };
+}
+
 function fitRect(iw: number, ih: number, aspect: number | null): Rect {
   if (!aspect) return { x: 0, y: 0, w: iw, h: ih };
   let w = iw, h = iw / aspect;
@@ -149,6 +166,9 @@ export default function CreatePuzzle() {
   // animated puzzles: the original GIF is kept and played on the pieces (null = still picture)
   const [gif, setGif] = useState<Blob | null>(null);
   const [link, setLink] = useState('');
+  // where the loaded picture came from: uploaded or linked ones are suggested for the gallery (Admin → Puzzles → Submitted)
+  const [picFrom, setPicFrom] = useState<{ kind: Source; url?: string }>({ kind: 'gallery' });
+  const [suggest, setSuggest] = useState(true);
   const [err, setErr] = useState('');
   const [aspectIdx, setAspectIdx] = useState(0);
   const [crop, setCrop] = useState<Rect>({ x: 0, y: 0, w: 1, h: 1 });
@@ -217,6 +237,7 @@ export default function CreatePuzzle() {
   };
 
   const pickGallery = (i: Pic) => {
+    setPicFrom({ kind: 'gallery' });
     loadPicture(i.full(Math.min(MAX_OUT, i.width)), i.author ? { name: i.author, url: i.url } : null, true);
   };
   const surprise = () => {
@@ -248,6 +269,7 @@ export default function CreatePuzzle() {
       tc.getContext('2d')!.drawImage(cv, 0, 0, tc.width, tc.height);
       const thumb = tc.toDataURL('image/jpeg', 0.82);
       const zones = PuzzleEngine.zonesFor(cv, chosen.cols, chosen.rows);
+      const sug = suggest && picFrom.kind !== 'gallery' ? suggestion(img, picFrom, !!gif) : undefined;
       const token = user ? await user.getIdToken() : null;
       const prof = getProfile();
       const res = await api<{ id: string; ownerKey: string; obsKey: string }>('/api/puzzles', {
@@ -256,7 +278,7 @@ export default function CreatePuzzle() {
           name: name.trim() || `${prof.name}'s puzzle`, ownerName: prof.name, image, thumb, w: ow, h: oh,
           cols: chosen.cols, rows: chosen.rows, hard, mystery, maxPlayers, password, registeredOnly,
           visibility: groupId ? visibility : (visibility === 'group' ? 'public' : visibility), groupId: groupId || null,
-          zones, credit, clientId: clientId(),
+          zones, credit, clientId: clientId(), suggest: sug,
           anim: gif ? { data: await readDataUrl(gif), vivid: boost, crop: [crop.x / img.naturalWidth, crop.y / img.naturalHeight, crop.w / img.naturalWidth, crop.h / img.naturalHeight] } : undefined,
         },
       });
@@ -336,16 +358,16 @@ export default function CreatePuzzle() {
                   <label
                     className="flex flex-col items-center justify-center gap-3 h-72 rounded-xl border-2 border-dashed border-white/15 hover:border-orange-400/60 cursor-pointer text-center px-4"
                     onDragOver={e => e.preventDefault()}
-                    onDrop={e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) loadPicture(URL.createObjectURL(f), null, false, f); }}
+                    onDrop={e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) setPicFrom({ kind: 'upload' }); if (f) loadPicture(URL.createObjectURL(f), null, false, f); }}
                   >
                     <Upload size={32} className="text-gray-400" />
                     <span className="text-white font-semibold">Drop a picture here or click to choose</span>
                     <span className="text-sm text-gray-400">JPG, PNG, WebP or GIF (GIFs keep moving, even on the pieces). Only upload pictures you're allowed to share.</span>
-                    <input type="file" accept="image/*" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) loadPicture(URL.createObjectURL(f), null, false, f); }} />
+                    <input type="file" accept="image/*" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) setPicFrom({ kind: 'upload' }); if (f) loadPicture(URL.createObjectURL(f), null, false, f); }} />
                   </label>
                 )}
                 {source === 'link' && (
-                  <form className="py-10 max-w-lg mx-auto" onSubmit={e => { e.preventDefault(); if (/^https?:\/\//.test(link)) loadPicture(link, null, true); else setErr('Paste a link starting with https://'); }}>
+                  <form className="py-10 max-w-lg mx-auto" onSubmit={e => { e.preventDefault(); if (/^https?:\/\//.test(link)) { setPicFrom({ kind: 'link', url: link }); loadPicture(link, null, true); } else setErr('Paste a link starting with https://'); }}>
                     <label className="text-sm font-semibold text-white">Picture link</label>
                     <div className="flex gap-2 mt-1.5">
                       <input className={input} value={link} onChange={e => setLink(e.target.value)} placeholder="https://…/picture.jpg" />
@@ -405,6 +427,7 @@ export default function CreatePuzzle() {
                 <RotateCw size={18} className="mb-1 text-orange-400" /><div className="text-sm font-semibold text-white">Hard</div><div className="text-xs text-gray-400">Pieces are rotated too</div>
               </button>
             </div>
+            {picFrom.kind !== 'gallery' && <Toggle on={suggest} onChange={setSuggest} label="Suggest it for the gallery" hint="TrueBeast may add your picture to the puzzle gallery for everyone. Turn off for personal photos." />}
             <Toggle on={boost} onChange={setBoost} label="Vivid colours" hint="Makes dull colours pop. Turn off to keep the photo exactly as it is." />
             <Toggle on={mystery} onChange={setMystery} label="Mystery puzzle" hint="Turns off the picture preview for everyone. Good luck!" />
 

@@ -404,6 +404,7 @@ async function partyReact(msg) {
 
 // ── Latest update notes (shown via /bot-updates) ─────────────────────────────
 const UPDATE_NOTES = [
+    { name: '🖼️ Suggest pictures for the puzzle gallery', value: 'Made a puzzle from your own picture or a link? It can now be suggested for the puzzle gallery, so TrueBeast can add the best ones for everyone. It\'s on by default; turn off "Suggest it for the gallery" on the create page for personal photos.' },
     { name: '👁️ See who peeks', value: 'On the puzzle players list, a small eye now sits on the cursor of anyone using the faint picture in the frame, so everyone knows who is peeking.' },
     { name: '💬 Puzzle chat starts fresh', value: 'Puzzle table chat is no longer kept: once everyone has left a puzzle (or it gets restarted), the chat is wiped, so the next session starts with an empty chat.' },
     { name: '🧩 Right piece counts for everyone', value: 'The puzzle players list could show the wrong count for someone who played as a guest before signing in (it showed their few guest pieces instead of their real total). Fixed, and pieces you placed as a guest now add to your account when you sign in on the same browser. Piece counts also add up properly now: a finished puzzle\'s counts total exactly its number of pieces (pieces dropped alone into the frame were being counted twice).' },

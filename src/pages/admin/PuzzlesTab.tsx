@@ -14,13 +14,14 @@ import { SoundEditor } from '@/pages/games/puzzles/SoundPicker';
 import { CursorSwatch } from '@/pages/games/puzzles/ui';
 import { cursorImage, onCursorsChange, setCursorList, type ImageCursor, type XmasWindow } from '@/puzzle/cursors';
 import { readCursorFile, toStrip } from '@/puzzle/cursorFile';
-import { MousePointer2 } from 'lucide-react';
+import { MousePointer2, Inbox, Link as LinkIcon } from 'lucide-react';
 
 // ---------------------------------------------------------------------------
 // Admin → Puzzles (super admin only; the puzzle server checks it too):
 //   Pictures: the themes on the create page and their pictures (upload, credit, order, hide, delete).
 //   Sounds:   the sound for each puzzle action, the same for every player (built-in or part of an uploaded file).
 //   Cursors:  the uploaded cursors players pick from (free / costs a pick / Christmas), with size and tip.
+//   Submitted: pictures players uploaded or linked to make a puzzle, waiting for Kiernen to add them to a theme or remove them.
 //   Rooms:    every puzzle on the server, with a delete button.
 // Server side: handleAdminHttp in discord-bot/puzzles.js (gallery.json, gallery/, sounds.json).
 // ---------------------------------------------------------------------------
@@ -31,7 +32,7 @@ const iconBtn = 'h-8 w-8 inline-flex items-center justify-center rounded-lg bg-w
 const GROUPS: [ThemeGroup, string][] = [['seasonal', 'Holidays'], ['fun', 'Fun & art'], ['photos', 'Photos']];
 const CREDIT_KEY = 'tb-admin-puzzle-credit';
 
-type Section = 'pictures' | 'sounds' | 'cursors' | 'rooms';
+type Section = 'pictures' | 'submitted' | 'sounds' | 'cursors' | 'rooms';
 
 export default function PuzzlesTab() {
   const [section, setSection] = useState<Section>('pictures');
@@ -43,11 +44,13 @@ export default function PuzzlesTab() {
     <div className="space-y-5">
       <div className="flex flex-wrap gap-2">
         {pill('pictures', <ImageIcon size={16} />, 'Pictures')}
+        {pill('submitted', <Inbox size={16} />, 'Submitted')}
         {pill('sounds', <Volume2 size={16} />, 'Sounds')}
         {pill('cursors', <MousePointer2 size={16} />, 'Cursors')}
         {pill('rooms', <LayoutGrid size={16} />, 'Rooms')}
       </div>
       {section === 'pictures' && <PicturesSection />}
+      {section === 'submitted' && <SubmittedSection />}
       {section === 'sounds' && <SoundsSection />}
       {section === 'cursors' && <CursorsSection />}
       {section === 'rooms' && <RoomsSection />}
@@ -548,6 +551,111 @@ const ago = (t: number) => {
   const s = Math.max(0, (Date.now() - t) / 1000);
   return s < 60 ? 'just now' : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : `${Math.floor(s / 86400)} days ago`;
 };
+
+// ── Submitted pictures ──────────────────────────────────────────────────────
+
+interface Submission {
+  id: string; gif: boolean; w: number; h: number; kind: 'upload' | 'link'; url: string | null; at: number;
+  by: { name: string; uid: string | null; email: string | null }; room: { id: string; name: string }; live: boolean;
+  file: string; thumb: string;
+}
+
+function SubmittedSection() {
+  const token = useToken();
+  const { gallery, ready } = useGallery();
+  const [items, setItems] = useState<Submission[] | null>(null);
+  const [err, setErr] = useState(''); const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [themeFor, setThemeFor] = useState<Record<string, string>>({});
+  const [creditFor, setCreditFor] = useState<Record<string, string>>({});
+  const [lastTheme, setLastTheme] = useState(() => localStorage.getItem('tb-admin-submit-theme') || '');
+  const load = async () => {
+    try { setItems((await api<{ items: Submission[] }>('/api/puzzle-admin/submitted', { token: await token() })).items); setErr(''); }
+    catch (e) { setErr(e instanceof Error ? e.message : 'Couldn\'t load the pictures.'); }
+  };
+  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const themes = gallery.themes;
+  const pickedTheme = (s: Submission) => themeFor[s.id] ?? (themes.some(t => t.key === lastTheme) ? lastTheme : '');
+
+  const remove = async (s: Submission, quiet = false) => {
+    await api(`/api/puzzle-admin/submitted/${s.id}`, { method: 'DELETE', token: await token() });
+    setItems(list => list && list.filter(x => x.id !== s.id));
+    if (!quiet) setMsg('Removed it.');
+  };
+  const approve = async (s: Submission) => {
+    const key = pickedTheme(s);
+    const theme = themes.find(t => t.key === key);
+    if (!theme) { setErr('Pick a theme for it first.'); return; }
+    setBusy(s.id); setErr(''); setMsg('');
+    try {
+      const t = await token();
+      const up = await api<{ id: string; gif: boolean; w: number; h: number }>(`/api/puzzle-admin/submitted/${s.id}/approve`, { method: 'POST', token: t });
+      const name = (creditFor[s.id] || '').trim();
+      const pic: PicData = { id: up.id, kind: 'up', w: up.w, h: up.h, credit: name ? { name, url: s.kind === 'link' && s.url ? s.url : null } : null, ...(up.gif ? { gif: true } : {}) };
+      // the latest saved gallery, so nothing edited elsewhere is lost
+      const fresh = (await api<{ gallery: GalleryData | null }>('/api/puzzle-gallery')).gallery || gallery;
+      const next: GalleryData = { ...fresh, themes: fresh.themes.map(th => th.key === key ? { ...th, pics: [...th.pics, pic] } : th) };
+      const r = await api<{ gallery: GalleryData }>('/api/puzzle-gallery', { method: 'PUT', body: { gallery: next }, token: t });
+      setGalleryCache(r.gallery);
+      await remove(s, true);
+      localStorage.setItem('tb-admin-submit-theme', key); setLastTheme(key);
+      setMsg(`Added to ${theme.emoji} ${theme.label}. Players can pick it now.`);
+    } catch (e) { setErr(e instanceof Error ? e.message : 'Couldn\'t add it.'); }
+    setBusy(null);
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="glass rounded-2xl p-4 flex flex-wrap items-center gap-3">
+        <div className="flex-1 min-w-[220px]">
+          <div className="font-semibold text-white">{items ? `${items.length} picture${items.length === 1 ? '' : 's'} waiting` : 'Submitted pictures'}</div>
+          <div className="text-xs text-gray-400">Pictures people uploaded or linked to make a puzzle (unless they turned off "Suggest it for the gallery"). Nothing shows to players until you add it to a theme. Only add pictures you're allowed to use.</div>
+        </div>
+        <button type="button" onClick={load} className={iconBtn} title="Refresh"><RefreshCw size={15} /></button>
+      </div>
+      <Status msg={msg} err={err} />
+      {!items || !ready ? (
+        <div className="glass rounded-2xl p-8 flex items-center justify-center gap-2 text-gray-400"><Loader2 className="animate-spin" size={18} /> Loading…</div>
+      ) : !items.length ? (
+        <div className="glass rounded-2xl p-8 text-center text-gray-400 text-sm">Nothing waiting. New uploads and links show up here.</div>
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {items.map(s => (
+            <div key={s.id} className="glass rounded-2xl overflow-hidden flex flex-col">
+              <a href={apiUrl(s.file)} target="_blank" rel="noreferrer" className="relative block bg-black/30" title="Open the full picture">
+                <img src={apiUrl(s.thumb)} alt="" className="w-full aspect-[3/2] object-cover" loading="lazy" />
+                {s.gif && <span className="absolute top-2 left-2 rounded bg-violet-500/80 px-1.5 text-[10px] font-bold text-white">GIF</span>}
+                <span className="absolute bottom-2 right-2 rounded bg-black/60 px-1.5 text-[10px] text-gray-200">{s.w}×{s.h}</span>
+              </a>
+              <div className="p-3 flex-1 flex flex-col gap-2">
+                <div className="text-xs text-gray-400 space-y-0.5">
+                  <div><span className="text-white font-semibold">{s.by.name}</span>{s.by.email ? <> · {s.by.email}</> : <> · guest</>}</div>
+                  <div>{s.kind === 'link' ? 'Linked' : 'Uploaded'} {ago(s.at)} for {s.live ? <a href={`/games/puzzles/${s.room.id}`} target="_blank" rel="noreferrer" className="text-orange-300 hover:underline">{s.room.name}</a> : <span>{s.room.name}</span>}</div>
+                  {s.url && <a href={s.url} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-orange-300 hover:underline truncate"><LinkIcon size={11} className="shrink-0" /><span className="truncate">{s.url}</span></a>}
+                </div>
+                <select className={input + ' !py-1.5'} value={pickedTheme(s)} onChange={e => setThemeFor(m => ({ ...m, [s.id]: e.target.value }))}>
+                  <option value="">Pick a theme…</option>
+                  {GROUPS.map(([g, gl]) => (
+                    <optgroup key={g} label={gl}>
+                      {themes.filter(t => t.group === g).map(t => <option key={t.key} value={t.key}>{t.emoji} {t.label}{t.hidden ? ' (hidden)' : ''}</option>)}
+                    </optgroup>
+                  ))}
+                </select>
+                <input className={input + ' !py-1.5'} placeholder="Credit (optional): who made it" value={creditFor[s.id] || ''} onChange={e => setCreditFor(m => ({ ...m, [s.id]: e.target.value }))} />
+                <div className="flex gap-2 mt-auto">
+                  <button type="button" disabled={busy === s.id || !pickedTheme(s)} onClick={() => approve(s)} className="btn-primary !py-1.5 text-sm flex-1 disabled:opacity-40">
+                    {busy === s.id ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Add to gallery
+                  </button>
+                  <button type="button" disabled={busy === s.id} onClick={() => remove(s).catch(e => setErr(e instanceof Error ? e.message : 'Couldn\'t remove it.'))} className="btn-secondary !py-1.5 text-sm" title="Remove"><Trash2 size={14} /> Remove</button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function RoomsSection() {
   const token = useToken();
