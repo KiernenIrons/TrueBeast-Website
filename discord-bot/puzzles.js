@@ -1310,8 +1310,11 @@ function release(room, c) {
 function tryMerge(room, g) {
     const tol = Math.min(room.pw, room.ph) * 0.3;
     const absorbed = [];
+    // gained = how many loose groups this drop got rid of, the frame counting as one more group: so a finished
+    // puzzle's counts add up to exactly its piece count (counting frame drops on top of joins counted islands twice)
+    let gained = 0;
     let cur = g;
-    if (!cur.placed && cur.r === 0 && Math.hypot(cur.x, cur.y) < tol) { cur.x = 0; cur.y = 0; cur.placed = true; }
+    if (!cur.placed && cur.r === 0 && Math.hypot(cur.x, cur.y) < tol) { cur.x = 0; cur.y = 0; cur.placed = true; gained++; }
     const { cols, rows } = room;
     let changed = true;
     while (changed) {
@@ -1331,6 +1334,7 @@ function tryMerge(room, g) {
                 if (cur.placed && !og.placed) { keep = cur; gone = og; }
                 else if (og.placed === cur.placed && cur.pieces.length > og.pieces.length) { keep = cur; gone = og; }
                 const pos = cur.placed && !og.placed ? [cur.x, cur.y] : [og.x, og.y];
+                if (!(keep.placed && gone.placed)) gained++; // two pieces already in the frame joining isn't a new piece
                 for (const pp of gone.pieces) { keep.pieces.push(pp); room.pieceGroup[pp] = keep.id; }
                 keep.placed = keep.placed || gone.placed;
                 keep.x = pos[0]; keep.y = pos[1];
@@ -1343,7 +1347,7 @@ function tryMerge(room, g) {
             }
         }
     }
-    return { final: cur, absorbed };
+    return { final: cur, absorbed, gained };
 }
 
 function canAct(room, c) { return !c.spectator && (!room.locked || c.mod); }
@@ -1398,11 +1402,7 @@ function handleMessage(c, msg) {
             g.held = 0; g.pocket = false;
             room.dirtyMoves.delete(g.id);
             touch(room);
-            const wasPlaced = g.placed;
-            const { final, absorbed } = tryMerge(room, g);
-            // what this drop counts for the player: every group it joined, or 1 for putting a lone piece straight into the
-            // frame (that used to count for points but not on the players list, Kiernen noticed Dec 2026)
-            const gained = absorbed.length + (final.placed && !wasPlaced && !absorbed.length ? 1 : 0);
+            const { final, absorbed, gained } = tryMerge(room, g);
             if (gained) { statFor(room, c).c += gained; if (c.hist) { c.hist.c += gained; historyDirty = true; } }
             addPoints(c, gained);
             broadcast(room, { t: 'd', p: c.pid, g: final.id, x: final.x, y: final.y, r: final.r, pl: final.placed ? 1 : 0, ab: absorbed, src: g.id, st: gained ? statsList(room) : undefined });

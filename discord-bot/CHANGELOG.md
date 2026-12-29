@@ -1,5 +1,8 @@
 # Beast Bot Changelog
 
+## [2026-12-29] - Puzzles: piece counts add up to the piece count
+- puzzles.js: `tryMerge` returns `gained` = loose groups removed by the drop, the frame counting as one group (+1 for snapping into the frame, +1 per join unless both sides were already in the frame). A finished puzzle's counts now total exactly its pieces; the earlier frame-drop fix counted lone frame pieces twice (once placed, again when joined). Points use the same number.
+
 ## [2026-12-29] - Puzzles: players list matched by stat id
 - puzzles.js: stat rows carry `k` (hashed stat key) and `playerView` carries `sk`, so the site matches players to their row by id instead of name (a guest row with the same name hid an account's 270 pieces behind 5). Joining signed in from a browser that played as a guest moves that guest row into the account.
 
