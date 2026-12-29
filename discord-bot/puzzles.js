@@ -516,7 +516,7 @@ function roomToDisk(room) {
         hard: room.hard, mystery: room.mystery, maxPlayers: room.maxPlayers, password: room.password,
         registeredOnly: room.registeredOnly, visibility: room.visibility, groupId: room.groupId,
         locked: room.locked, chatDisabled: room.chatDisabled, startedAt: room.startedAt, completedAt: room.completedAt,
-        zones: room.zones, chat: room.chat, stats: room.stats, rewarded: room.rewarded || [], members: [...room.members], banned: [...room.banned],
+        zones: room.zones, stats: room.stats, // chat is never saved (Kiernen, Dec 2026): it lasts while people are at the table rewarded: room.rewarded || [], members: [...room.members], banned: [...room.banned],
         groups: [...room.groups.values()].map(g => [g.id, g.x, g.y, g.r, g.placed ? 1 : 0, g.pieces]),
     };
 }
@@ -525,7 +525,7 @@ function hydrate(d) {
     const room = {
         ...d, pw: d.img.w / d.cols, ph: d.img.h / d.rows,
         members: new Set(d.members || []), banned: new Set(d.banned || []),
-        chat: d.chat || [], stats: d.stats || {}, rewarded: d.rewarded || [], clients: new Map(),
+        chat: [], stats: d.stats || {}, rewarded: d.rewarded || [], clients: new Map(),
         dirtyMoves: new Set(), dirtyCursors: new Set(), dirty: false, lastOrganize: 0,
     };
     room.groups = new Map();
@@ -1505,6 +1505,7 @@ function handleMod(c, msg) {
             for (const o of room.clients.values()) release(room, o);
             freshGroups(room);
             room.startedAt = null; room.completedAt = null; room.stats = {}; room.dirty = true;
+            room.chat = [];
             broadcast(room, { t: 'reset', groups: serializeGroups(room) });
             sysChat(room, `${c.name} restarted the puzzle`);
             return;
@@ -1631,7 +1632,9 @@ function onConnection(ws, req) {
         if (!c.spectator) {
             room.lastActive = Date.now(); room.dirty = true; // empty-room timers count from when the last player left
             broadcast(room, { t: 'pl', p: c.pid });
-            if (rooms.has(room.id)) sysChat(room, `${c.name} left`);
+            // last player gone = the session is over: forget the chat (OBS overlays still watching are told to clear it)
+            if (!playerCount(room)) { room.chat = []; broadcast(room, { t: 'chatclear' }); }
+            else if (rooms.has(room.id)) sysChat(room, `${c.name} left`);
         } else broadcast(room, { t: 'spec', n: room.clients.size - playerCount(room) });
     });
     ws.on('error', () => {});

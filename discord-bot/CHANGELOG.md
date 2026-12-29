@@ -1,5 +1,8 @@
 # Beast Bot Changelog
 
+## [2026-12-29] - Puzzles: chat isn't kept between sessions
+- puzzles.js: room chat is no longer written to the room files (and old saved chat is ignored on load); it's cleared when the last player leaves (overlays get `t: 'chatclear'`) and on restart.
+
 ## [2026-12-29] - Puzzles: piece counts add up to the piece count
 - puzzles.js: `tryMerge` returns `gained` = loose groups removed by the drop, the frame counting as one group (+1 for snapping into the frame, +1 per join unless both sides were already in the frame). A finished puzzle's counts now total exactly its pieces; the earlier frame-drop fix counted lone frame pieces twice (once placed, again when joined). Points use the same number.
 

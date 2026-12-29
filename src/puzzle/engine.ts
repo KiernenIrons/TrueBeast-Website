@@ -325,7 +325,7 @@ export class PuzzleEngine {
         return;
       }
       case 'reset':
-        this.drag = null; this.pocket = []; this.done = null; this.stats = [];
+        this.drag = null; this.pocket = []; this.done = null; this.stats = []; this.chat = [];
         if (this.meta) { this.meta.completedAt = null; this.meta.startedAt = null; }
         this.setGroups(m.groups); this.emit();
         return;
@@ -340,6 +340,7 @@ export class PuzzleEngine {
       case 'pl': this.players.delete(m.p); this.dirty = true; this.emit(); return;
       case 'pu': { const p = this.players.get(m.p.pid); if (p) Object.assign(p, { name: m.p.name, color: m.p.color, cursor: m.p.cursor }); this.dirty = true; this.emit(); return; }
       case 'spec': this.spectators = m.n; this.emit(); return;
+      case 'chatclear': this.chat = []; this.emit(); return;
       case 'chat': {
         const msg: ChatMsg = m.m;
         this.chat.push(msg); if (this.chat.length > 200) this.chat.splice(0, this.chat.length - 200);
