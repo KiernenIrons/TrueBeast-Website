@@ -125,6 +125,10 @@ export class PuzzleEngine {
   private layerKey = '';
   private layerLive = ''; // ids of the moving groups left out of it
   private layerCam = { x: 0, y: 0 }; // where the camera was when it was drawn
+  // the highlight shine of the pieces in it, faded in and out on top (see draw)
+  private shineLayer: HTMLCanvasElement | null = null;
+  private shineCtx: CanvasRenderingContext2D | null = null;
+  private shineReady = false;
   // something on top of the table changed (a cursor list, a picture loading): redraw without redrawing the table
   private overlayDirty = false;
   private hitCtx = document.createElement('canvas').getContext('2d')!;
@@ -1324,7 +1328,7 @@ export class PuzzleEngine {
     }
     if (this.confetti.length) active = true;
     if (this.borderGlow && now - this.borderGlow < BORDER_MS) active = true;
-    if ((this.highlightOn || this.autoHighlightActive) && s.a11y.shine) active = scene = true;
+    if ((this.highlightOn || this.autoHighlightActive) && s.a11y.shine) active = true; // the pulse is an overlay (see draw)
     if (s.perf.debug) active = true;
 
     if (!active && !this.dirty && !this.overlayDirty) return;
@@ -1453,6 +1457,8 @@ export class PuzzleEngine {
     const shadowsOn = s.a11y.shadows && this.shadows.length === this.sprites.length && this.shadows.length > 0;
     const L = Math.min(pw, ph);
     const showPieces = !overlay || overlay.pieces;
+    let shineTo: CanvasRenderingContext2D | null = null; // set while building the table picture with the shine on
+    const shineAlpha = 0.1 + 0.1 * Math.sin(t / 220);
     const drawGroup = (g: Group) => {
         const [a, b, c, d] = this.worldBB(g);
         if (c < viewL || a > viewR || d < viewT || b > viewB) return;
@@ -1480,12 +1486,22 @@ export class PuzzleEngine {
             this.blit(ctx, p, cx - (pw / 2 + pad) * e, cy - (ph / 2 + pad) * e, sw * e, sh * e);
           } else this.blit(ctx, p, pc * pw - pad, pr * ph - pad, sw, sh);
         }
+        // the shine overlay: this group hides any shine under it (it's drawn on top of those pieces)
+        if (shineTo && !(hl && single)) {
+          shineTo.setTransform(ctx.getTransform());
+          shineTo.globalCompositeOperation = 'destination-out'; shineTo.fillStyle = '#000';
+          for (const p of g.pieces) { const pc = p % cols, pr = (p / cols) | 0; shineTo.translate(pc * pw, pr * ph); shineTo.fill(this.paths[p]); shineTo.translate(-pc * pw, -pr * ph); }
+          shineTo.globalCompositeOperation = 'source-over';
+        }
         if (hl && single) {
           const p = g.pieces[0], pc = p % cols, pr = (p / cols) | 0;
           ctx.save();
           ctx.translate(pc * pw, pr * ph);
           if (enlarge) { ctx.translate(pw / 2, ph / 2); ctx.scale(1.08, 1.08); ctx.translate(-pw / 2, -ph / 2); }
-          if (s.a11y.shine) { ctx.fillStyle = `rgba(255,255,255,${0.1 + 0.1 * Math.sin(t / 220)})`; ctx.fill(this.paths[p]); }
+          if (s.a11y.shine) {
+            if (shineTo) { shineTo.setTransform(ctx.getTransform()); shineTo.fillStyle = '#fff'; shineTo.fill(this.paths[p]); } // pulsed in draw()
+            else { ctx.fillStyle = `rgba(255,255,255,${shineAlpha})`; ctx.fill(this.paths[p]); }
+          }
           if (s.a11y.outline) { ctx.save(); ctx.clip(this.paths[p]); ctx.lineWidth = 4 / this.cam.zoom; ctx.strokeStyle = '#ffe14d'; ctx.stroke(this.paths[p]); ctx.restore(); }
           ctx.restore();
         }
@@ -1501,13 +1517,23 @@ export class PuzzleEngine {
           }
         }
     };
+    // Highlight shine (R): drawn once, solid, into its own picture while the table picture is built, then faded in
+    // and out over it each frame. Pulsing it inside the table picture redrew every piece every frame.
+    const shineOn = hl && s.a11y.shine && showPieces;
     if (scene && showPieces) {
       ctx.imageSmoothingEnabled = true;
+      if (shineOn) {
+        if (!this.shineLayer) { this.shineLayer = document.createElement('canvas'); this.shineCtx = this.shineLayer.getContext('2d'); }
+        if (this.shineLayer.width !== LW || this.shineLayer.height !== LH) { this.shineLayer.width = LW; this.shineLayer.height = LH; }
+        shineTo = this.shineCtx; shineTo!.setTransform(1, 0, 0, 1, 0, 0); shineTo!.clearRect(0, 0, LW, LH);
+      }
       for (const id of this.order) {
         const g = this.groups.get(id);
         if (!g || g.pocket || (liveKey && live.includes(g))) continue;
         drawGroup(g);
       }
+      shineTo = null;
+      this.shineReady = shineOn;
     }
 
     // finished: fade the whole picture in over the frame so the result has no seams
@@ -1530,6 +1556,9 @@ export class PuzzleEngine {
     ctx = out;
     tx = (wx: number) => (wx - this.cam.x) * S + W / 2;
     ty = (wy: number) => (wy - this.cam.y) * S + H / 2;
+    if (shineOn && this.shineReady && this.shineLayer) {
+      out.globalAlpha = shineAlpha; out.drawImage(this.shineLayer, offX - MX, offY - MY); out.globalAlpha = 1;
+    }
     if (showPieces && live.length) { ctx.imageSmoothingEnabled = true; for (const g of live) drawGroup(g); }
 
     // border finished: a light runs round it, then the whole outline flashes and fades
