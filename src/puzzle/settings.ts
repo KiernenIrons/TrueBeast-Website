@@ -12,8 +12,8 @@ export const KEY_ACTIONS = {
   ],
   actions: [
     ['rotCCW', 'Turn left'], ['rotCW', 'Turn right'],
-    ['organize', 'Tidy loose pieces'], ['organizeAll', 'Tidy everything'],
-    ['shuffle', 'Scatter loose pieces'], ['shuffleAll', 'Scatter everything'],
+    ['shapes', 'Sort by shape'], ['organizeAll', 'Tidy everything'],
+    ['shuffleAll', 'Scatter everything'],
     ['highlight', 'Spotlight loose pieces'], ['center', 'Jump to the frame'],
     ['preview', 'Show the picture'], ['zones', 'Sort by colour & edges'],
     ['chat', 'Type in chat'], ['fit', 'Zoom to fit'],
@@ -82,7 +82,7 @@ export const DEFAULT_SETTINGS: PuzzleSettings = {
     pocketDropMod: 'shift', fasterMod: 'shift', forceMod: 'ctrl', zoomSpeed: 1,
     keys: {
       left: 'a', up: 'w', right: 'd', down: 's', zoomOut: 'z', zoomIn: 'c',
-      rotCCW: 'q', rotCW: 'e', organize: 'o', organizeAll: 'p', shuffle: 'k', shuffleAll: 'l',
+      rotCCW: 'q', rotCW: 'e', shapes: 'o', organizeAll: 'p', shuffleAll: 'l',
       highlight: 'r', center: 'x', preview: 'f', zones: '', chat: 'Enter', fit: 'v',
     },
   },

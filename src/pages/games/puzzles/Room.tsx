@@ -3,14 +3,14 @@ import { Helmet } from 'react-helmet-async';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   Image as ImageIcon, Users, Maximize, Minimize, ChevronUp, ChevronDown, LayoutGrid,
-  Shuffle, Sparkles, Crosshair, Lock, Unlock, MessageSquare, MessageSquareOff, RotateCcw, ExternalLink, X, Copy,
+  Sparkles, Crosshair, Lock, Unlock, MessageSquare, MessageSquareOff, RotateCcw, ExternalLink, X, Copy,
   Check, Send, Crown, UserPlus, ChevronLeft, ChevronRight, Tv, ArrowLeft, Plus, Minus, Expand, BadgeCheck, Timer, Trophy, Ghost, UserMinus, HelpCircle,
-  Dices, KeyRound, Eye, EyeOff, Wand2, Palette, Rows3, SlidersHorizontal, UsersRound, Trash2, House, MoreVertical,
+  Dices, KeyRound, Eye, EyeOff, Wand2, Palette, Shapes, SlidersHorizontal, UsersRound, Trash2, House, MoreVertical,
 } from 'lucide-react';
 import DeletePuzzleDialog from './DeletePuzzle';
 import { useAuth } from '@/contexts/AuthContext';
 import AuthModal from '@/components/auth/AuthModal';
-import { PuzzleEngine, type EngineEvent } from '@/puzzle/engine';
+import { PuzzleEngine, type EngineEvent, type OrgAct } from '@/puzzle/engine';
 import { preloadSounds } from '@/puzzle/sound';
 import { api, apiUrl, addRecentRoom, formatDuration, getRoomKeys, forgetRecentRoom } from '@/puzzle/api';
 import { getProfile, getSettings, setSettings, subscribeSettings, useProfile, useSettings, keyLabel } from '@/puzzle/settings';
@@ -25,10 +25,9 @@ import { track } from '@/lib/analytics';
 type Pop = 'menu' | 'org' | 'bg' | 'players' | 'share' | 'me' | null;
 const CURSOR_SEEN = 'tb-puzzle-cursor-seen';
 const COARSE = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
-type OrgAction = 'organize' | 'organizeAll' | 'shuffle' | 'shuffleAll' | 'zones';
+type OrgAction = OrgAct;
 const ORG_LABEL: Record<OrgAction, string> = {
-  zones: 'Sort by colour & edges', organize: 'Tidy loose pieces', organizeAll: 'Tidy everything',
-  shuffle: 'Scatter loose pieces', shuffleAll: 'Scatter everything',
+  zones: 'Sort by colour & edges', shapes: 'Sort by shape', organizeAll: 'Tidy everything', shuffleAll: 'Scatter everything',
 };
 // Backdrops: plums and warm darks from the site palette, then a few neutrals and lights
 const BG_SWATCHES = ['#2a1a2b', '#1b1019', '#3a2238', '#4b2741', '#2c1f45', '#41261c', '#1d2230', '#232026', '#4a4048', '#8c7a86', '#d8ccd3', '#f4eee9'];
@@ -462,8 +461,7 @@ export default function PuzzleRoom() {
             <Flyout title="Sort the table" width="w-[320px]">
               <div className="grid grid-cols-2 gap-2">
                 <Tile icon={<Palette size={16} />} label="Sort by colour & edges" k={keyLabel(settings.controls.keys.zones)} disabled={!engine?.canAct} onClick={() => runOrg('zones')} />
-                <Tile icon={<Rows3 size={16} />} label="Tidy loose pieces" k={keyLabel(settings.controls.keys.organize)} disabled={!engine?.canAct} onClick={() => runOrg('organize')} />
-                <Tile icon={<Shuffle size={16} />} label="Scatter loose pieces" k={keyLabel(settings.controls.keys.shuffle)} disabled={!engine?.canAct} onClick={() => runOrg('shuffle')} />
+                <Tile icon={<Shapes size={16} />} label="Sort by shape" k={keyLabel(settings.controls.keys.shapes)} disabled={!engine?.canAct} onClick={() => runOrg('shapes')} />
                 <Tile icon={<LayoutGrid size={16} />} label="Tidy everything" k={keyLabel(settings.controls.keys.organizeAll)} disabled={!engine?.canAct} onClick={() => runOrg('organizeAll')} />
                 <Tile icon={<Dices size={16} />} label="Scatter everything" k={keyLabel(settings.controls.keys.shuffleAll)} disabled={!engine?.canAct} onClick={() => runOrg('shuffleAll')} />
               </div>
@@ -535,13 +533,12 @@ export default function PuzzleRoom() {
         <Modal title={ORG_LABEL[confirm]} onClose={() => setConfirm(null)} width="max-w-md"
           footer={<>
             <button type="button" className={ghostBtn} onClick={() => setConfirm(null)}>Never mind</button>
-            <button type="button" className={primaryBtn} onClick={() => { engine.act(confirm); setConfirm(null); }}>{confirm.startsWith('shuffle') ? 'Scatter them' : 'Do it'}</button>
+            <button type="button" className={primaryBtn} onClick={() => { engine.act(confirm); setConfirm(null); }}>{confirm === 'shuffleAll' ? 'Scatter them' : 'Do it'}</button>
           </>}>
           <p className="text-sm text-[#e6d9e2]">
             {confirm === 'zones' ? 'Pulls every loose piece out around the frame: edges in one pile, the rest grouped by colour.'
-              : confirm === 'organize' ? 'Lays out every loose piece sitting outside the frame in tidy rows.'
+              : confirm === 'shapes' ? 'Puts every loose piece with the same shape together in its own block around the frame: corners, then edges, then pieces by their tabs and holes.'
               : confirm === 'organizeAll' ? 'Lays out every loose piece in tidy rows, including the ones inside the frame.'
-              : confirm === 'shuffle' ? 'Throws every loose piece and group outside the frame to a random spot.'
               : 'Throws every loose piece and group to a random spot around the frame.'}
             {' '}Everyone at the table sees this happen.
           </p>

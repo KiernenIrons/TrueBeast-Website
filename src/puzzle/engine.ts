@@ -32,6 +32,7 @@ interface Group {
   bb: [number, number, number, number]; // local bbox incl. tabs
 }
 export type Status = 'connecting' | 'loading' | 'ready' | 'error';
+export type OrgAct = 'shapes' | 'organizeAll' | 'shuffleAll' | 'zones';
 export interface OverlayOpts {
   pieces: boolean; frame: boolean; cursors: boolean; names: boolean;
   cam: 'table' | 'frame' | 'follow'; follow: string; zoom: number; bg: string | null;
@@ -44,7 +45,7 @@ export type EngineEvent =
   | { type: 'toast'; text: string }
   | { type: 'chat'; msg: ChatMsg }
   | { type: 'done' }
-  | { type: 'action'; a: 'organize' | 'organizeAll' | 'shuffle' | 'shuffleAll' | 'zones'; force: boolean }
+  | { type: 'action'; a: OrgAct; force: boolean }
   | { type: 'preview' } | { type: 'focusChat' };
 
 const BORDER_MS = 2600; // the "border done" light show
@@ -784,7 +785,7 @@ export class PuzzleEngine {
   }
 
   // ── Actions used by the UI ───────────────────────────────────────────────
-  act(a: 'organize' | 'organizeAll' | 'shuffle' | 'shuffleAll' | 'zones') { if (this.canAct) this.send({ t: 'act', a }); }
+  act(a: OrgAct) { if (this.canAct) this.send({ t: 'act', a }); }
   mod(a: string, extra: Record<string, unknown> = {}) { this.send({ t: 'mod', a, ...extra }); }
   sendChat(text: string) { this.send({ t: 'chat', text }); }
   updateProfile() {
@@ -1195,7 +1196,7 @@ export class PuzzleEngine {
     switch (action) {
       case 'rotCW': this.rotate(1); break;
       case 'rotCCW': this.rotate(-1); break;
-      case 'organize': case 'organizeAll': case 'shuffle': case 'shuffleAll': case 'zones':
+      case 'shapes': case 'organizeAll': case 'shuffleAll': case 'zones':
         this.onEvent?.({ type: 'action', a: action, force }); break;
       case 'highlight': this.toggleHighlight(); break;
       case 'center': this.center(); break;

@@ -1,5 +1,9 @@
 # Beast Bot Changelog
 
+## [2026-12-29] - Puzzles: sort by shape
+- puzzles.js: new `act` `shapes` (`organizeShapes`): each piece's four sides (flat / tab / hole) are rebuilt from the room seed the same way geometry.ts draws them (`pieceSides`, checked against the real outlines), read as the piece is turned now (`shapeKey`), and every shape gets its own block round the frame (corners, then edges, then by tab count). `spreadNeighbours` got a `strict` mode so pieces never leave their shape block.
+- Site: Sort menu drops Tidy loose pieces and Scatter loose pieces (server still accepts them from old tabs) and gains Sort by shape (key O).
+
 ## [2026-12-29] - Puzzles: frame drops count on the players list; faster big puzzles
 - puzzles.js: dropping a lone piece straight into its spot in the frame now counts +1 for that player on the players list and in their history (it only gave puzzle points before), and sends the updated list.
 - Site: big puzzles redraw far less (kept table picture; only moving pieces, cursors and effects are drawn each frame).

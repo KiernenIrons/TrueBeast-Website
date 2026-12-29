@@ -325,7 +325,7 @@ function scatter(room, list, randomRotate) {
 // Sorting must never give the answer away: within a bucket the order is random, then pieces that
 // really belong together (including diagonals) are swapped apart so none ends up near its true neighbour.
 // buckets: [[start, end), …] index ranges of `ordered` that may be swapped with each other.
-function spreadNeighbours(room, ordered, cells, buckets, cell) {
+function spreadNeighbours(room, ordered, cells, buckets, cell, strict = false) {
     const n = ordered.length;
     if (n < 3) return;
     const cols = room.cols, rows = room.rows;
@@ -353,7 +353,7 @@ function spreadNeighbours(room, ordered, cells, buckets, cell) {
     // Swap within the piece's own bucket first; if a bucket is too small to fix it, allow the next bucket over
     for (let pass = 0; pass < 16; pass++) {
         let bad = 0;
-        const wide = pass >= 10;
+        const wide = pass >= 10 && !strict; // strict: never move a piece out of its bucket
         for (let i = 0; i < n; i++) {
             if (!clash(i, i)) continue;
             bad++;
@@ -400,6 +400,89 @@ function organizeZones(room, list) {
     const cell = cellSize(room);
     const cells = ringCells(room, ordered.length, cell).sort((a, b) => ang(a) - ang(b) || a[2] - b[2]);
     spreadNeighbours(room, ordered, cells, buckets, cell);
+    ordered.forEach((g, i) => { const [x, y] = cells[i]; setGroupCenter(room, g, x, y); });
+}
+
+// Shapes: each piece's four sides (top, right, bottom, left) as 0 = flat, 1 = tab out (male), 2 = hole (female).
+// Rebuilt from the room seed exactly the way src/puzzle/geometry.ts draws them (same RNG, same call order).
+function mulberry32(seed) {
+    let a = seed >>> 0;
+    return () => {
+        a |= 0; a = (a + 0x6d2b79f5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+function pieceSides(room) {
+    if (room._sides) return room._sides;
+    const { cols, rows } = room, rnd = mulberry32(room.seed);
+    const H = new Int8Array(cols * rows), V = new Int8Array(cols * rows);
+    for (let i = 0; i < cols * rows; i++) {
+        H[i] = rnd() < 0.5 ? 1 : -1; for (let k = 0; k < 5; k++) rnd();
+        V[i] = rnd() < 0.5 ? 1 : -1; for (let k = 0; k < 5; k++) rnd();
+    }
+    // H[r][c] flip +1 bulges down into row r; V[r][c] flip +1 bulges left into column c-1
+    const out = new Uint8Array(cols * rows * 4);
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+        const p = r * cols + c, o = p * 4;
+        out[o] = r === 0 ? 0 : H[p] > 0 ? 2 : 1;
+        out[o + 1] = c === cols - 1 ? 0 : V[p + 1] > 0 ? 2 : 1;
+        out[o + 2] = r === rows - 1 ? 0 : H[p + cols] > 0 ? 1 : 2;
+        out[o + 3] = c === 0 ? 0 : V[p] > 0 ? 1 : 2;
+    }
+    return (room._sides = out);
+}
+// The sides as the piece looks on the table right now (turned pieces in hard mode included)
+function shapeKey(room, g) {
+    const s = pieceSides(room), o = g.pieces[0] * 4, r = g.r & 3;
+    let key = '';
+    for (let d = 0; d < 4; d++) key += s[o + ((d - r + 4) & 3)];
+    return key;
+}
+
+// Sort by shape: every loose piece with the same sides goes in its own block. Corners first, then edges,
+// then the rest by how many tabs they have. Blocks go round the frame: along the top, right, bottom, left,
+// then further out.
+function organizeShapes(room, list) {
+    const byShape = new Map();
+    for (const g of list) { const k = shapeKey(room, g); (byShape.get(k) || byShape.set(k, []).get(k)).push(g); }
+    const count = (k, ch) => k.split(ch).length - 1;
+    const keys = [...byShape.keys()].sort((a, b) => count(b, '0') - count(a, '0') || count(b, '1') - count(a, '1') || a.localeCompare(b));
+    const cell = cellSize(room, 1.3), gap = cell * 0.9;
+    const W = room.img.w, Hh = room.img.h;
+    let box = { L: -cell * 0.7, T: -cell * 0.7, R: W + cell * 0.7, B: Hh + cell * 0.7 };
+    const ordered = [], cells = [], buckets = [];
+    let side = 0, run = 0, thick = [0, 0, 0, 0], ki = 0;
+    while (ki < keys.length) {
+        const group = shuffle(byShape.get(keys[ki]));
+        const n = group.length, across = Math.ceil(Math.sqrt(n)), deep = Math.ceil(n / across);
+        const len = side % 2 === 0 ? box.R - box.L : box.B - box.T;
+        const need = across * cell;
+        if (run > 0 && run + need > len) { // this side is full: next side, or the next ring out
+            side++; run = 0;
+            if (side === 4) {
+                box = { L: box.L - thick[3] - gap, T: box.T - thick[0] - gap, R: box.R + thick[1] + gap, B: box.B + thick[2] + gap };
+                side = 0; thick = [0, 0, 0, 0];
+            }
+            continue;
+        }
+        const start = ordered.length;
+        group.forEach((g, i) => {
+            const a = (i % across + 0.5) * cell, d = (Math.floor(i / across) + 0.5) * cell; // along the side, away from the frame
+            let x, y;
+            if (side === 0) { x = box.L + run + a; y = box.T - d; }
+            else if (side === 1) { x = box.R + d; y = box.T + run + a; }
+            else if (side === 2) { x = box.R - run - a; y = box.B + d; }
+            else { x = box.L - d; y = box.B - run - a; }
+            ordered.push(g); cells.push([x, y]);
+        });
+        buckets.push([start, ordered.length]);
+        thick[side] = Math.max(thick[side], deep * cell);
+        run += need + gap;
+        ki++;
+    }
+    spreadNeighbours(room, ordered, cells, buckets, cell, true);
     ordered.forEach((g, i) => { const [x, y] = cells[i]; setGroupCenter(room, g, x, y); });
 }
 
@@ -1350,12 +1433,13 @@ function handleMessage(c, msg) {
             if (a === 'organize') organize(room, list = looseGroups(room, 'outside', true));
             else if (a === 'organizeAll') organize(room, list = looseGroups(room, 'all', true));
             else if (a === 'zones') organizeZones(room, list = looseGroups(room, 'all', true));
+            else if (a === 'shapes') organizeShapes(room, list = looseGroups(room, 'all', true));
             else if (a === 'shuffle') scatter(room, list = looseGroups(room, 'outside', false), false);
             else if (a === 'shuffleAll') scatter(room, list = looseGroups(room, 'all', false), false);
             else return;
             touch(room);
             broadcast(room, { t: 'pos', by: c.pid, a, l: list.map(g => [g.id, g.x, g.y, g.r]) });
-            const label = { organize: 'organized the pieces outside the frame', organizeAll: 'organized all pieces', zones: 'organized the pieces by zones', shuffle: 'shuffled the pieces outside the frame', shuffleAll: 'shuffled all pieces' }[a];
+            const label = { organize: 'organized the pieces outside the frame', organizeAll: 'organized all pieces', zones: 'organized the pieces by zones', shapes: 'sorted the pieces by shape', shuffle: 'shuffled the pieces outside the frame', shuffleAll: 'shuffled all pieces' }[a];
             sysChat(room, `${c.name} ${label}`);
             return;
         }

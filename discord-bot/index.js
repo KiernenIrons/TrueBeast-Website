@@ -404,6 +404,7 @@ async function partyReact(msg) {
 
 // ── Latest update notes (shown via /bot-updates) ─────────────────────────────
 const UPDATE_NOTES = [
+    { name: '🧩 Sort puzzle pieces by shape', value: 'New in the puzzle Sort menu: Sort by shape. Every loose piece with the same shape (which sides have a tab, which have a hole) goes in its own pile round the frame: corners first, then edge pieces, then the rest. Tidy loose pieces and Scatter loose pieces are gone; Tidy everything and Scatter everything are still there.' },
     { name: '🧩 Smoother big puzzles + fair piece counts', value: 'Huge puzzles (1000+ pieces) run much smoother now, especially with lots of people moving around. And putting a piece straight into its spot in the frame now counts towards your pieces on the players list, it was being missed before.' },
     { name: '🖱️ Cleaner puzzle cursors', value: 'The puzzle cursors lost their white outline for a cleaner look, and the border-done light no longer makes the game stutter.' },
     { name: '💜 Sub discounts with any payment', value: 'Twitch subs: your merch discount now works however you pay, PayPal or card, even if your PayPal email is different from your truebeast.io one. Just stay signed in on truebeast.io and your codes go into your cart by themselves. Orders paid with another email now show in Account → Orders too.' },
