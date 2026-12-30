@@ -1,41 +1,40 @@
-import { useState } from 'react';
-import { Snowflake, Sparkles, Timer, Heart, Moon } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Snowflake, Heart, Moon } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { GlassCard } from '@/components/shared/GlassCard';
-import { saveSiteSettings, useSiteSettings, type SiteSettings } from '@/lib/siteSettings';
+import { saveSiteSettings, useSiteSettings, type SiteSettingsPatch, type SiteToggle } from '@/lib/siteSettings';
+import { allowFxTesting, type SeasonId } from '@/lib/seasons';
+import { useSeason } from '@/hooks/useSeason';
+import NewYearSettingsPanel, { SeasonSchedule, Toggle } from '@/pages/admin/NewYearSettings';
 
 // Super admin only (the tab is superOnly and firestore.rules only let
 // kiernenyt@gmail.com write siteSettings). Changes go live for every visitor
 // straight away.
 
 interface Feature {
-  key: keyof SiteSettings;
+  key: SiteToggle;
   label: string;
   description: string;
   icon: React.ReactNode;
 }
 
-const GROUPS: { title: string; features: Feature[] }[] = [
+const GROUPS: { season: SeasonId; title: string; features: Feature[] }[] = [
   {
+    season: 'christmas',
     title: 'Christmas & winter',
     features: [
       { key: 'snow', label: 'Snow', description: 'Snow falls gently over the site and settles on headings, images and cards.', icon: <Snowflake className="w-5 h-5" /> },
     ],
   },
   {
-    title: 'New Year',
-    features: [
-      { key: 'newYearCountdown', label: 'Countdown', description: 'A countdown strip under the header from December 1. At midnight it says Happy New Year and sets off a fireworks finale. Preview it: add ?nyTest=15 to any page URL.', icon: <Timer className="w-5 h-5" /> },
-      { key: 'fireworks', label: 'Fireworks', description: 'Fireworks burst in the background every few seconds.', icon: <Sparkles className="w-5 h-5" /> },
-    ],
-  },
-  {
+    season: 'valentine',
     title: "Valentine's Day",
     features: [
       { key: 'hearts', label: 'Hearts', description: 'Hearts float gently up the page.', icon: <Heart className="w-5 h-5" /> },
     ],
   },
   {
+    season: 'halloween',
     title: 'Halloween',
     features: [
       { key: 'bats', label: 'Bats', description: 'Bats flap across the page now and then.', icon: <Moon className="w-5 h-5" /> },
@@ -45,14 +44,19 @@ const GROUPS: { title: string; features: Feature[] }[] = [
 export default function SiteSettingsTab() {
   const { user } = useAuth();
   const settings = useSiteSettings();
-  const [saving, setSaving] = useState<keyof SiteSettings | null>(null);
+  const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const toggle = async (key: keyof SiteSettings) => {
+  const live = useSeason();
+
+  // Lets this browser (and only this one) use the preview links and test panel.
+  useEffect(allowFxTesting, []);
+
+  const save = async (patch: SiteSettingsPatch, key = '') => {
     setSaving(key);
     setError(null);
     try {
-      await saveSiteSettings({ [key]: !settings[key] }, user?.email ?? '');
+      await saveSiteSettings(patch, user?.email ?? '');
     } catch (err) {
       const msg = (err as Error).message || '';
       setError(msg.includes('permission')
@@ -67,16 +71,19 @@ export default function SiteSettingsTab() {
     <div className="max-w-3xl space-y-6">
       <div>
         <h2 className="text-xl font-bold font-display text-white">Site settings</h2>
-        <p className="text-gray-400 text-sm mt-1">Turn site-wide holiday effects on and off. Changes show for everyone instantly. Visitors can hide effects for themselves in Account → Preferences.</p>
+        <p className="text-gray-400 text-sm mt-1">Holiday effects for the whole site. Each holiday turns itself on and off by its dates, and only one runs at a time. Changes show for everyone instantly. Visitors can hide effects for themselves in Account → Preferences.</p>
       </div>
 
       {error && (
         <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">{error}</div>
       )}
 
+      <NewYearSettingsPanel settings={settings} live={live === 'newyear'} save={save} />
+
       {GROUPS.map((g) => (
       <section key={g.title} className="space-y-3">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-500">{g.title}</h3>
+        <SeasonSchedule id={g.season} seasons={settings.seasons} live={live === g.season} save={save} />
         {g.features.map((f) => {
           const on = settings[f.key];
           return (
@@ -88,17 +95,7 @@ export default function SiteSettingsTab() {
                 <p className="font-semibold text-white">{f.label}</p>
                 <p className="text-sm text-gray-400">{f.description}</p>
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={on}
-                aria-label={f.label}
-                disabled={saving === f.key}
-                onClick={() => toggle(f.key)}
-                className={`relative w-12 h-7 rounded-full transition-colors flex-shrink-0 cursor-pointer disabled:opacity-60 ${on ? 'bg-orange-500' : 'bg-white/15'}`}
-              >
-                <span className={`absolute top-1 left-1 w-5 h-5 rounded-full bg-white shadow transition-transform ${on ? 'translate-x-5' : ''}`} />
-              </button>
+              <Toggle on={on} label={f.label} disabled={saving === f.key} onChange={() => save({ [f.key]: !on }, f.key)} />
             </GlassCard>
           );
         })}

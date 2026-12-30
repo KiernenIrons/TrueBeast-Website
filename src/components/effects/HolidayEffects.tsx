@@ -4,14 +4,11 @@ import { useTheme } from '@/hooks/useTheme';
 // ---------------------------------------------------------------------------
 // Holiday effects (Admin → Site Settings), each one fixed canvas over the
 // page with pointer-events off, under the nav (z 40, like the snow):
-//  - Fireworks: rockets rise and burst every few seconds; `finale` fires a
-//    lot of them (the New Year countdown uses it at midnight)
 //  - Hearts: hearts drift up the page (Valentine's Day)
 //  - Bats: bats flap across the page (Halloween)
+// The New Year effects live in ./newyear.
 // Fewer of everything with reduced motion / performance mode.
 // ---------------------------------------------------------------------------
-
-const BRAND = ['#fb7c37', '#ff9a5c', '#f0607a', '#e2508f', '#a77bff', '#8a5cf0', '#ffd166', '#ffffff'];
 
 function reducedMotion() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -55,74 +52,6 @@ function useCanvasLoop(draw: (ctx: CanvasRenderingContext2D, w: number, h: numbe
 }
 
 const canvasStyle = { position: 'fixed', inset: 0, zIndex: 40 } as const;
-
-// ---------------------------------------------------------------------------
-// Fireworks
-// ---------------------------------------------------------------------------
-
-interface Rocket { x: number; y: number; vy: number; ty: number; color: string }
-interface Spark { x: number; y: number; px: number; py: number; vx: number; vy: number; life: number; max: number; color: string; size: number }
-
-export function Fireworks({ finale = false }: { finale?: boolean }) {
-  const { isLight } = useTheme();
-  const st = useRef({ rockets: [] as Rocket[], sparks: [] as Spark[], next: 600 });
-  const calm = reducedMotion();
-
-  const ref = useCanvasLoop((ctx, w, h, dt) => {
-    const s = st.current;
-    s.next -= dt * 16.67;
-    if (s.next <= 0) {
-      const color = BRAND[Math.floor(Math.random() * (BRAND.length - 1))];
-      s.rockets.push({ x: w * (0.1 + Math.random() * 0.8), y: h + 10, vy: -(8 + Math.random() * 4) * (h / 900) ** 0.5, ty: h * (0.08 + Math.random() * 0.35), color });
-      s.next = finale ? 90 + Math.random() * 220 : (calm ? 4500 : 1600) + Math.random() * (calm ? 4000 : 2600);
-    }
-
-    ctx.globalCompositeOperation = isLight ? 'source-over' : 'lighter';
-
-    // Rockets: a small bright head with a short tail.
-    for (let i = s.rockets.length - 1; i >= 0; i--) {
-      const r = s.rockets[i];
-      r.y += r.vy * dt;
-      r.vy *= 0.985 ** dt;
-      ctx.strokeStyle = r.color;
-      ctx.globalAlpha = 0.8;
-      ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(r.x, r.y); ctx.lineTo(r.x, r.y - r.vy * 3); ctx.stroke();
-      if (r.y <= r.ty || r.vy > -1.5) {
-        // Burst: a ring of sparks, sometimes two colours.
-        const n = calm ? 40 : (finale ? 90 : 70) + Math.floor(Math.random() * 50);
-        const alt = Math.random() < 0.4 ? BRAND[Math.floor(Math.random() * BRAND.length)] : r.color;
-        const speed = (finale ? 3.6 : 3) + Math.random() * 2.2;
-        for (let k = 0; k < n; k++) {
-          const a = (k / n) * Math.PI * 2 + Math.random() * 0.1;
-          const v = speed * (0.6 + Math.random() * 0.5);
-          const max = 60 + Math.random() * 40;
-          s.sparks.push({ x: r.x, y: r.y, px: r.x, py: r.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: max, max, color: k % 2 ? alt : r.color, size: 1.6 + Math.random() * 1.6 });
-        }
-        s.rockets.splice(i, 1);
-      }
-    }
-
-    // Sparks: drag + gravity, drawn as short streaks that fade out.
-    for (let i = s.sparks.length - 1; i >= 0; i--) {
-      const p = s.sparks[i];
-      p.px = p.x; p.py = p.y;
-      p.vx *= 0.975 ** dt; p.vy = p.vy * 0.975 ** dt + 0.045 * dt;
-      p.x += p.vx * dt; p.y += p.vy * dt;
-      p.life -= dt;
-      if (p.life <= 0) { s.sparks.splice(i, 1); continue; }
-      const t = p.life / p.max;
-      ctx.globalAlpha = Math.min(1, t * 1.6) * (isLight ? 0.9 : 0.85);
-      ctx.strokeStyle = isLight && p.color === '#ffffff' ? '#f0607a' : p.color;
-      ctx.lineWidth = p.size;
-      ctx.beginPath(); ctx.moveTo(p.px - p.vx * 2, p.py - p.vy * 2); ctx.lineTo(p.x, p.y); ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'source-over';
-  }, [finale, isLight]);
-
-  return <canvas ref={ref} aria-hidden className="pointer-events-none" style={canvasStyle} />;
-}
 
 // ---------------------------------------------------------------------------
 // Hearts

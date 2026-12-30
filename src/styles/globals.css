@@ -224,6 +224,23 @@
     background: linear-gradient(120deg, rgba(250,120,60,0.18), rgba(214,60,138,0.12) 45%, rgba(122,70,224,0.18)), #ffffff;
     box-shadow: 0 8px 28px rgba(150, 70, 170, 0.12);
   }
+  /* "Happy New Year" over the page at midnight. Never takes clicks. */
+  .tb-ny-message {
+    position: fixed; inset: 0; z-index: 45; pointer-events: none;
+    display: flex; align-items: center; justify-content: center; padding: 1.5rem;
+    background: radial-gradient(ellipse 60% 38% at 50% 50%, rgba(20, 9, 20, 0.82), rgba(20, 9, 20, 0.5) 55%, transparent);
+    animation: tb-ny-message 9s ease-in-out 1.8s both;
+  }
+  .tb-ny-message p {
+    font-size: clamp(2.6rem, 8.5vw, 7.5rem); line-height: 0.95; text-align: center; text-transform: uppercase; color: #f7e7ce;
+    text-shadow: 0 0 18px rgba(255, 215, 0, 0.55), 0 0 60px rgba(251, 124, 55, 0.45);
+  }
+  .tb-ny-message span { display: block; font-size: 1.5em; color: #ffd700; }
+  html.light .tb-ny-message { background: radial-gradient(ellipse 60% 38% at 50% 50%, rgba(255, 250, 245, 0.95), rgba(255, 250, 245, 0.72) 55%, transparent); }
+  html.light .tb-ny-message p { color: #2a1430; text-shadow: 0 0 26px rgba(255, 200, 60, 0.7); }
+  html.light .tb-ny-message span { color: #d2560f; }
+  /* Reduced motion: it's just there, then gone. */
+  .tb-ny-message[data-still], html.perf-mode .tb-ny-message { animation: none; }
   html.light .tb-media {
     background: #efe6ea;
     border-color: #e3d6dd;
@@ -449,6 +466,11 @@
 /* ══════════════════════════════════════════════════════════════════════════ */
 /* Keyframes (these don't participate in cascade, safe outside layers)      */
 /* ══════════════════════════════════════════════════════════════════════════ */
+@keyframes tb-ny-message {
+  0% { opacity: 0; transform: scale(0.94); }
+  14%, 78% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: scale(1.02); }
+}
 @keyframes fade-in-up {
   from { opacity: 0; transform: translateY(24px); }
   to { opacity: 1; transform: translateY(0); }

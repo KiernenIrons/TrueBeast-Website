@@ -1,5 +1,8 @@
 import { Link } from 'react-router-dom';
 import { SITE_CONFIG } from '@/config';
+import { useSeason } from '@/hooks/useSeason';
+import { setPref, usePrefs } from '@/lib/prefs';
+import { useSiteSettings } from '@/lib/siteSettings';
 
 /** Every page links to the free tools, so search engines see how they connect. */
 const FREE_LINKS: [string, string][] = [
@@ -10,6 +13,20 @@ const FREE_LINKS: [string, string][] = [
   ['/meet', 'Meeting Scheduler'],
   ['/games/puzzles', 'Jigsaw Puzzles'],
 ];
+
+/** Turns the holiday effects off (or back on) for this visitor. Same setting as Account → Preferences. */
+function EffectsSwitch() {
+  const season = useSeason();
+  const { snow, hearts, bats } = useSiteSettings();
+  const { hideSnow: off } = usePrefs();
+  const on = season === 'newyear' || (season === 'christmas' && snow) || (season === 'valentine' && hearts) || (season === 'halloween' && bats);
+  if (!on) return null;
+  return (
+    <button type="button" onClick={() => setPref('hideSnow', !off)} className="text-gray-300 hover:text-white transition-colors underline underline-offset-4 cursor-pointer">
+      Turn {off ? 'on' : 'off'} holiday effects
+    </button>
+  );
+}
 
 export default function Footer() {
   const { social } = SITE_CONFIG;
@@ -29,6 +46,7 @@ export default function Footer() {
       </nav>
       <div className="mx-auto max-w-7xl px-5 sm:px-8 py-7 flex flex-col sm:flex-row items-center justify-between gap-4 text-sm text-gray-400">
         <p>&copy; 2026 TrueBeast</p>
+        <EffectsSwitch />
         <nav aria-label="Social links" className="flex items-center gap-5">
           {links.map((l) => (
             <a key={l.label} href={l.url} target="_blank" rel="noopener noreferrer" className="text-gray-300 hover:text-white transition-colors">

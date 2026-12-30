@@ -13,6 +13,7 @@ import { DiscordIcon } from '@/components/shared/DiscordIcon';
 import { useTheme } from '@/hooks/useTheme';
 import { usePrefs, setPref } from '@/lib/prefs';
 import { useSiteSettings } from '@/lib/siteSettings';
+import { useSeason } from '@/hooks/useSeason';
 import { SITE_CONFIG } from '@/config';
 import PageLayout from '@/components/layout/PageLayout';
 import { useAuth } from '@/contexts/AuthContext';
@@ -159,7 +160,8 @@ function Switch({ on, onChange, label, hint }: { on: boolean; onChange: (v: bool
 function PreferencesPanel() {
   const { isLight, toggle } = useTheme();
   const prefs = usePrefs();
-  const { snow } = useSiteSettings();
+  const season = useSeason();
+  const snow = useSiteSettings().snow && season === 'christmas';
   return (
     <div className="glass rounded-2xl p-6 sm:p-7">
       <div className="flex items-start justify-between gap-6 pb-4 border-b border-white/10">

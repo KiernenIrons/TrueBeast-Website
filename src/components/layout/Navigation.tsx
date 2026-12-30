@@ -185,7 +185,7 @@ export default function Navigation() {
           WebkitBackdropFilter: 'blur(14px)',
         }}
       >
-        <div className="max-w-7xl mx-auto px-5 sm:px-8 h-16 flex items-center gap-6">
+        <div data-fx-nav className="max-w-7xl mx-auto px-5 sm:px-8 h-16 flex items-center gap-6">
           <Link
             to="/"
             onClick={() => { if (window.location.pathname === '/') window.scrollTo({ top: 0, behavior: 'smooth' }); }}

@@ -3,6 +3,7 @@ import ThemeLogo from '@/components/brand/ThemeLogo';
 import { Link } from 'react-router-dom';
 import { Play } from 'lucide-react';
 import PageLayout from '@/components/layout/PageLayout';
+import NewYearCountdown from '@/components/effects/NewYearCountdown';
 import { useProducts } from '@/components/merch/ProductCard';
 import { DropCountdown, Secret } from '@/components/merch/DropTeaser';
 import type { ShopDrop } from '@/lib/shopConfig';
@@ -90,6 +91,7 @@ function TitleRow() {
   return (
     <section className={`${WRAP} pt-10 sm:pt-12 pb-6 flex flex-wrap items-end justify-between gap-6`}>
       <div>
+        <NewYearCountdown />
         <Eyebrow>Kiernen Irons</Eyebrow>
         <h1 className="font-display font-extrabold text-5xl sm:text-6xl lg:text-[76px] leading-[0.95] text-white mt-3">
           Introducing TrueBeast

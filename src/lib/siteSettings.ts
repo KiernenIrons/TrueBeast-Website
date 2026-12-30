@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import { doc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
 import { getFirestoreDb } from '@/lib/firebase';
+import { DEFAULT_SEASONS, isMonthDay, type SeasonConfig, type SeasonId } from '@/lib/seasons';
+import { DEFAULT_NEW_YEAR, readNewYear, type NewYearSettings } from '@/lib/newYearSettings';
 
 // ---------------------------------------------------------------------------
 // Site-wide settings Kiernen toggles in Admin → Site Settings.
@@ -12,24 +14,44 @@ import { getFirestoreDb } from '@/lib/firebase';
 export interface SiteSettings {
   /** Gentle snowfall that settles on headings, images and cards. */
   snow: boolean;
-  /** New Year: fireworks bursting in the background now and then. */
-  fireworks: boolean;
-  /** New Year: a countdown strip under the header (December 1 to January 1). */
-  newYearCountdown: boolean;
   /** Valentine's Day: hearts floating up the page. */
   hearts: boolean;
   /** Halloween: bats flitting across the page. */
   bats: boolean;
+  /** When each holiday runs (src/lib/seasons.ts). Snow, hearts and bats only show during theirs. */
+  seasons: Record<SeasonId, SeasonConfig>;
+  /** Fireworks, confetti, streamers, countdown… (src/lib/newYearSettings.ts). */
+  newYear: NewYearSettings;
 }
 
-const DEFAULTS: SiteSettings = { snow: false, fireworks: false, newYearCountdown: false, hearts: false, bats: false };
-const KEYS = Object.keys(DEFAULTS) as (keyof SiteSettings)[];
+/** The plain on/off settings. */
+export type SiteToggle = 'snow' | 'hearts' | 'bats';
+const TOGGLES: SiteToggle[] = ['snow', 'hearts', 'bats'];
+
+const DEFAULTS: SiteSettings = { snow: false, hearts: false, bats: false, seasons: DEFAULT_SEASONS, newYear: DEFAULT_NEW_YEAR };
+
+/** Database doc or cached copy (possibly from an older version) → valid settings. */
+function parse(d: Record<string, unknown>): SiteSettings {
+  const out: SiteSettings = { ...DEFAULTS, seasons: { ...DEFAULT_SEASONS }, newYear: readNewYear(d.newYear) };
+  for (const k of TOGGLES) out[k] = d[k] === true;
+  const saved = (d.seasons ?? {}) as Partial<Record<SeasonId, Partial<SeasonConfig>>>;
+  for (const id of Object.keys(DEFAULT_SEASONS) as SeasonId[]) {
+    const s = saved[id], def = DEFAULT_SEASONS[id];
+    out.seasons[id] = {
+      mode: s?.mode === 'on' || s?.mode === 'off' ? s.mode : 'auto',
+      start: isMonthDay(s?.start) ? s.start : def.start,
+      end: isMonthDay(s?.end) ? s.end : def.end,
+    };
+  }
+  return out;
+}
+
 const CACHE_KEY = 'tb_site_settings';
 const DOC_PATH = ['siteSettings', 'public'] as const;
 
 function readCache(): SiteSettings {
   try {
-    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(CACHE_KEY) || '{}') };
+    return parse(JSON.parse(localStorage.getItem(CACHE_KEY) || '{}'));
   } catch {
     return DEFAULTS;
   }
@@ -49,9 +71,7 @@ function start() {
     (snap) => {
       // Offline, Firestore reports an empty doc from its cache: keep the localStorage value instead.
       if (snap.metadata.fromCache && !snap.exists()) return;
-      const d = snap.data() ?? {};
-      state = { ...DEFAULTS };
-      for (const k of KEYS) state[k] = d[k] === true;
+      state = parse(snap.data() ?? {});
       localStorage.setItem(CACHE_KEY, JSON.stringify(state));
       listeners.forEach((l) => l());
     },
@@ -72,8 +92,15 @@ export function useSiteSettings(): SiteSettings {
   return useSyncExternalStore(subscribe, () => state);
 }
 
+/** Nested parts can be saved one field at a time: they're merged into what's there. */
+export interface SiteSettingsPatch {
+  snow?: boolean; hearts?: boolean; bats?: boolean;
+  seasons?: Partial<Record<SeasonId, Partial<SeasonConfig>>>;
+  newYear?: { preset?: NewYearSettings['preset']; effects?: Partial<NewYearSettings['effects']>; params?: Partial<NewYearSettings['params']>; resetAt?: number };
+}
+
 /** Super admin only (enforced by firestore.rules). */
-export async function saveSiteSettings(patch: Partial<SiteSettings>, email: string): Promise<void> {
+export async function saveSiteSettings(patch: SiteSettingsPatch, email: string): Promise<void> {
   const db = getFirestoreDb();
   if (!db) throw new Error('Firebase is not configured');
   await setDoc(doc(db, ...DOC_PATH), { ...patch, updatedAt: serverTimestamp(), updatedBy: email }, { merge: true });
