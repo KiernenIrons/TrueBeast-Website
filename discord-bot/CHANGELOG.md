@@ -1,5 +1,9 @@
 # Beast Bot Changelog
 
+## [2026-12-30] - Pictures on support tickets
+- New ticket-images.js: `POST /api/ticket-images/<ticketId>` (one JPEG up to 5 MB, 20/min and 150/day per IP, 60 per ticket, 2 GB in total) and `GET …/<name>`. Files in `/data/ticket-images`; unused ones are removed after a day.
+- Site: add pictures on the support form, ticket replies and Admin → Tickets; ticket emails say how many pictures are attached.
+
 ## [2026-12-30] - Puzzles: players + chat log for submitted pictures, pocket stack, quiet hidden tabs
 - puzzles.js: each submission now keeps everyone who played its puzzle (`players` by stat key: name, colour, email for accounts, first/last seen, pieces copied from the room) and a chat log (`submitted/log/<id>.jsonl`, up to 5000 lines incl. joined/left). New admin route `GET /api/puzzle-admin/submitted/<id>/log`. Saved with the other puzzle data; deleted with the submission.
 - Site: Admin → Puzzles → Submitted cards have "Players & chat" (players with pieces and online status, the chat log; refreshes every 5s while the puzzle is open). Pocket stack shows the real pieces underneath instead of dark cards. Puzzle sounds don't play in a hidden tab.

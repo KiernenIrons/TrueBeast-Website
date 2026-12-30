@@ -46,6 +46,7 @@ const { attachPuzzles, handlePuzzleHttp, isPuzzlePath } = require('./puzzles');
 const { isShopPath, handleShopHttp, startShop } = require('./shop');
 const { isSupportersPath, handleSupportersHttp, startSupporters } = require('./supporters');
 const { isOrdersPath, handleOrdersHttp } = require('./my-orders');
+const { isTicketImagePath, handleTicketImagesHttp, startTicketImages } = require('./ticket-images');
 const { isCountdownPath, handleCountdownHttp } = require('./drop-countdown');
 const {
     SlashCommandBuilder, ChannelType, PermissionFlagsBits, MessageFlags, ButtonBuilder, ButtonStyle,
@@ -1731,6 +1732,7 @@ async function handleHttp(req, res) {
     if (isSupportersPath(url.pathname)) return handleSupportersHttp(req, res, url);
     // Account → Orders on the site (my-orders.js): a signed-in buyer's own Shopify orders
     if (isOrdersPath(url.pathname)) return handleOrdersHttp(req, res, url);
+    if (isTicketImagePath(url.pathname)) return handleTicketImagesHttp(req, res, url);
     // Live drop countdown picture for announcements (drop-countdown.js)
     if (isCountdownPath(url.pathname)) return handleCountdownHttp(req, res, url);
 
@@ -1816,6 +1818,7 @@ function startHttp() {
     });
     server.on('error', e => console.error('[Recorder] http server error:', e.message));
     attachPuzzles(server);
+    startTicketImages();
     startShop().catch(e => console.error('[Shop] start failed:', e.message));
     startSupporters().catch(e => console.error('[Supporters] start failed:', e.message));
     server.listen(PORT, '0.0.0.0', () => console.log(`[Recorder] HTTP API on :${PORT} (${PUBLIC_API})`));

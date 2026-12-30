@@ -72,6 +72,8 @@ export interface TicketResponse {
   from: string;
   message: string;
   createdAt: string;
+  /** Names of attached pictures (src/lib/ticketImages.ts). */
+  images?: string[];
 }
 
 export interface Ticket {

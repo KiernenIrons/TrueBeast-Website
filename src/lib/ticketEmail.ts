@@ -10,6 +10,7 @@
  * Every value that came from a visitor is escaped with esc().
  */
 import { SITE_CONFIG } from '@/config';
+import { imageNames } from '@/lib/ticketImages';
 
 const SITE = SITE_CONFIG.siteUrl || 'https://truebeast.io';
 const ORANGE = '#fb7c37';
@@ -58,16 +59,23 @@ function cap(s?: string) {
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
 }
 
-/** A labelled box with someone's message. */
-export function quote(label: string, text: string) {
+/** "2 pictures attached": the pictures themselves only show on the ticket. */
+export const picturesLabel = (n: number) => `${n} picture${n === 1 ? '' : 's'}`;
+function attached(n: number, gap: boolean) {
+  if (!n) return '';
+  return `<div style="${gap ? 'margin-top:12px;' : ''}white-space:normal"><span style="display:inline-block;background:#3a2030;border:1px solid #5a3a4f;border-radius:8px;padding:6px 10px;font:600 13px ${BODY};color:${ORANGE}">&#128206; ${picturesLabel(n)} attached <span style="font-weight:400;color:#d9c6d1">(open the ticket to see ${n === 1 ? 'it' : 'them'})</span></span></div>`;
+}
+
+/** A labelled box with someone's message, and how many pictures came with it. */
+export function quote(label: string, text: string, pictures = 0) {
   return `<tr><td style="padding:0 0 18px">
     <p style="margin:0 0 6px;font:600 13px ${BODY};color:#b9a3b2">${esc(label)}</p>
-    <div style="background:#170d15;border-radius:12px;padding:16px 18px;font:400 14px/1.6 ${BODY};color:#d9c6d1;white-space:pre-wrap">${esc(text)}</div>
+    <div style="background:#170d15;border-radius:12px;padding:16px 18px;font:400 14px/1.6 ${BODY};color:#d9c6d1;white-space:pre-wrap">${esc(text)}${attached(pictures, !!text)}</div>
   </td></tr>`;
 }
 
 /** Recent conversation (support in orange, the customer in lilac). */
-export function thread(responses: { from?: string; text?: string; message?: string; timestamp?: string; createdAt?: string }[], limit = 4, label = 'Recent conversation') {
+export function thread(responses: { from?: string; text?: string; message?: string; timestamp?: string; createdAt?: string; images?: unknown }[], limit = 4, label = 'Recent conversation') {
   const recent = responses.slice(-limit);
   if (!recent.length) return '';
   const items = recent.map((r) => {
@@ -77,7 +85,7 @@ export function thread(responses: { from?: string; text?: string; message?: stri
     const when = new Date(r.timestamp || r.createdAt || '').toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
     return `<div style="background:#1b1019;border:1px solid #3a2433;border-radius:12px;padding:12px 14px;margin:0 0 8px">
       <p style="margin:0 0 4px;font:600 12px ${BODY};color:${colour}">${who} <span style="color:#8f7a88;font-weight:400">· ${esc(when)}</span></p>
-      <div style="font:400 14px/1.55 ${BODY};color:#d9c6d1;white-space:pre-wrap">${esc(r.text || r.message || '')}</div>
+      <div style="font:400 14px/1.55 ${BODY};color:#d9c6d1;white-space:pre-wrap">${esc(r.text || r.message || '')}${attached(imageNames(r.images).length, !!(r.text || r.message))}</div>
     </div>`;
   }).join('');
   return `<tr><td style="padding:0 0 18px">

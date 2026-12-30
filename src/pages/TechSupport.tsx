@@ -18,6 +18,8 @@ import { seoFor } from '@/lib/seo';
 import { FirebaseDB } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { track } from '@/lib/analytics';
+import { useTicketImages } from '@/lib/ticketImages';
+import { TicketImagePicker } from '@/components/support/TicketImages';
 import { ticketEmail, quote, rows, ticketUrl, adminTicketsUrl } from '@/lib/ticketEmail';
 
 // ---------------------------------------------------------------------------
@@ -41,6 +43,7 @@ interface Ticket extends TicketFormData {
   createdAt: string;
   updatedAt: string;
   responses: never[];
+  images?: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -213,6 +216,9 @@ function TicketForm() {
 
   const [submitting, setSubmitting] = useState(false);
   const [submittedId, setSubmittedId] = useState<string | null>(null);
+  const pictures = useTicketImages();
+  // Kept if a picture upload fails, so trying again reuses the same ticket.
+  const pendingId = useRef<string | null>(null);
   const { user } = useAuth();
 
   // Signed in: fill in name and email so the ticket lands on their account.
@@ -243,17 +249,24 @@ function TicketForm() {
       deviceInfo: '',
     });
     setSubmittedId(null);
+    pictures.clear();
+    pendingId.current = null;
   }
 
-  function handleSubmit(e: FormEvent) {
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (submitting || pictures.adding) return;
     setSubmitting(true);
 
     // Random, unguessable ID: anyone with it can open the ticket page, so it
     // must not be derivable from the time it was sent (see firestore.rules).
     const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     const bytes = crypto.getRandomValues(new Uint8Array(16));
-    const ticketId = 'TB-' + Array.from(bytes, (b) => ALPHABET[b % ALPHABET.length]).join('');
+    const ticketId = pendingId.current ?? 'TB-' + Array.from(bytes, (b) => ALPHABET[b % ALPHABET.length]).join('');
+    pendingId.current = ticketId;
+
+    const images = await pictures.upload(ticketId);
+    if (!images) { setSubmitting(false); return; }
     const now = new Date().toISOString();
 
     const ticket: Ticket = {
@@ -263,6 +276,7 @@ function TicketForm() {
       createdAt: now,
       updatedAt: now,
       responses: [],
+      ...(images.length ? { images } : {}),
       ...(user ? { uid: user.uid } : {}),
     };
 
@@ -287,7 +301,7 @@ function TicketForm() {
           intro: "Thanks for reaching out. We'll reply as soon as we can, and you'll get an email every time there's an update.",
           ticket: { id: ticketId, subject: ticket.subject, category: ticket.category, priority: ticket.priority, createdAt: now },
           stage: 1,
-          blocks: [quote('Your message', ticket.description)],
+          blocks: [quote('Your message', ticket.description, images.length)],
           buttons: [{ label: 'View your ticket', href: ticketUrl(ticketId) }],
           buttonNote: 'Add details or screenshots there.',
         });
@@ -318,7 +332,7 @@ function TicketForm() {
           preheader: `New ticket from ${ticket.name}: ${ticket.subject}`,
           heading: 'New support ticket',
           ticket: { id: ticketId, subject: ticket.subject, category: ticket.category, priority: ticket.priority, createdAt: now },
-          blocks: [rows([['From', `${ticket.name} (${ticket.email})`]]), quote('Message', ticket.description)],
+          blocks: [rows([['From', `${ticket.name} (${ticket.email})`]]), quote('Message', ticket.description, images.length)],
           buttons: [{ label: 'Open in admin panel', href: adminTicketsUrl }],
           footerNote: 'Admin alert from the support form on truebeast.io.',
         });
@@ -403,7 +417,7 @@ function TicketForm() {
   // ---- form ----
 
   return (
-    <form onSubmit={handleSubmit} className="glass-strong rounded-3xl p-8 sm:p-12 space-y-6">
+    <form onSubmit={handleSubmit} onPaste={pictures.onPaste} className="glass-strong rounded-3xl p-8 sm:p-12 space-y-6">
       {/* Row: Name + Email */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
         <TextInput
@@ -482,11 +496,18 @@ function TicketForm() {
         onChange={(e) => update('deviceInfo', e.target.value)}
       />
 
+      {/* Pictures */}
+      <div className="flex flex-col gap-2">
+        <p className="text-sm font-medium text-gray-300">Pictures</p>
+        <TicketImagePicker state={pictures} disabled={submitting} />
+        <p className="text-xs text-gray-500">Optional - screenshots or photos of the problem</p>
+      </div>
+
       {/* Submit */}
       <div className="pt-4">
         <button
           type="submit"
-          disabled={submitting}
+          disabled={submitting || pictures.adding}
           className="glass-strong rounded-xl px-8 py-4 font-semibold text-green-400 flex items-center gap-2 hover:bg-white/10 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Send className="w-5 h-5" />

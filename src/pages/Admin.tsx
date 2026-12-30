@@ -56,7 +56,9 @@ import type { CardDef, RarityId, UserCollection, PackEvent } from '@/cards/types
 import { getCardCatalog, upsertCatalogCard, deleteCatalogCard, seedStarterCatalog, getAllCollections, getPackHistoryForUser, getUserCollectionByLogin } from '@/cards/db';
 import GIF from 'gif.js';
 import { parseGIF, decompressFrames } from 'gifuct-js';
-import { ticketEmail, quote, thread, ticketUrl } from '@/lib/ticketEmail';
+import { ticketEmail, quote, thread, ticketUrl, picturesLabel } from '@/lib/ticketEmail';
+import { imageNames, useTicketImages } from '@/lib/ticketImages';
+import { TicketImagePicker, TicketImageGrid } from '@/components/support/TicketImages';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Types
@@ -1567,6 +1569,7 @@ function TicketsTab() {
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<any>(null);
   const [reply, setReply] = useState('');
+  const pictures = useTicketImages();
   const [sending, setSending] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>(null);
 
@@ -1626,21 +1629,23 @@ function TicketsTab() {
   };
 
   const handleReply = async () => {
-    if (!reply.trim() || !selected) return;
+    if ((!reply.trim() && !pictures.items.length) || pictures.adding || !selected) return;
     setSending(true);
     try {
-      const newResponse = { from: 'support', text: reply.trim(), timestamp: new Date().toISOString() };
+      const images = await pictures.upload(selected.id);
+      if (!images) return;
+      const newResponse = { from: 'support', text: reply.trim(), timestamp: new Date().toISOString(), ...(images.length ? { images } : {}) };
       const responses = [...(selected.responses || []), newResponse];
       await FirebaseDB.updateTicket(selected.id, { responses, status: selected.status === 'open' ? 'in-progress' : selected.status });
 
       // Send email notification
       if (selected.email) {
         const html = ticketEmail({
-          preheader: `TrueBeast replied: ${reply.trim().slice(0, 90)}`,
+          preheader: reply.trim() ? `TrueBeast replied: ${reply.trim().slice(0, 90)}` : `TrueBeast sent ${picturesLabel(images.length)}`,
           heading: 'We replied to your ticket',
           ticket: { id: selected.id, subject: selected.subject, category: selected.category, priority: selected.priority, createdAt: selected.createdAt },
           stage: 2,
-          blocks: [quote('TrueBeast Support', reply.trim()), thread(responses.slice(0, -1), 3, 'Earlier in the conversation')],
+          blocks: [quote('TrueBeast Support', reply.trim(), images.length), thread(responses.slice(0, -1), 3, 'Earlier in the conversation')],
           buttons: [{ label: 'View & reply', href: ticketUrl(selected.id) }],
           buttonNote: 'Reply on the ticket page so everything stays in one place.',
         });
@@ -1648,6 +1653,7 @@ function TicketsTab() {
       }
 
       setReply('');
+      pictures.clear();
       setFeedback({ type: 'success', message: 'Reply sent + email notification' });
       fetchTickets();
       setSelected({ ...selected, responses, status: selected.status === 'open' ? 'in-progress' : selected.status });
@@ -1673,7 +1679,7 @@ function TicketsTab() {
       <div className="space-y-4">
         {/* Back + header */}
         <div className="flex items-center gap-3">
-          <button type="button" onClick={() => setSelected(null)} className="text-gray-400 hover:text-white transition-colors cursor-pointer text-sm flex items-center gap-1">
+          <button type="button" onClick={() => { setSelected(null); pictures.clear(); }} className="text-gray-400 hover:text-white transition-colors cursor-pointer text-sm flex items-center gap-1">
             ← Back to tickets
           </button>
         </div>
@@ -1739,6 +1745,7 @@ function TicketsTab() {
                 </div>
                 <div className="bg-green-500/5 border-l-2 border-green-500/30 rounded-r-lg p-3">
                   <p className="text-sm text-gray-300 whitespace-pre-wrap">{selected.description}</p>
+                  <TicketImageGrid ticketId={selected.id} images={selected.images} />
                   {selected.deviceInfo && (
                     <div className="mt-2 pt-2 border-t border-white/5">
                       <p className="text-[10px] text-gray-500 uppercase tracking-wider mb-1">Device Info</p>
@@ -1763,7 +1770,8 @@ function TicketsTab() {
                       <span className="text-[10px] text-gray-600">{new Date(r.timestamp || r.createdAt).toLocaleString()}</span>
                     </div>
                     <div className={`${isSupport ? 'bg-violet-500/5 border-l-2 border-violet-500/30' : 'bg-green-500/5 border-l-2 border-green-500/30'} rounded-r-lg p-3`}>
-                      <p className="text-sm text-gray-300 whitespace-pre-wrap">{r.text || r.message}</p>
+                      {(r.text || r.message) && <p className="text-sm text-gray-300 whitespace-pre-wrap">{r.text || r.message}</p>}
+                      <TicketImageGrid ticketId={selected.id} images={r.images} className={r.text || r.message ? 'mt-3' : ''} />
                     </div>
                   </div>
                 </div>
@@ -1773,11 +1781,12 @@ function TicketsTab() {
 
           {/* Reply form */}
           {selected.status !== 'resolved' ? (
-            <div className="mt-6 pt-4 border-t border-white/5">
+            <div className="mt-6 pt-4 border-t border-white/5" onPaste={pictures.onPaste}>
               <textarea value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Type your reply..." rows={3}
                 className={inp + ' resize-y mb-3'} />
+              <div className="mb-3"><TicketImagePicker state={pictures} disabled={sending} /></div>
               <div className="flex items-center gap-3">
-                <button type="button" onClick={handleReply} disabled={sending || !reply.trim()}
+                <button type="button" onClick={handleReply} disabled={sending || pictures.adding || (!reply.trim() && !pictures.items.length)}
                   className="flex items-center gap-2 py-2.5 px-5 rounded-xl text-sm font-bold bg-violet-600 hover:bg-violet-500 text-white disabled:opacity-40 transition-all cursor-pointer">
                   {sending ? <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <Send01 className="w-4 h-4" />}
                   {sending ? 'Sending...' : 'Send Reply'}
@@ -1845,6 +1854,7 @@ function TicketsTab() {
           {filtered.map((t) => {
             const sc = TICKET_STATUS_COLORS[t.status] || TICKET_STATUS_COLORS.open;
             const replyCount = (t.responses || []).length;
+            const pictureCount = [t, ...(t.responses || [])].reduce((n: number, m: any) => n + imageNames(m?.images).length, 0);
             return (
               <GlassCard key={t.id} hover className="p-4 cursor-pointer" onClick={() => setSelected(t)}>
                 <div className="flex items-center gap-4">
@@ -1860,6 +1870,7 @@ function TicketsTab() {
                       <span>{t.category}</span>
                       <span>{new Date(t.createdAt).toLocaleDateString()}</span>
                       {replyCount > 0 && <span>{replyCount} repl{replyCount === 1 ? 'y' : 'ies'}</span>}
+                      {pictureCount > 0 && <span>📎 {picturesLabel(pictureCount)}</span>}
                     </div>
                   </div>
                   <ChevronDown className="w-4 h-4 text-gray-600 -rotate-90 flex-shrink-0" />

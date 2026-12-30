@@ -19,7 +19,9 @@ import { FirebaseDB } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { SITE_CONFIG } from '@/config';
 import { track } from '@/lib/analytics';
-import { ticketEmail, quote, rows, adminTicketsUrl } from '@/lib/ticketEmail';
+import { ticketEmail, quote, rows, adminTicketsUrl, picturesLabel } from '@/lib/ticketEmail';
+import { useTicketImages } from '@/lib/ticketImages';
+import { TicketImagePicker, TicketImageGrid } from '@/components/support/TicketImages';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -29,6 +31,7 @@ interface TicketResponse {
   text: string;
   from: 'support' | 'user';
   timestamp: string;
+  images?: string[];
 }
 
 interface TicketData {
@@ -41,6 +44,7 @@ interface TicketData {
   subject: string;
   description: string;
   deviceInfo?: string;
+  images?: string[];
   status: 'open' | 'in-progress' | 'resolved' | 'urgent';
   createdAt: string;
   updatedAt: string;
@@ -253,13 +257,18 @@ function TicketNotFound() {
 function TicketView({ ticket: initialTicket }: { ticket: TicketData }) {
   const [ticket, setLocalTicket] = useState(initialTicket);
   const [replyText, setReplyText] = useState('');
+  const [sending, setSending] = useState(false);
+  const pictures = useTicketImages();
   const statusStyle = STATUS_STYLES[ticket.status];
   const priorityStyle = PRIORITY_STYLES[ticket.priority];
 
   const handleReply = async (e: FormEvent) => {
     e.preventDefault();
-    if (!replyText.trim()) return;
-    const newResponse = { from: 'user' as const, text: replyText.trim(), message: replyText.trim(), timestamp: new Date().toISOString(), createdAt: new Date().toISOString() };
+    if (sending || pictures.adding || (!replyText.trim() && !pictures.items.length)) return;
+    setSending(true);
+    const images = await pictures.upload(ticket.id);
+    if (!images) { setSending(false); return; }
+    const newResponse = { from: 'user' as const, text: replyText.trim(), message: replyText.trim(), timestamp: new Date().toISOString(), createdAt: new Date().toISOString(), ...(images.length ? { images } : {}) };
     const updatedResponses = [...ticket.responses, newResponse];
     try {
       await FirebaseDB.updateTicket(ticket.id, { responses: updatedResponses as any });
@@ -269,10 +278,10 @@ function TicketView({ ticket: initialTicket }: { ticket: TicketData }) {
       // Notify admin of user reply
       const threadId = ticket.id.toLowerCase().replace(/[^a-z0-9]/g, '') + '@truebeast.io';
       const replyHtml = ticketEmail({
-        preheader: `${ticket.name} replied on ${ticket.id}`,
+        preheader: `${ticket.name} replied on ${ticket.id}${images.length ? ` with ${picturesLabel(images.length)}` : ''}`,
         heading: `New reply from ${String(ticket.name || 'the customer').split(' ')[0]}`,
         ticket: { id: ticket.id, subject: ticket.subject, category: ticket.category, priority: ticket.priority, createdAt: ticket.createdAt },
-        blocks: [rows([['From', `${ticket.name} (${ticket.email})`]]), quote('Their reply', replyText.trim())],
+        blocks: [rows([['From', `${ticket.name} (${ticket.email})`]]), quote('Their reply', replyText.trim(), images.length)],
         buttons: [{ label: 'Open in admin panel', href: adminTicketsUrl }],
         footerNote: 'Admin alert: a customer replied on truebeast.io.',
       });
@@ -293,8 +302,11 @@ function TicketView({ ticket: initialTicket }: { ticket: TicketData }) {
       }).catch((e) => console.warn('[Email] Send error:', e));
 
       setReplyText('');
+      pictures.clear();
     } catch (err) {
       console.warn('Reply failed:', err);
+    } finally {
+      setSending(false);
     }
   };
 
@@ -405,6 +417,7 @@ function TicketView({ ticket: initialTicket }: { ticket: TicketData }) {
                 <p className="text-gray-300 text-sm whitespace-pre-wrap">
                   {ticket.description}
                 </p>
+                <TicketImageGrid ticketId={ticket.id} images={ticket.images} />
                 {ticket.deviceInfo && (
                   <>
                     <div className="border-t border-white/10 my-3" />
@@ -441,9 +454,12 @@ function TicketView({ ticket: initialTicket }: { ticket: TicketData }) {
                         : 'glass'
                     }`}
                   >
-                    <p className="text-gray-300 text-sm whitespace-pre-wrap">
-                      {response.text}
-                    </p>
+                    {response.text && (
+                      <p className="text-gray-300 text-sm whitespace-pre-wrap">
+                        {response.text}
+                      </p>
+                    )}
+                    <TicketImageGrid ticketId={ticket.id} images={response.images} className={response.text ? 'mt-3' : ''} />
                   </div>
                 </div>
               </div>
@@ -468,7 +484,7 @@ function TicketView({ ticket: initialTicket }: { ticket: TicketData }) {
           <p className="text-gray-400 text-sm mb-4">
             Your ticket is open. I'll respond as soon as I can.
           </p>
-          <form onSubmit={handleReply} className="space-y-4">
+          <form onSubmit={handleReply} onPaste={pictures.onPaste} className="space-y-4">
             <textarea
               value={replyText}
               onChange={(e) => setReplyText(e.target.value)}
@@ -476,12 +492,14 @@ function TicketView({ ticket: initialTicket }: { ticket: TicketData }) {
               rows={4}
               className="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 text-white placeholder-gray-500 focus:outline-none focus:border-green-500/50 focus:ring-1 focus:ring-green-500/30 transition-colors resize-none"
             />
+            <TicketImagePicker state={pictures} disabled={sending} />
             <button
               type="submit"
-              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white font-semibold transition-colors"
+              disabled={sending || pictures.adding}
+              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-green-500 hover:bg-green-600 text-white font-semibold transition-colors disabled:opacity-50"
             >
               <Send className="w-4 h-4" />
-              Send
+              {sending ? 'Sending...' : 'Send'}
             </button>
           </form>
         </div>
