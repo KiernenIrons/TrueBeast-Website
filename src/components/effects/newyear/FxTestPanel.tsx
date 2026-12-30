@@ -26,12 +26,14 @@ export default function FxTestPanel({ engine, year }: { engine: Engine; year: nu
         <>
           <p className="text-white/70 tabular-nums">
             {Math.round(engine.stats.fps)} fps · {engine.stats.work.toFixed(1)} ms · quality {Math.round(engine.world.quality * 100)}%<br />
-            {engine.fireworks.count} sparks · {engine.confetti.falling.length} falling · {engine.confetti.settled} settled · {engine.streamers.list.length} streamers<br />
+            {engine.fireworks.count + engine.sparks.list.length} sparks · {engine.confetti.falling.length} falling · {engine.confetti.settled} settled · {engine.streamers.list.length} streamers<br />
             Clock: {new Date(fxNow()).toLocaleString()}
           </p>
           <div className="flex flex-wrap gap-1">{PATTERNS.map((p) => b(p, () => engine.firework(p)))}{b('volley', () => engine.volley())}</div>
           <div className="flex flex-wrap gap-1">
             {b('confetti shower', () => engine.shower(80))}
+            {b('click burst', () => engine.pop(innerWidth / 2, innerHeight / 2))}
+            {b('double click', () => engine.bigBang(innerWidth / 2, innerHeight / 2))}
             {b('streamer', () => engine.streamers.spawn())}
             {b('clear confetti', () => engine.reset())}
             {b(engine.ambient ? 'pause automatic' : 'resume automatic', () => { engine.ambient = !engine.ambient; })}

@@ -1,8 +1,9 @@
 import type { NewYearSettings } from '@/lib/newYearSettings';
-import { hexRgb, CHAMPAGNE, COPPER, GOLD, ROSE, SILVER, clamp, glowSprite, pick, rand, type World } from './world';
+import { hexRgb, CHAMPAGNE, COPPER, GOLD, ROSE, SILVER, clamp, pick, rand, type World } from './world';
 import { Fireworks, PATTERNS, type Pattern } from './fireworks';
 import { Confetti } from './confetti';
 import { Streamers } from './streamers';
+import { Sparks, outlineOf, type Outline } from './sparks';
 import { NAV_H, Tracker } from './tracker';
 
 // ---------------------------------------------------------------------------
@@ -14,14 +15,23 @@ import { NAV_H, Tracker } from './tracker';
 // ---------------------------------------------------------------------------
 
 export interface EngineConfig { settings: NewYearSettings; light: boolean; calm: number }
-interface Ember { x: number; y: number; vx: number; vy: number; age: number; life: number; size: number; color: string }
 type Canvases = { back: HTMLCanvasElement; front: HTMLCanvasElement; nav: HTMLCanvasElement };
 
 /** Buttons that spark: the site's call-to-action buttons, not form or admin controls. */
 const SPARKLY = '.btn-primary, .btn-secondary, [data-sparkle]';
 const NOT_SPARKLY = 'form, [role="dialog"], [disabled], [aria-disabled="true"]';
-/** Clicks on any of these never launch a rocket. */
-const BUSY = 'a, button, input, select, textarea, label, summary, img, video, canvas, iframe, svg, nav, form, table, pre, [role], [tabindex], [contenteditable], .glass, [data-no-fx]';
+/** Any button: a click on it sparks its outline too. */
+const BUTTON = `button, [role="button"], input[type="submit"], input[type="button"], ${SPARKLY}`;
+/** Things people use or select: holding the mouse down here never lights a sparkler. */
+const IN_USE = 'a, button, input, select, textarea, label, summary, img, video, canvas, iframe, svg, nav, form, table, pre, [role], [tabindex], [contenteditable], [draggable="true"]';
+/** Clicks here are left alone. */
+const NO_FX = '[role="dialog"], [data-no-fx]';
+/** Hold the button this long for a sparkler; anything shorter is a click. */
+const HOLD_MS = 220;
+const DOUBLE_MS = 450;
+
+/** Every page has its own engine. What's in the air when you follow a link carries on in the next one. */
+let handover: { at: number; sparks: Sparks; falling: Confetti['falling'] } | null = null;
 
 export const SHOW_SECONDS = 11;
 
@@ -31,12 +41,12 @@ export class Engine {
   readonly confetti: Confetti;
   readonly streamers: Streamers;
   readonly tracker: Tracker;
+  readonly sparks: Sparks;
   /** For the test panel. */
   readonly stats = { fps: 60, work: 0 };
   /** Test panel: stop effects from starting by themselves. */
   ambient = true;
 
-  private embers: Ember[] = [];
   private raf = 0;
   private last = 0;
   private dpr = { back: 1, front: 1 };
@@ -51,9 +61,19 @@ export class Engine {
   private nextCheck = 0;
   private darkFrom = -99;
   private mouse = { x: 0, y: 0, fx: 0, fy: 0, vx: 0, vy: 0, at: 0, moved: false, touch: false };
-  private hover: { el: Element; since: number; owed: number } | null = null;
-  private rockets = 3; // clicks saved up
-  private lastClick = -9;
+  /** The button under the cursor, and how far round it the fuse has burnt. */
+  private hover: { o: Outline; d: number } | null = null;
+  /** The left button is down. */
+  private press: { x: number; y: number; at: number; free: boolean } | null = null;
+  /** The held sparkler is burning. */
+  private lit = false;
+  /** That press was a sparkler, so its click isn't also an explosion. */
+  private wasLit = false;
+  /** Where the mouse went down, to tell a click from a drag. */
+  private from = { x: 0, y: 0, mouse: false };
+  private tap = { x: 0, y: 0, at: -9999, burst: 0, pair: false };
+  /** The cart, sign-in or another dialog is open. */
+  private covered = false;
   private slow = 0;
   private good = 0;
   private upgrades = 0;
@@ -69,6 +89,12 @@ export class Engine {
     this.tracker = new Tracker(root, (s) => { this.confetti.gone(s); this.streamers.gone(s); });
     this.confetti = new Confetti(this.world, this.tracker);
     this.streamers = new Streamers(this.world, this.tracker);
+    this.sparks = new Sparks(this.world);
+    if (handover && performance.now() - handover.at < 1500) {
+      this.sparks.adopt(handover.sparks);
+      this.confetti.falling = handover.falling;
+    }
+    handover = null;
     this.fireworks = new Fireworks(this.world, (x, y, amount) => {
       if (!this.world.fx.confetti) return;
       this.confetti.burst(x, y, Math.round(rand(20, 32) * amount * this.world.p.confettiRate * (this.world.mobile ? 0.5 : 1)), 520);
@@ -86,11 +112,16 @@ export class Engine {
     on(document, 'touchend', () => { this.mouse.at = 0; });
     on(document, 'pointerover', this.onOver);
     on(document, 'click', this.onClick);
+    on(document, 'pointerdown', this.onDown);
+    // Letting go, or the browser taking over (dragging a picture, a menu, another window).
+    for (const t of ['pointerup', 'pointercancel', 'dragstart', 'contextmenu']) on(document, t, this.release);
+    on(window, 'blur', this.release);
     if (!document.hidden) this.start();
   }
 
   destroy() {
     this.stop();
+    handover = { at: performance.now(), sparks: this.sparks, falling: this.confetti.falling.filter((p) => p.age < 3).map((p) => ({ ...p, skip: null })) };
     this.off.forEach((f) => f());
     this.tracker.destroy();
     this.queue = [];
@@ -115,7 +146,7 @@ export class Engine {
     this.last = performance.now();
     this.raf = requestAnimationFrame(this.frame);
   }
-  private stop() { cancelAnimationFrame(this.raf); this.raf = 0; }
+  private stop() { cancelAnimationFrame(this.raf); this.raf = 0; this.release(); }
 
   private resize() {
     const w = this.world;
@@ -140,6 +171,7 @@ export class Engine {
 
   private onMove = (e: PointerEvent) => {
     if (e.pointerType === 'touch') return;
+    if (this.press && !(e.buttons & 1)) this.release(); // let go outside the window
     this.pointer(e.clientX, e.clientY, false);
   };
   private onTouch = (e: TouchEvent) => {
@@ -155,91 +187,107 @@ export class Engine {
   private onOver = (e: PointerEvent) => {
     if (e.pointerType === 'touch') return;
     const t = e.target instanceof Element ? e.target.closest(SPARKLY) : null;
-    if (t === (this.hover?.el ?? null)) return;
-    this.hover = t && this.world.fx.sparklers && !t.closest(NOT_SPARKLY) ? { el: t, since: this.world.t, owed: 9 } : null;
+    if (t === (this.hover?.o.el ?? null)) return;
+    this.hover = t && !t.closest(NOT_SPARKLY) ? { o: outlineOf(t), d: rand(0, 400) } : null;
   };
 
-  /** Only watches: the click itself carries on as if this wasn't here. */
+  // Everything below only watches: clicks, drags and selections carry on as if this wasn't here.
+
+  /** Bare page: nothing to use, and no words right here to select. */
+  private bare(el: Element) {
+    return this.root.contains(el) && !el.closest(IN_USE) && !el.closest(NO_FX) && getComputedStyle(el).cursor !== 'pointer'
+      && ![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim());
+  }
+
+  private onDown = (e: PointerEvent) => {
+    this.wasLit = false;
+    this.release();
+    this.from = { x: e.clientX, y: e.clientY, mouse: e.pointerType !== 'touch' };
+    if (e.button !== 0 || !e.isPrimary || e.pointerType === 'touch') return;
+    this.press = { x: e.clientX, y: e.clientY, at: performance.now(), free: e.target instanceof Element && this.bare(e.target) };
+    this.pointer(e.clientX, e.clientY, false);
+  };
+
+  private release = () => { this.press = null; this.burn(false); };
+
+  /** While a sparkler burns, waving it about doesn't select the page it passes over. Dragging over text never lights one, so that still selects. */
+  private burn(on: boolean) {
+    if (on === this.lit) return;
+    this.lit = on;
+    const s = document.documentElement.style;
+    for (const k of ['user-select', '-webkit-user-select']) { if (on) s.setProperty(k, 'none'); else s.removeProperty(k); }
+  }
+
+  /** The sparkler in a held-down cursor. */
+  private sparkler(now: number, dt: number, x0: number, y0: number) {
+    const p = this.press, m = this.mouse;
+    if (!p?.free || !this.world.fx.holdSparkle || this.covered) { this.burn(false); return; }
+    if (!this.lit) {
+      if (now - p.at < HOLD_MS) return;
+      // They're selecting text instead.
+      if (window.getSelection()?.isCollapsed === false) { p.free = false; return; }
+      this.wasLit = true;
+      this.burn(true);
+    }
+    this.sparks.hold(x0, y0, m.x, m.y, dt);
+  }
+
+  /** The fuse running round the button under the cursor. */
+  private fuse(dt: number) {
+    const h = this.hover;
+    if (!h) return;
+    if (!h.o.el.isConnected) { this.hover = null; return; }
+    if (!this.world.fx.sparklers || this.covered) return;
+    const step = 260 * dt;
+    h.d += step;
+    this.sparks.fuse(h.o, h.d, step, dt);
+  }
+
   private onClick = (e: MouseEvent) => {
     const el = e.target instanceof Element ? e.target : null;
-    if (!el || e.button !== 0) return;
-    const w = this.world;
-    const button = el.closest(SPARKLY);
-    if (button) {
-      if (!w.fx.sparklers || button.closest(NOT_SPARKLY)) return;
-      const r = button.getBoundingClientRect();
-      if (e.detail) this.confetti.burst(e.clientX, e.clientY, w.mobile ? 8 : 16, 330, -Math.PI / 2, 2.4);
-      for (let i = 0; i < 12; i++) this.ember(button, r);
-      return;
-    }
-    if (!w.fx.interactive || w.calm < 1 || !e.detail || this.suspended) return;
-    if (!this.root.contains(el) || el.closest(BUSY) || getComputedStyle(el).cursor === 'pointer') return;
-    if ([...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim())) return; // a bit of text
-    if (window.getSelection()?.isCollapsed === false) return;
-    if (w.t - this.lastClick < 0.45 || this.rockets < 1) return;
-    this.lastClick = w.t;
-    this.rockets--;
-    this.fireworks.launch({ x: e.clientX, y: clamp(e.clientY, 40, w.h - 40), scale: 0.8, confetti: 0.55 });
+    if (!el || e.button !== 0 || this.covered || el.closest(NO_FX)) return;
+    const { fx } = this.world;
+    const button = el.closest(BUTTON);
+    // Pressed with the keyboard, or by a script: there's no "where".
+    if (!e.detail) { if (button && fx.interactive && el === document.activeElement) this.sparks.rim(outlineOf(button)); return; }
+    if (this.wasLit) { this.wasLit = false; return; }
+    const x = e.clientX, y = e.clientY, now = performance.now(), last = this.tap;
+    if (this.from.mouse && Math.hypot(x - this.from.x, y - this.from.y) > 8) return; // dragged, or selected some text
+    const near = Math.hypot(x - last.x, y - last.y) < 24;
+    if (near && now - last.at < 30) return; // a label passing its click on to its box
+
+    // The second click of a pair turns into the big one, and the first one's makes way.
+    const pair = near && !last.pair && now - last.at < DOUBLE_MS && fx.doubleClick && !el.closest('.glass') && this.bare(el);
+    this.tap = { x, y, at: now, burst: 0, pair };
+    if (pair) { this.sparks.hush(last.burst); this.bigBang(x, y); return; }
+    if (!fx.interactive) return;
+    const o = button ? outlineOf(button) : null;
+    this.tap.burst = this.pop(x, y, o?.color);
+    if (o) this.sparks.rim(o);
   };
 
-  // ---- sparks off buttons -------------------------------------------------
-
-  private ember(el: Element, r: DOMRect) {
-    const w = this.world;
-    if (this.embers.length >= (w.mobile ? 30 : 80) * w.quality) return;
-    const cs = getComputedStyle(el);
-    const bg = cs.backgroundColor.match(/[\d.]+/g)?.map(Number) ?? [];
-    // The button's own colour; see-through buttons spark in the site's pink and gold.
-    const solid = bg.length >= 3 && (bg[3] ?? 1) > 0.5 && Math.min(bg[0], bg[1], bg[2]) < 225;
-    const own = solid ? `#${bg.slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}` : '#E2508F';
-    // A random point on the button's edge, thrown away from its middle.
-    let d = rand(0, 2 * (r.width + r.height)), x = r.left, y = r.top;
-    if (d < r.width) x += d;
-    else if ((d -= r.width) < r.height) { x += r.width; y += d; }
-    else if ((d -= r.height) < r.width) { x += d; y += r.height; }
-    else y += d - r.width;
-    const nx = (x - r.left - r.width / 2) / (r.width / 2), ny = (y - r.top - r.height / 2) / (r.height / 2);
-    const a = Math.atan2(ny, nx) + rand(-0.6, 0.6), v = rand(35, 130);
-    this.embers.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 25, age: 0, life: rand(0.35, 0.85), size: rand(1.1, 2.1), color: Math.random() < 0.6 ? own : w.light ? '#DDA200' : '#FFD700' });
+  /** A click's explosion. */
+  pop(x: number, y: number, color?: string) {
+    const calm = this.world.calm < 1 ? 0.7 : 1;
+    this.scatter(x, y, rand(7, 12) * calm, 340);
+    return this.sparks.explode(x, y, calm, calm, color);
   }
 
-  private updateEmbers(dt: number) {
-    const h = this.hover;
-    if (h) {
-      if (!h.el.isConnected) this.hover = null;
-      else {
-        // A little puff at first, then just a few a second.
-        h.owed += dt * (this.world.t - h.since < 0.5 ? 16 : 4);
-        if (h.owed >= 1) {
-          const r = h.el.getBoundingClientRect();
-          while (h.owed >= 1) { h.owed--; this.ember(h.el, r); }
-        }
-      }
-    }
-    for (let i = this.embers.length - 1; i >= 0; i--) {
-      const p = this.embers[i];
-      if ((p.age += dt) >= p.life) { this.embers[i] = this.embers[this.embers.length - 1]; this.embers.pop(); continue; }
-      const k = Math.exp(-2.4 * dt);
-      p.vx *= k; p.vy = p.vy * k + 130 * dt;
-      p.x += p.vx * dt; p.y += p.vy * dt;
-    }
+  /** A double click's: a bigger one, then two small ones off to the sides. */
+  bigBang(x: number, y: number) {
+    this.sparks.explode(x, y, 1.65, 2.1);
+    this.scatter(x, y, rand(26, 34), 560);
+    const side = Math.random() < 0.5 ? 1 : -1;
+    [side, -side].forEach((s, i) => this.later(0.2 + i * 0.13, () => {
+      const x2 = x + s * rand(55, 105), y2 = y - rand(15, 85);
+      this.sparks.explode(x2, y2, 0.85, 0.7);
+      this.scatter(x2, y2, rand(5, 8), 320);
+    }));
   }
 
-  private drawEmbers(ctx: CanvasRenderingContext2D) {
-    if (!this.embers.length) return;
-    ctx.globalCompositeOperation = this.world.light ? 'source-over' : 'lighter';
-    ctx.lineCap = 'round';
-    for (const p of this.embers) {
-      const a = 1 - p.age / p.life, g = p.size * 4;
-      ctx.globalAlpha = a * 0.7;
-      ctx.drawImage(glowSprite(p.color), p.x - g, p.y - g, g * 2, g * 2);
-      ctx.globalAlpha = a;
-      ctx.strokeStyle = p.color;
-      ctx.lineWidth = p.size;
-      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.vx * 0.035, p.y - p.vy * 0.035); ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'source-over';
+  private scatter(x: number, y: number, n: number, speed: number) {
+    const { fx, p, mobile, quality } = this.world;
+    if (fx.clickConfetti) this.confetti.burst(x, y, Math.max(2, Math.round(n * Math.min(1.5, p.clickCount) * (mobile ? 0.5 : 1) * quality)), speed);
   }
 
   // ---- shows --------------------------------------------------------------
@@ -324,6 +372,8 @@ export class Engine {
       return r.height > 240 && r.right > 0 && r.left < this.world.w && getComputedStyle(d).visibility !== 'hidden';
     });
     this.suspended = typing || dialog;
+    this.covered = dialog;
+    if (dialog) this.release();
     this.canvases.nav.style.display = dialog ? 'none' : '';
     const perf = document.documentElement.classList.contains('perf-mode');
     if (perf && !this.perfMode) this.world.quality = Math.min(this.world.quality, 0.4);
@@ -360,7 +410,6 @@ export class Engine {
     w.t += dt;
     if (ms < 250) this.adapt(ms, dt);
     if (w.t > this.nextCheck) { this.nextCheck = w.t + 0.5; this.check(); }
-    this.rockets = Math.min(3, this.rockets + dt / 1.6);
 
     // A light breeze that wanders, with a gust now and then.
     w.wind = w.p.wind * (Math.sin(w.t * 0.23) * 14 + Math.sin(w.t * 0.61 + 2) * 9 + Math.max(0, Math.sin(w.t * 0.11) - 0.8) * 260 * Math.sin(w.t * 0.05));
@@ -373,7 +422,8 @@ export class Engine {
     this.tracker.update(now, w.h);
     this.streamers.follow();
 
-    const m = this.mouse;
+    this.sparks.begin();
+    const m = this.mouse, x0 = m.fx, y0 = m.fy;
     if (m.moved) {
       m.moved = false;
       const k = 0.55;
@@ -383,13 +433,20 @@ export class Engine {
         this.confetti.sweep(m.fx, m.fy, m.x, m.y, m.vx, m.vy, force);
         this.streamers.sweep(m.fx, m.fy, m.x, m.y, m.vx, m.vy, force);
       }
+      // Not while something's being dragged or selected.
+      const speed = Math.hypot(m.vx, m.vy);
+      if (w.fx.cursorTrail && !m.touch && !this.press && !this.suspended && speed > 40) {
+        this.sparks.trail(m.fx, m.fy, m.x, m.y, m.vx, m.vy, (0.035 + Math.min(0.075, speed / 22000)) * w.calm);
+      }
       m.fx = m.x; m.fy = m.y;
     }
+    this.sparkler(now, dt, x0, y0);
+    this.fuse(dt);
 
     this.fireworks.update(dt);
     this.confetti.update(dt);
     this.streamers.update(dt);
-    this.updateEmbers(dt);
+    this.sparks.update(dt);
     this.draw();
     this.stats.work += (performance.now() - began - this.stats.work) * 0.05;
   };
@@ -417,10 +474,10 @@ export class Engine {
     front.clearRect(0, 0, w.w, w.h);
     this.confetti.draw(front, d, false);
     this.streamers.draw(front);
-    this.drawEmbers(front);
+    this.sparks.draw(front);
     nav.setTransform(d, 0, 0, d, 0, 0);
     nav.clearRect(0, 0, w.w, NAV_H);
     this.confetti.draw(nav, d, true);
-    this.drawEmbers(nav);
+    this.sparks.draw(nav, NAV_H + 20);
   }
 }

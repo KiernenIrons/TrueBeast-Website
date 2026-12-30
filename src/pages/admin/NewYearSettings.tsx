@@ -98,16 +98,28 @@ const EFFECTS: [keyof NewYearEffectToggles, string, string][] = [
   ['accumulation', 'Confetti piles up', 'It lands on letters, buttons, photos and cards.'],
   ['cursor', 'Brush it off', 'Visitors can sweep confetti away with the mouse.'],
   ['streamers', 'Streamers', 'They fall, catch on corners and hang there.'],
-  ['sparklers', 'Button sparks', 'Main buttons spark on hover and pop when clicked.'],
-  ['interactive', 'Click for a firework', 'Clicking an empty spot launches a rocket there.'],
   ['countdown', 'Countdown', 'Above the title on the home page.'],
   ['midnight', 'Midnight celebration', 'An 11 second show, once per visitor.'],
+];
+
+const POINTER_EFFECTS: typeof EFFECTS = [
+  ['cursorTrail', 'Cursor sparkler', 'Sparks fall from the mouse while it moves.'],
+  ['interactive', 'Click explosions', 'Every click sets off a small firework right there.'],
+  ['clickConfetti', 'Confetti from clicks', 'Clicks throw confetti that lands on the page.'],
+  ['doubleClick', 'Double-click explosion', 'Double-clicking an empty spot sets off a bigger one.'],
+  ['holdSparkle', 'Hold for a sparkler', 'Holding the mouse down on an empty spot lights one.'],
+  ['sparklers', 'Button sparklers', 'A lit fuse runs round main buttons on hover.'],
 ];
 
 const PARAMS: [keyof NewYearParams, string][] = [
   ['intensity', 'Overall strength'], ['fireworkRate', 'How often fireworks launch'], ['fireworkSize', 'Firework size'], ['fireworkBrightness', 'Firework brightness'],
   ['confettiRate', 'Amount of confetti'], ['maxConfetti', 'Most confetti in the air'], ['maxSettled', 'Most confetti lying around'], ['confettiSize', 'Confetti size'],
   ['gravity', 'Gravity'], ['wind', 'Wind'], ['cursorForce', 'Brushing strength'], ['streamerRate', 'How often streamers fall'], ['lifetime', 'How long confetti stays'],
+];
+
+const POINTER_PARAMS: typeof PARAMS = [
+  ['clickSize', 'Click explosion size'], ['clickCount', 'Sparks per click'], ['sparkBrightness', 'Spark brightness'],
+  ['sparkLife', 'How long sparks last'], ['trailLength', 'Sparkler trail length'],
 ];
 
 function Slider({ name, label, value, onSave }: { name: keyof NewYearParams; label: string; value: number; onSave: (v: number) => void }) {
@@ -140,22 +152,27 @@ export default function NewYearSettingsPanel({ settings, live, save }: { setting
           <Choice<Preset> label="Strength" value={ny.preset === 'custom' ? null : ny.preset} onChange={(preset) => save({ newYear: { preset, params: PRESETS[preset] } })} options={[['subtle', 'Subtle'], ['balanced', 'Balanced'], ['celebration', 'Celebration']]} />
         </div>
 
-        <div className="grid sm:grid-cols-2 gap-x-8 gap-y-4 border-t border-white/10 pt-5">
-          {EFFECTS.map(([k, label, text]) => (
-            <div key={k} className="flex items-center gap-4">
-              <div className="flex-1 min-w-0">
-                <p className="font-semibold text-white text-sm">{label}</p>
-                <p className="text-sm text-gray-400">{text}</p>
-              </div>
-              <Toggle on={ny.effects[k]} label={label} onChange={() => save({ newYear: { effects: { [k]: !ny.effects[k] } } })} />
+        {([['On the page', EFFECTS], ['Mouse and clicks', POINTER_EFFECTS]] as const).map(([title, list]) => (
+          <div key={title} className="border-t border-white/10 pt-5 space-y-4">
+            <p className="font-semibold text-white">{title}</p>
+            <div className="grid sm:grid-cols-2 gap-x-8 gap-y-4">
+              {list.map(([k, label, text]) => (
+                <div key={k} className="flex items-center gap-4">
+                  <div className="flex-1 min-w-0">
+                    <p className="font-semibold text-white text-sm">{label}</p>
+                    <p className="text-sm text-gray-400">{text}</p>
+                  </div>
+                  <Toggle on={ny.effects[k]} label={label} onChange={() => save({ newYear: { effects: { [k]: !ny.effects[k] } } })} />
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
+          </div>
+        ))}
 
         <details className="border-t border-white/10 pt-4">
           <summary className="cursor-pointer text-sm font-semibold text-gray-200 hover:text-white">Fine tuning</summary>
           <div className="grid sm:grid-cols-2 gap-x-8 gap-y-4 pt-4">
-            {PARAMS.map(([k, label]) => (
+            {[...PARAMS, ...POINTER_PARAMS].map(([k, label]) => (
               <Slider key={k} name={k} label={label} value={ny.params[k]} onSave={(v) => save({ newYear: { preset: 'custom', params: { ...ny.params, [k]: v } } })} />
             ))}
           </div>
