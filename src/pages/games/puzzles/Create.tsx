@@ -129,21 +129,35 @@ function Cropper({ img, crop, setCrop, aspect, cols, rows, boost }: { img: HTMLI
   }, [scale, aspect, iw, ih, setCrop]);
   const start = (mode: 'move' | 'nw' | 'ne' | 'sw' | 'se') => (e: React.PointerEvent) => { e.preventDefault(); e.stopPropagation(); drag.current = { mode, sx: e.clientX, sy: e.clientY, start: crop }; };
   const r = { left: crop.x * scale, top: crop.y * scale, width: crop.w * scale, height: crop.h * scale };
-  const handle = 'absolute w-4 h-4 bg-white border-2 border-orange-500 rounded-sm';
+  // Corner brackets sit on a layer that isn't clipped by the picture's rounded corners (they used to hide under
+  // them), with a big grab area and a dark outline so they show on any picture.
+  const corners: ['nw' | 'ne' | 'sw' | 'se', string, string, string][] = [
+    ['nw', '-left-5 -top-5 cursor-nwse-resize', 'left-[16px] top-[16px] border-l-[5px] border-t-[5px] rounded-tl-md', 'nw'],
+    ['ne', '-right-5 -top-5 cursor-nesw-resize', 'right-[16px] top-[16px] border-r-[5px] border-t-[5px] rounded-tr-md', 'ne'],
+    ['sw', '-left-5 -bottom-5 cursor-nesw-resize', 'left-[16px] bottom-[16px] border-l-[5px] border-b-[5px] rounded-bl-md', 'sw'],
+    ['se', '-right-5 -bottom-5 cursor-nwse-resize', 'right-[16px] bottom-[16px] border-r-[5px] border-b-[5px] rounded-br-md', 'se'],
+  ];
   return (
-    <div ref={boxRef} className="relative mx-auto select-none touch-none rounded-xl overflow-hidden bg-black/40" style={{ aspectRatio: `${iw} / ${ih}`, width: `min(100%, calc(62vh * ${iw / ih}))` }}>
-      <img src={img.src} alt="" className="absolute inset-0 w-full h-full" style={boost ? { filter: VIVID_CSS } : undefined} draggable={false} />
-      <div className="absolute cursor-move" style={{ ...r, boxShadow: '0 0 0 9999px rgba(0,0,0,0.55)' }} onPointerDown={start('move')}>
+    <div className="p-3">
+    <div ref={boxRef} className="relative mx-auto select-none touch-none" style={{ aspectRatio: `${iw} / ${ih}`, width: `min(100%, calc(62vh * ${iw / ih}))` }}>
+      <div className="absolute inset-0 rounded-xl overflow-hidden bg-black/40 pointer-events-none">
+        <img src={img.src} alt="" className="absolute inset-0 w-full h-full" style={boost ? { filter: VIVID_CSS } : undefined} draggable={false} />
+        <div className="absolute" style={{ ...r, boxShadow: '0 0 0 9999px rgba(0,0,0,0.55)' }} />
+      </div>
+      <div className="absolute cursor-move" style={r} onPointerDown={start('move')}>
         <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox={`0 0 ${cols} ${rows}`} preserveAspectRatio="none">
           {Array.from({ length: cols - 1 }, (_, i) => <line key={'c' + i} x1={i + 1} y1={0} x2={i + 1} y2={rows} stroke="rgba(255,255,255,0.45)" strokeWidth={1} vectorEffect="non-scaling-stroke" />)}
           {Array.from({ length: rows - 1 }, (_, i) => <line key={'r' + i} x1={0} y1={i + 1} x2={cols} y2={i + 1} stroke="rgba(255,255,255,0.45)" strokeWidth={1} vectorEffect="non-scaling-stroke" />)}
         </svg>
-        <div className="absolute inset-0 border-2 border-white pointer-events-none" />
-        <div className={handle + ' -left-2 -top-2 cursor-nwse-resize'} onPointerDown={start('nw')} />
-        <div className={handle + ' -right-2 -top-2 cursor-nesw-resize'} onPointerDown={start('ne')} />
-        <div className={handle + ' -left-2 -bottom-2 cursor-nesw-resize'} onPointerDown={start('sw')} />
-        <div className={handle + ' -right-2 -bottom-2 cursor-nwse-resize'} onPointerDown={start('se')} />
+        <div className="absolute inset-0 border-2 border-white/90 pointer-events-none" style={{ boxShadow: '0 0 0 1px rgba(0,0,0,0.35)' }} />
+        {corners.map(([m, hit, bracket]) => (
+          <div key={m} className={'group absolute h-10 w-10 z-10 ' + hit} onPointerDown={start(m)} title="Drag to resize">
+            <span className={'absolute h-7 w-7 border-[#fb7c37] transition-[border-color,transform] duration-100 group-hover:border-white group-active:border-white group-hover:scale-110 ' + bracket}
+              style={{ filter: 'drop-shadow(0 0 1.5px rgba(0,0,0,0.9)) drop-shadow(0 1px 3px rgba(0,0,0,0.5))' }} />
+          </div>
+        ))}
       </div>
+    </div>
     </div>
   );
 }
