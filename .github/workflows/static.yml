@@ -13,7 +13,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: "pages"
+  group: "pages-site"
   # A newer push replaces a run still going (usually still taking screenshots),
   # so two quick pushes don't queue behind each other.
   cancel-in-progress: true
