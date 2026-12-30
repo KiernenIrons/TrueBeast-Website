@@ -1,5 +1,9 @@
 # Beast Bot Changelog
 
+## [2026-12-30] - Puzzles: players + chat log for submitted pictures, pocket stack, quiet hidden tabs
+- puzzles.js: each submission now keeps everyone who played its puzzle (`players` by stat key: name, colour, email for accounts, first/last seen, pieces copied from the room) and a chat log (`submitted/log/<id>.jsonl`, up to 5000 lines incl. joined/left). New admin route `GET /api/puzzle-admin/submitted/<id>/log`. Saved with the other puzzle data; deleted with the submission.
+- Site: Admin → Puzzles → Submitted cards have "Players & chat" (players with pieces and online status, the chat log; refreshes every 5s while the puzzle is open). Pocket stack shows the real pieces underneath instead of dark cards. Puzzle sounds don't play in a hidden tab.
+
 ## [2026-12-29] - Puzzles: submitted pictures for the gallery
 - puzzles.js: creating a puzzle from an uploaded or linked picture (with `suggest`, the whole uncropped picture up to 2400px + a 360x240 thumb; GIFs reuse the animation) saves it to `/data/puzzles/submitted` + `submitted.json` (max 500, repeats skipped by hash, removed ones never come back). Admin routes: `GET /api/puzzle-admin/submitted`, `POST …/<id>/approve` (copies the files into the gallery and returns the new gallery id), `DELETE …/<id>`. Pictures are served at `/api/puzzles/submitted/<20-char id>.jpg` without sign-in (unguessable, never listed publicly).
 - Site: create page has "Suggest it for the gallery" (on by default, only for uploads/links); Admin → Puzzles → Submitted lists them with who/when/link, a theme picker, credit and Add to gallery / Remove.

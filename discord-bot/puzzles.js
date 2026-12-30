@@ -551,6 +551,8 @@ async function deleteRoom(room, reason) {
         await fsp.mkdir(HIST_DIR, { recursive: true }).catch(() => {});
         await fsp.copyFile(path.join(IMG_DIR, room.img.thumb), path.join(HIST_DIR, `${room.id}.jpg`)).catch(() => {});
     }
+    const sub = subByRoom.get(room.id);
+    if (sub) { subPieces(sub); subByRoom.delete(room.id); submitDirty = true; }
     rooms.delete(room.id);
     await fsp.rm(path.join(ROOM_DIR, `${room.id}.json`), { force: true }).catch(() => {});
     await fsp.rm(path.join(IMG_DIR, room.img.file), { force: true }).catch(() => {});
@@ -671,6 +673,51 @@ const SUBMIT_DIR = path.join(ROOT, 'submitted');
 const SUBMIT_FILE = path.join(ROOT, 'submitted.json');
 const SUBMIT_MAX = 500;
 let submitted = { items: [], seen: [] }; // seen = hashes of pictures already kept or removed, so repeats aren't re-added
+// Each submission also keeps who played its puzzle (s.players, by stat key, with email for accounts) and a chat
+// log (submitted/log/<id>.jsonl, one JSON line per message incl. joined/left notices), so Kiernen can see who used
+// the picture and what was said. Only for rooms with a submission; players' own chat still isn't kept for them.
+const SUBMIT_LOG_DIR = path.join(SUBMIT_DIR, 'log');
+const SUBMIT_LOG_MAX = 5000, SUBMIT_PLAYERS_MAX = 300;
+const subByRoom = new Map(); // room id -> submission item
+let submitDirty = false;
+const logChains = new Map();
+function subLogFile(s) { return path.join(SUBMIT_LOG_DIR, s.id + '.jsonl'); }
+function noteSubPlayer(room, c) {
+    const s = subByRoom.get(room.id);
+    if (!s || c.spectator) return;
+    const pl = s.players || (s.players = {});
+    const key = statKeyOf(c);
+    if (!pl[key] && Object.keys(pl).length >= SUBMIT_PLAYERS_MAX) return;
+    const p = pl[key] || (pl[key] = { first: Date.now(), pcs: 0 });
+    // a guest who signed in: fold the guest entry into the account
+    if (c.user && c.cid && pl[c.cid] && c.cid !== key) { p.first = Math.min(p.first, pl[c.cid].first); delete pl[c.cid]; }
+    p.name = c.name; p.color = c.color; p.last = Date.now();
+    p.uid = c.user?.uid || null; p.email = c.user?.email || null;
+    submitDirty = true;
+}
+function logSubChat(room, msg, c) {
+    const s = subByRoom.get(room.id);
+    if (!s || (s.lines || 0) >= SUBMIT_LOG_MAX) return;
+    s.lines = (s.lines || 0) + 1; submitDirty = true;
+    const line = msg.sys ? { ts: msg.ts, sys: 1, text: msg.text } : { ts: msg.ts, n: msg.n, col: msg.col, text: msg.text, k: c ? statKeyOf(c) : null, v: msg.v || 0 };
+    const prev = logChains.get(s.id) || Promise.resolve();
+    const next = prev.then(() => fsp.mkdir(SUBMIT_LOG_DIR, { recursive: true }))
+        .then(() => fsp.appendFile(subLogFile(s), JSON.stringify(line) + '\n'))
+        .catch(e => console.error('[Puzzles] submission log failed:', e.message));
+    logChains.set(s.id, next);
+    next.then(() => { if (logChains.get(s.id) === next) logChains.delete(s.id); });
+}
+// pieces each player did, copied from the live room
+function subPieces(s) {
+    const room = rooms.get(s.room.id);
+    if (!room || !s.players) return;
+    for (const [k, p] of Object.entries(s.players)) if (room.stats[k]) p.pcs = room.stats[k].c;
+}
+async function saveSubmitted() {
+    submitDirty = false;
+    for (const s of submitted.items) subPieces(s);
+    await writeJson(SUBMIT_FILE, submitted);
+}
 async function saveSubmission({ data, gif, thumb, w, h, kind, url, user, ownerName, room }) {
     const hash = crypto.createHash('sha1').update(data).digest('hex').slice(0, 20);
     if (submitted.seen.includes(hash)) return;
@@ -679,7 +726,9 @@ async function saveSubmission({ data, gif, thumb, w, h, kind, url, user, ownerNa
     await fsp.writeFile(path.join(SUBMIT_DIR, id + (gif ? '.gif' : '.jpg')), data);
     await fsp.writeFile(path.join(SUBMIT_DIR, 't', id + '.jpg'), thumb);
     submitted.items.unshift({ id, hash, gif: !!gif, w, h, kind, url: url || null, at: Date.now(),
-        by: { name: ownerName, uid: user?.uid || null, email: user?.email || null }, room: { id: room.id, name: room.name } });
+        by: { name: ownerName, uid: user?.uid || null, email: user?.email || null }, room: { id: room.id, name: room.name }, players: {}, lines: 0 });
+    subByRoom.set(room.id, submitted.items[0]);
+    for (const c of room.clients.values()) noteSubPlayer(room, c);
     submitted.seen.push(hash);
     // too many waiting: drop the oldest
     for (const old of submitted.items.splice(SUBMIT_MAX)) await dropSubmissionFiles(old);
@@ -687,11 +736,15 @@ async function saveSubmission({ data, gif, thumb, w, h, kind, url, user, ownerNa
     await writeJson(SUBMIT_FILE, submitted);
 }
 async function dropSubmissionFiles(s) {
+    if (subByRoom.get(s.room.id) === s) subByRoom.delete(s.room.id);
+    await (logChains.get(s.id) || Promise.resolve());
+    await fsp.rm(subLogFile(s), { force: true }).catch(() => {});
     await fsp.rm(path.join(SUBMIT_DIR, s.id + (s.gif ? '.gif' : '.jpg')), { force: true }).catch(() => {});
     await fsp.rm(path.join(SUBMIT_DIR, 't', s.id + '.jpg'), { force: true }).catch(() => {});
 }
 async function loadAdminData() {
     try { submitted = JSON.parse(await fsp.readFile(SUBMIT_FILE, 'utf8')); } catch { submitted = { items: [], seen: [] }; }
+    for (const s of submitted.items) subByRoom.set(s.room.id, s);
     await fsp.mkdir(path.join(GALLERY_DIR, 't'), { recursive: true });
     await fsp.mkdir(SFX_DIR, { recursive: true });
     await fsp.mkdir(CURSOR_DIR, { recursive: true });
@@ -918,13 +971,26 @@ async function handleAdminHttp(req, res, p) {
     }
     if (p === '/api/puzzle-admin/submitted' && req.method === 'GET') {
         const base = '/api/puzzles/submitted/';
-        return sendJson(res, 200, { items: submitted.items.map(s => ({ ...s, hash: undefined, file: base + s.id + (s.gif ? '.gif' : '.jpg'), thumb: base + 't/' + s.id + '.jpg', live: rooms.has(s.room.id) })) });
+        for (const s of submitted.items) subPieces(s);
+        return sendJson(res, 200, { items: submitted.items.map(s => ({ ...s, hash: undefined, players: undefined, playerCount: Object.keys(s.players || {}).length, file: base + s.id + (s.gif ? '.gif' : '.jpg'), thumb: base + 't/' + s.id + '.jpg', live: rooms.has(s.room.id) })) });
     }
-    const sb = /^\/api\/puzzle-admin\/submitted\/([A-Za-z0-9]{20})(\/approve)?$/.exec(p);
+    const sb = /^\/api\/puzzle-admin\/submitted\/([A-Za-z0-9]{20})(\/approve|\/log)?$/.exec(p);
     if (sb) {
         const s = submitted.items.find(x => x.id === sb[1]);
         if (!s) return sendJson(res, 404, { error: 'That picture is already gone.' });
-        if (sb[2] && req.method === 'POST') {
+        if (sb[2] === '/log' && req.method === 'GET') {
+            // everyone who played the puzzle (most pieces first) and its chat log
+            subPieces(s);
+            const room = rooms.get(s.room.id);
+            const online = new Set(room ? [...room.clients.values()].filter(c => !c.spectator).map(statKeyOf) : []);
+            const players = Object.entries(s.players || {}).map(([k, v]) => ({ k, ...v, online: online.has(k) }))
+                .sort((a, b) => b.pcs - a.pcs || a.first - b.first);
+            await (logChains.get(s.id) || Promise.resolve());
+            let chat = [];
+            try { chat = (await fsp.readFile(subLogFile(s), 'utf8')).split('\n').filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch {}
+            return sendJson(res, 200, { players, chat, pieces: room ? pieceCount(room) : null });
+        }
+        if (sb[2] === '/approve' && req.method === 'POST') {
             // copy it into the gallery's own files; the admin page then adds it to a theme and saves the gallery
             const gid = rid(14), ext = s.gif ? '.gif' : '.jpg';
             await fsp.copyFile(path.join(SUBMIT_DIR, s.id + ext), path.join(GALLERY_DIR, gid + ext));
@@ -1357,7 +1423,8 @@ function broadcast(room, obj, except) {
 function playerView(c) {
     return { pid: c.pid, sk: c.cid ? statId(statKeyOf(c)) : undefined, name: c.name, color: c.color, cursor: c.cursor, owner: c.mod, verified: !!c.user, ghost: c.ghost ? 1 : 0, x: c.x, y: c.y };
 }
-function pushChat(room, msg) {
+function pushChat(room, msg, c) {
+    logSubChat(room, msg, c);
     room.chat.push(msg);
     if (room.chat.length > CHAT_KEEP) room.chat.splice(0, room.chat.length - CHAT_KEEP);
     room.dirty = true;
@@ -1518,7 +1585,7 @@ function handleMessage(c, msg) {
             if (!text) return;
             if (Date.now() - c.lastChat < 600) return;
             c.lastChat = Date.now();
-            pushChat(room, { id: rid(6), p: c.pid, n: c.name, col: c.color, text, ts: Date.now(), v: c.user ? 1 : 0 });
+            pushChat(room, { id: rid(6), p: c.pid, n: c.name, col: c.color, text, ts: Date.now(), v: c.user ? 1 : 0 }, c);
             return;
         }
         case 'prof': {
@@ -1669,6 +1736,7 @@ async function handleJoin(c, msg) {
     });
     if (!c.spectator) {
         broadcast(room, { t: 'pj', p: playerView(c) }, c);
+        noteSubPlayer(room, c);
         if (!resumed) sysChat(room, `${c.name} joined`);
     } else broadcast(room, { t: 'spec', n: room.clients.size - playerCount(room) }, c);
 }
@@ -1703,6 +1771,8 @@ function onConnection(ws, req) {
         if (!c.spectator) {
             room.lastActive = Date.now(); room.dirty = true; // empty-room timers count from when the last player left
             broadcast(room, { t: 'pl', p: c.pid });
+            const sub = subByRoom.get(room.id);
+            if (sub?.players?.[statKeyOf(c)]) { sub.players[statKeyOf(c)].last = Date.now(); submitDirty = true; }
             // last player gone = the session is over: forget the chat (OBS overlays still watching are told to clear it)
             if (!playerCount(room)) { room.chat = []; broadcast(room, { t: 'chatclear' }); }
             else if (rooms.has(room.id)) sysChat(room, `${c.name} left`);
@@ -1746,6 +1816,7 @@ async function saveAll() {
     if (streamsDirty) await saveStreams().catch(e => console.error('[Puzzles] streams save failed:', e.message));
     if (unlocksDirty) await saveUnlocks().catch(e => console.error('[Puzzles] unlocks save failed:', e.message));
     if (historyDirty) await saveHistory().catch(e => console.error('[Puzzles] history save failed:', e.message));
+    if (submitDirty) await saveSubmitted().catch(e => console.error('[Puzzles] submitted save failed:', e.message));
 }
 
 async function expire() {

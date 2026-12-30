@@ -396,6 +396,8 @@ export function preloadSounds() { ac(); loadSharedSounds(); }
 
 /** mine = caused by this player (uses the "your moves" volume); others use "other players" volume. */
 export function playSound(kind: PuzzleSound, mine = true) {
+  // a puzzle tab you can't see stays quiet (other players keep moving pieces in rooms left open in the background)
+  if (typeof document !== 'undefined' && document.hidden) return;
   const s = getSettings().sound;
   const vol = kind === 'chat' || kind === 'join' ? s.chat : (mine ? s.pieces : s.others);
   if (vol <= 0.001) return;

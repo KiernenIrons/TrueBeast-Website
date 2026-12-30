@@ -557,7 +557,97 @@ const ago = (t: number) => {
 interface Submission {
   id: string; gif: boolean; w: number; h: number; kind: 'upload' | 'link'; url: string | null; at: number;
   by: { name: string; uid: string | null; email: string | null }; room: { id: string; name: string }; live: boolean;
-  file: string; thumb: string;
+  file: string; thumb: string; playerCount?: number; lines?: number;
+}
+interface SubPlayer { k: string; name: string; color?: string; uid: string | null; email: string | null; first: number; last?: number; pcs: number; online: boolean }
+interface SubLine { ts: number; sys?: 1; n?: string; col?: string; text: string; k?: string | null; v?: number }
+
+function clock(ts: number) {
+  const d = new Date(ts);
+  const sameDay = d.toDateString() === new Date().toDateString();
+  return (sameDay ? '' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ' ') + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+}
+
+/** Everyone who played a submitted picture's puzzle, and its chat (Kiernen's ask, Dec 2026). */
+function SubmissionLog({ s, onClose }: { s: Submission; onClose: () => void }) {
+  const token = useToken();
+  const [data, setData] = useState<{ players: SubPlayer[]; chat: SubLine[]; pieces: number | null } | null>(null);
+  const [err, setErr] = useState('');
+  const chatEnd = useRef<HTMLDivElement>(null);
+  const load = async () => {
+    try { setData(await api(`/api/puzzle-admin/submitted/${s.id}/log`, { token: await token() })); setErr(''); }
+    catch (e) { setErr(e instanceof Error ? e.message : 'Couldn\'t load it.'); }
+  };
+  useEffect(() => {
+    load();
+    if (!s.live) return;
+    const t = setInterval(load, 5000); return () => clearInterval(t);
+  }, [s.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { chatEnd.current?.scrollIntoView({ block: 'end' }); }, [data?.chat.length]);
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [onClose]);
+  const names = new Map((data?.players || []).map(p => [p.k, p]));
+  return (
+    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="glass !bg-[#1b1019] rounded-2xl w-full max-w-5xl max-h-[88vh] flex flex-col overflow-hidden">
+        <div className="flex items-center gap-3 p-4 border-b border-white/10">
+          <img src={apiUrl(s.thumb)} alt="" className="h-10 w-14 rounded-lg object-cover bg-black/30" />
+          <div className="flex-1 min-w-0">
+            <div className="font-semibold text-white truncate">{s.room.name}</div>
+            <div className="text-xs text-gray-400">{s.live ? 'Puzzle still open · updates every 5 seconds' : 'Puzzle closed'}{data?.pieces ? ` · ${data.pieces} pieces` : ''}</div>
+          </div>
+          <button type="button" onClick={load} className={iconBtn} title="Refresh"><RefreshCw size={15} /></button>
+          <button type="button" onClick={onClose} className={iconBtn} title="Close"><X size={15} /></button>
+        </div>
+        {err && <div className="px-4 pt-3"><Status msg="" err={err} /></div>}
+        {!data ? (
+          <div className="p-10 flex items-center justify-center gap-2 text-gray-400"><Loader2 className="animate-spin" size={18} /> Loading…</div>
+        ) : (
+          <div className="grid md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] flex-1 min-h-0">
+            <div className="overflow-y-auto p-4 md:border-r border-white/10">
+              <div className="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-2">Players ({data.players.length})</div>
+              {!data.players.length ? <div className="text-sm text-gray-500">Nobody has played it since this was added.</div> : (
+                <div className="space-y-1.5">
+                  {data.players.map(p => (
+                    <div key={p.k} className="rounded-lg bg-white/5 px-2.5 py-2 flex items-center gap-2.5">
+                      <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: p.color || '#888' }} />
+                      <div className="flex-1 min-w-0">
+                        <div className="text-sm text-white truncate flex items-center gap-1.5">
+                          <span className="truncate">{p.name}</span>
+                          {p.online && <span className="rounded bg-orange-500/20 px-1 text-[10px] font-bold text-orange-200">ONLINE</span>}
+                        </div>
+                        <div className="text-[11px] text-gray-400 truncate">{p.email || 'guest'} · joined {ago(p.first)}{p.last && !p.online ? ` · last seen ${ago(p.last)}` : ''}</div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="text-sm font-semibold text-white">{p.pcs}</div>
+                        <div className="text-[10px] text-gray-500">{data.pieces ? `${Math.round(p.pcs / data.pieces * 1000) / 10}%` : 'pieces'}</div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="overflow-y-auto p-4 min-h-[240px]">
+              <div className="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-2">Chat log ({data.chat.filter(l => !l.sys).length} messages)</div>
+              {!data.chat.length ? <div className="text-sm text-gray-500">No chat yet.</div> : (
+                <div className="space-y-1 text-sm">
+                  {data.chat.map((l, i) => l.sys ? (
+                    <div key={i} className="text-xs text-gray-500"><span className="tabular-nums mr-2">{clock(l.ts)}</span>{l.text}</div>
+                  ) : (
+                    <div key={i} className="break-words">
+                      <span className="text-xs text-gray-500 tabular-nums mr-2">{clock(l.ts)}</span>
+                      <span className="font-semibold" style={{ color: l.col || '#fff' }} title={(l.k && names.get(l.k)?.email) || 'guest'}>{l.n}</span>
+                      <span className="text-gray-200">: {l.text}</span>
+                    </div>
+                  ))}
+                  <div ref={chatEnd} />
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }
 
 function SubmittedSection() {
@@ -569,6 +659,7 @@ function SubmittedSection() {
   const [themeFor, setThemeFor] = useState<Record<string, string>>({});
   const [creditFor, setCreditFor] = useState<Record<string, string>>({});
   const [lastTheme, setLastTheme] = useState(() => localStorage.getItem('tb-admin-submit-theme') || '');
+  const [logFor, setLogFor] = useState<Submission | null>(null);
   const load = async () => {
     try { setItems((await api<{ items: Submission[] }>('/api/puzzle-admin/submitted', { token: await token() })).items); setErr(''); }
     catch (e) { setErr(e instanceof Error ? e.message : 'Couldn\'t load the pictures.'); }
@@ -633,6 +724,9 @@ function SubmittedSection() {
                   <div>{s.kind === 'link' ? 'Linked' : 'Uploaded'} {ago(s.at)} for {s.live ? <a href={`/games/puzzles/${s.room.id}`} target="_blank" rel="noreferrer" className="text-orange-300 hover:underline">{s.room.name}</a> : <span>{s.room.name}</span>}</div>
                   {s.url && <a href={s.url} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-orange-300 hover:underline truncate"><LinkIcon size={11} className="shrink-0" /><span className="truncate">{s.url}</span></a>}
                 </div>
+                <button type="button" onClick={() => setLogFor(s)} className="btn-secondary !py-1.5 text-sm justify-center">
+                  <Users size={14} /> Players & chat <span className="text-gray-400 font-normal">· {s.playerCount || 0} played · {s.lines || 0} lines</span>
+                </button>
                 <select className={input + ' !py-1.5'} value={pickedTheme(s)} onChange={e => setThemeFor(m => ({ ...m, [s.id]: e.target.value }))}>
                   <option value="">Pick a theme…</option>
                   {GROUPS.map(([g, gl]) => (
@@ -653,6 +747,7 @@ function SubmittedSection() {
           ))}
         </div>
       )}
+      {logFor && <SubmissionLog s={logFor} onClose={() => { setLogFor(null); load(); }} />}
     </div>
   );
 }

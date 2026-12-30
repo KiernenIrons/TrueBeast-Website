@@ -1626,23 +1626,26 @@ export class PuzzleEngine {
       const k = this.pocket.length;
       const thumb = Math.max(30, Math.min(60, L * this.cam.zoom));
       const cx = this.pointer.x + 20 + thumb / 2, cy = this.pointer.y - 14 - thumb / 2;
-      // cards underneath hint at the stack
+      const sc = thumb / L;
+      // the next pieces in the pocket peek out behind the latest one (the real pieces, no cards)
       for (let j = Math.min(k - 1, 2); j >= 1; j--) {
+        const under = this.groups.get(this.pocket[k - 1 - j]);
+        if (!under) continue;
         ctx.save();
-        ctx.translate(cx + j * 4, cy - j * 4);
-        ctx.fillStyle = 'rgba(27,16,25,0.9)'; ctx.strokeStyle = 'rgba(255,255,255,0.28)'; ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.roundRect(-thumb * 0.42, -thumb * 0.42, thumb * 0.84, thumb * 0.84, 7); ctx.fill(); ctx.stroke();
+        ctx.translate(cx + j * 7, cy - j * 7);
+        ctx.rotate(under.r * Math.PI / 2);
+        ctx.globalAlpha = j === 1 ? 0.8 : 0.55;
+        this.blit(ctx, under.pieces[0], -(pw / 2 + pad) * sc, -(ph / 2 + pad) * sc, sw * sc, sh * sc);
         ctx.restore();
       }
       ctx.save();
       ctx.translate(cx, cy);
       ctx.rotate(top.r * Math.PI / 2);
-      const sc = thumb / L;
       ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 2;
       this.blit(ctx, top.pieces[0], -(pw / 2 + pad) * sc, -(ph / 2 + pad) * sc, sw * sc, sh * sc);
       ctx.restore();
       if (k > 1) {
-        const bx = cx + thumb * 0.42 + 4, by = cy - thumb * 0.42 - 4, rad = 11;
+        const bx = cx + thumb * 0.42 + 10, by = cy - thumb * 0.42 - 10, rad = 11;
         ctx.save();
         ctx.fillStyle = '#fb7c37'; ctx.strokeStyle = '#1b1019'; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.arc(bx, by, rad, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
