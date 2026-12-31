@@ -434,6 +434,27 @@
     box-shadow: 0 16px 40px -12px rgba(0, 0, 0, 0.6);
   }
 
+  /* Product descriptions come from Shopify/TapStitch as HTML (headings like
+   * Features, Care Instructions, Fabric). Colour them per theme here, and in
+   * light mode override any colour written into the HTML itself. */
+  .product-desc :is(h1, h2, h3, h4, h5, h6) { color: #ffffff; }
+  .product-desc :is(strong, b, th) { color: #e7dce4; }
+  html.light .product-desc :is(h1, h2, h3, h4, h5, h6) { color: #160d18 !important; }
+  html.light .product-desc :is(strong, b, th) { color: #2a1b29 !important; }
+  html.light .product-desc [style*="color"] { color: inherit !important; }
+
+  /* Cart drawer: its own panel colour per theme (the text classes already follow the theme). */
+  .cart-drawer {
+    background: rgba(27, 16, 25, 0.97);
+    backdrop-filter: blur(32px);
+  }
+
+  html.light .cart-drawer {
+    background: rgba(253, 250, 248, 0.98);
+    border-left-color: #e3d6dd;
+    box-shadow: -16px 0 40px rgba(40, 20, 40, 0.12);
+  }
+
   html.light .nav-dropdown {
     background: #ffffff;
     border: 1px solid #e3d6dd;

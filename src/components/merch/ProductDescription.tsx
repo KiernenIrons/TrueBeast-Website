@@ -131,13 +131,13 @@ export default function ProductDescription({ html, selectedSize }: { html: strin
   return (
     <div className="border-t border-white/10 pt-6">
       <div
-        className="text-gray-400 text-sm leading-relaxed
+        className="product-desc text-gray-400 text-sm leading-relaxed
                    [&_p]:mb-3 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:mb-4 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:mb-3
-                   [&_li]:mb-1 [&_strong]:text-gray-200 [&_h1]:text-white [&_h2]:text-white [&_h3]:text-white
+                   [&_li]:mb-1
                    [&_h1]:font-semibold [&_h2]:font-semibold [&_h3]:font-semibold [&_h1]:mb-2 [&_h2]:mb-2 [&_h3]:mb-2 [&_h3]:mt-5
                    [&_.desc-table-wrap]:overflow-x-auto [&_.desc-table-wrap]:my-3 [&_table]:min-w-full
                    [&_td]:border [&_td]:border-white/10 [&_td]:px-2 [&_td]:py-1 [&_td]:whitespace-nowrap
-                   [&_th]:border [&_th]:border-white/10 [&_th]:px-2 [&_th]:py-1 [&_th]:text-gray-200 [&_a]:text-green-300 [&_a]:underline"
+                   [&_th]:border [&_th]:border-white/10 [&_th]:px-2 [&_th]:py-1 [&_a]:text-green-300 [&_a]:underline"
         dangerouslySetInnerHTML={{ __html: body }}
       />
       {guide && <SizeGuideTable guide={guide} selectedSize={selectedSize} />}

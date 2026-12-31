@@ -140,6 +140,22 @@ function buildSingleData(ct: ContentType, s: SingleData): string {
   }
 }
 
+/** Whether the visitor has typed enough for a real QR code. Without it the
+ * preview is only a sample and nothing can be downloaded or copied. */
+function hasContent(mode: QRMode, ct: ContentType, s: SingleData, v: VCardData): boolean {
+  const t = (x: string) => x.trim().length > 0;
+  if (mode === 'vcard') return [v.firstName, v.lastName, v.org, v.title, v.phone, v.email, v.website, v.address].some(t);
+  switch (ct) {
+    case 'url':   return t(s.url);
+    case 'email': return t(s.emailTo);
+    case 'phone': return t(s.phone);
+    case 'wifi':  return t(s.wifiSsid);
+    case 'sms':   return t(s.smsPhone);
+    case 'geo':   return t(s.geoLat) && t(s.geoLng);
+    default:      return t(s.text);
+  }
+}
+
 function buildVCardData(v: VCardData): string {
   return [
     'BEGIN:VCARD', 'VERSION:3.0',
@@ -392,6 +408,8 @@ export default function QRGenerator() {
     return buildSingleData(ct, sData);
   }, [mode, ct, sData, vc]);
 
+  const ready = mode === 'batch' || hasContent(mode, ct, sData, vc);
+
   // Render preview every render (idempotent update, fast)
   useEffect(() => {
     if (!previewRef.current) return;
@@ -418,10 +436,12 @@ export default function QRGenerator() {
   }, [getQRData, st]);
 
   const download = useCallback((ext: 'png' | 'svg' | 'jpeg') => {
+    if (!ready) return;
     makeTempQR(qr => qr.download({ name: 'qr-code', extension: ext }));
-  }, [makeTempQR]);
+  }, [makeTempQR, ready]);
 
   const copyQR = useCallback(async () => {
+    if (!ready) return;
     try {
       await makeTempQR(async (qr) => {
         const blob = await qr.getRawData('png');
@@ -434,7 +454,7 @@ export default function QRGenerator() {
     } catch {
       alert('Copy failed — try downloading instead.');
     }
-  }, [makeTempQR]);
+  }, [makeTempQR, ready]);
 
   const handleLogoUpload = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0]; if (!f) return;
@@ -773,7 +793,7 @@ export default function QRGenerator() {
 
                   {/* QR preview */}
                   <div
-                    className="rounded-xl flex items-center justify-center mb-4"
+                    className="relative rounded-xl flex items-center justify-center mb-4"
                     style={{
                       backgroundImage: 'linear-gradient(45deg,#2a2a2a 25%,transparent 25%),linear-gradient(-45deg,#2a2a2a 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#2a2a2a 75%),linear-gradient(-45deg,transparent 75%,#2a2a2a 75%)',
                       backgroundSize: '12px 12px',
@@ -782,7 +802,15 @@ export default function QRGenerator() {
                       padding: '16px',
                     }}
                   >
-                    <div ref={previewRef} style={{ width: PREVIEW_SIZE, flexShrink: 0 }} />
+                    <div ref={previewRef} aria-hidden={!ready} style={{ width: PREVIEW_SIZE, flexShrink: 0, opacity: ready ? 1 : 0.18, filter: ready ? undefined : 'grayscale(1)', transition: 'opacity .2s' }} />
+                    {!ready && (
+                      <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6 pointer-events-none" role="status">
+                        <span className="rounded-full bg-black/70 px-3 py-1 text-xs font-bold uppercase tracking-wide text-white">Sample</span>
+                        <span className="mt-2 rounded-lg bg-black/70 px-3 py-1.5 text-sm text-gray-200">
+                          {mode === 'vcard' ? 'Fill in at least one contact detail' : 'Enter your content to make a real QR code'}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   {/* Quick Styles */}
@@ -804,22 +832,22 @@ export default function QRGenerator() {
 
                   {/* Downloads */}
                   <div className="flex flex-col gap-2">
-                    <button onClick={() => download('png')}
-                      className="w-full py-2.5 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition-all hover:opacity-90 hover:-translate-y-px"
+                    <button onClick={() => download('png')} disabled={!ready}
+                      className="w-full py-2.5 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition-all hover:opacity-90 hover:-translate-y-px disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:translate-y-0"
                       style={{ background: 'linear-gradient(135deg,#16a34a,#22c55e)', color: 'black' }}>
                       ⬇️ Download PNG
                     </button>
                     <div className="grid grid-cols-3 gap-2">
-                      <button onClick={() => download('svg')}
-                        className="glass-strong py-2 rounded-xl text-sm font-medium text-gray-200 hover:text-white transition-colors">
+                      <button onClick={() => download('svg')} disabled={!ready}
+                        className="glass-strong py-2 rounded-xl text-sm font-medium text-gray-200 hover:text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
                         SVG
                       </button>
-                      <button onClick={() => download('jpeg')}
-                        className="glass-strong py-2 rounded-xl text-sm font-medium text-gray-200 hover:text-white transition-colors">
+                      <button onClick={() => download('jpeg')} disabled={!ready}
+                        className="glass-strong py-2 rounded-xl text-sm font-medium text-gray-200 hover:text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
                         JPEG
                       </button>
-                      <button onClick={copyQR}
-                        className="glass-strong py-2 rounded-xl text-sm font-medium text-gray-200 hover:text-white transition-colors inline-flex items-center justify-center gap-1.5">
+                      <button onClick={copyQR} disabled={!ready}
+                        className="glass-strong py-2 rounded-xl text-sm font-medium text-gray-200 hover:text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center justify-center gap-1.5">
                         {copied ? <><Check size={13} className="text-green-400" />Copied</> : '📋 Copy'}
                       </button>
                     </div>

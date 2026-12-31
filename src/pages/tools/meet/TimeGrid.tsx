@@ -37,6 +37,8 @@ html.light .meet-cell.hover { outline-color: #111; }
 .meet-cal-day { height: clamp(44px, 7vw, 64px); border-radius: 10px; font-size: 16px; display: flex; align-items: center; justify-content: center;
                 cursor: pointer; background: var(--cell); transition: background-color .08s, color .08s; }
 .meet-cal-day.out { opacity: .35; }
+button.meet-cal-day { width: 100%; border: 0; color: inherit; font: inherit; font-size: 16px; }
+.meet-cal-day:focus-visible { outline: 2px solid rgb(var(--on)); outline-offset: 2px; }
 .meet-cal-day.on { background: rgb(var(--on)); color: #04120a; font-weight: 600; }
 .meet-cal-day.today { box-shadow: inset 0 0 0 1px rgba(var(--on), .8); }
 .meet-input { width: 100%; background: var(--cell); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px;

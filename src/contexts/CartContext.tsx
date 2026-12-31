@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { X, Minus, Plus, ShoppingBag, Lock, Loader2, ShieldCheck, Twitch, Tag } from 'lucide-react';
 import {
@@ -288,6 +288,55 @@ function CartDrawer() {
   // Full price before discounts, to show crossed out when a supporter code takes money off.
   const fullOf = (l: Cart['lines'][number]) => Number(l.price.amount) * l.quantity;
   const fullSubtotal = lines.reduce((n, l) => n + fullOf(l), 0);
+  const panelRef = useRef<HTMLElement>(null);
+
+  // Keyboard: while open, Tab stays inside the cart; on close, focus goes back to
+  // whatever opened it (the cart button, or Add to cart).
+  // The last thing focused outside the cart. Read at close time rather than at
+  // open time: Add to cart is disabled while it works, so at open the focus has
+  // already dropped to <body>; by close it's enabled again.
+  const lastOutside = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const onFocus = (e: FocusEvent) => {
+      const t = e.target as HTMLElement;
+      if (t instanceof HTMLElement && !panelRef.current?.contains(t)) lastOutside.current = t;
+    };
+    document.addEventListener('focusin', onFocus);
+    return () => document.removeEventListener('focusin', onFocus);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const panel = panelRef.current;
+    const focusables = () => Array.from(panel?.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])',
+    ) ?? []).filter((el) => el.offsetParent !== null || el === document.activeElement);
+    // Wait a frame: `inert` comes off in the same render.
+    const raf = requestAnimationFrame(() => {
+      panel?.querySelector<HTMLElement>('[data-cart-close]')?.focus({ preventScroll: true });
+    });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || !panel) return;
+      const els = focusables();
+      if (!els.length) { e.preventDefault(); panel.focus(); return; }
+      const first = els[0], last = els[els.length - 1];
+      const inside = panel.contains(document.activeElement);
+      if (e.shiftKey && (document.activeElement === first || !inside)) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (document.activeElement === last || !inside)) { e.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      cancelAnimationFrame(raf);
+      document.removeEventListener('keydown', onKey);
+      // After the close render, so the drawer is inert and the opener enabled again.
+      setTimeout(() => {
+        const el = lastOutside.current;
+        const a = document.activeElement;
+        const lost = !a || a === document.body || !!panel?.contains(a);
+        if (lost && el?.isConnected) el.focus({ preventScroll: true });
+      }, 0);
+    };
+  }, [isOpen]);
 
   return (
     <div
@@ -297,10 +346,12 @@ function CartDrawer() {
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={closeCart} />
 
       <aside
+        ref={panelRef}
         role="dialog"
+        aria-modal="true"
         aria-label="Your cart"
-        className={`absolute right-0 top-0 h-full w-full max-w-md flex flex-col border-l border-white/10 shadow-2xl transition-transform duration-300 ${isOpen ? 'translate-x-0' : 'translate-x-full'}`}
-        style={{ background: 'rgba(12, 12, 18, 0.96)', backdropFilter: 'blur(32px)' }}
+        tabIndex={-1}
+        className={`cart-drawer absolute right-0 top-0 h-full w-full max-w-md flex flex-col border-l border-white/10 shadow-2xl outline-none transition-transform duration-300 ${isOpen ? 'translate-x-0' : 'translate-x-full'}`}
       >
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-5 border-b border-white/10">
@@ -309,7 +360,7 @@ function CartDrawer() {
             <h2 className="font-display font-bold text-lg text-white">Your Cart</h2>
             {busy && <Loader2 className="w-4 h-4 text-gray-500 animate-spin" />}
           </div>
-          <button type="button" onClick={closeCart} aria-label="Close cart" className="text-gray-500 hover:text-white transition-colors">
+          <button type="button" onClick={closeCart} aria-label="Close cart" data-cart-close className="text-gray-500 hover:text-white transition-colors">
             <X className="w-5 h-5" />
           </button>
         </div>

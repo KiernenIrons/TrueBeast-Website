@@ -99,6 +99,57 @@ export default function CreateMeet() {
     if (i != null && i !== drag.hover) setDrag({ ...drag, hover: i });
   };
 
+  // --- keyboard: the cells are buttons in a grid with one tab stop ------------
+  // Arrows move, Home/End go to the row's ends, PageUp/PageDown change month,
+  // Enter/Space toggles. Mouse/touch still use the drag above.
+  const [focusIdx, setFocusIdx] = useState(0);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const cellCount = mode === 'dates' ? 42 : 7;
+  const tabStop = Math.min(focusIdx, cellCount - 1);
+  const toggleOne = (i: number) => {
+    const set = new Set(selected);
+    const k = keyAt(i);
+    if (set.has(k)) set.delete(k); else set.add(k);
+    if (mode === 'dates') setDates(set); else setDays(set);
+  };
+  const focusCell = (i: number) => {
+    setFocusIdx(i);
+    requestAnimationFrame(() => gridRef.current?.querySelector<HTMLElement>(`[data-i="${i}"]`)?.focus());
+  };
+  const onCellKey = (e: React.KeyboardEvent, i: number) => {
+    const row = Math.floor(i / 7) * 7;
+    let next: number | null = null;
+    switch (e.key) {
+      case 'ArrowLeft': next = i - 1; break;
+      case 'ArrowRight': next = i + 1; break;
+      case 'ArrowUp': next = mode === 'dates' ? i - 7 : null; break;
+      case 'ArrowDown': next = mode === 'dates' ? i + 7 : null; break;
+      case 'Home': next = row; break;
+      case 'End': next = Math.min(row + 6, cellCount - 1); break;
+      case 'PageUp': case 'PageDown':
+        if (mode !== 'dates') return;
+        e.preventDefault();
+        shiftMonth(e.key === 'PageUp' ? -1 : 1);
+        focusCell(i);
+        return;
+      default: return;
+    }
+    e.preventDefault();
+    if (next == null) return;
+    if (mode === 'dates' && (next < 0 || next >= 42)) {
+      // Past the grid: go to the next/previous month, same weekday.
+      shiftMonth(next < 0 ? -1 : 1);
+      focusCell(next < 0 ? next + 35 : next - 35);
+      return;
+    }
+    if (next >= 0 && next < cellCount) focusCell(next);
+  };
+  const fullDate = (iso: string) => {
+    const [y, m, d] = iso.split('-').map(Number);
+    return new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+      .format(new Date(Date.UTC(y, m - 1, d)));
+  };
+
   /** Clicking a weekday header toggles that weekday for the visible month. */
   const toggleWeekday = (dow: number) => {
     const month = monthStart.slice(0, 7);
@@ -204,22 +255,40 @@ export default function CreateMeet() {
                       </button>
                     ))}
                   </div>
-                  <div className="grid grid-cols-7 gap-1.5 sm:gap-2 select-none" style={{ touchAction: 'none' }} onPointerDown={onDown} onPointerMove={onMove}>
+                  <div ref={gridRef} role="group" aria-label={`Dates in ${monthLabel}. Arrow keys move, Enter or Space picks.`} className="grid grid-cols-7 gap-1.5 sm:gap-2 select-none" style={{ touchAction: 'none' }} onPointerDown={onDown} onPointerMove={onMove}>
                     {cells.map((d, i) => (
-                      <div
+                      <button
+                        type="button"
                         key={d}
                         data-i={i}
+                        tabIndex={i === tabStop ? 0 : -1}
+                        aria-pressed={isOn(i)}
+                        aria-label={`${fullDate(d)}${d === today ? ', today' : ''}`}
+                        // detail 0 = a keyboard "click"; mouse clicks are handled by the drag.
+                        onClick={(e) => { if (e.detail === 0) toggleOne(i); }}
+                        onKeyDown={(e) => onCellKey(e, i)}
+                        onFocus={() => setFocusIdx(i)}
                         className={`meet-cal-day ${isOn(i) ? 'on' : ''} ${d.slice(0, 7) !== monthStart.slice(0, 7) ? 'out' : ''} ${d === today ? 'today' : ''}`}
                       >
                         {Number(d.slice(8))}
-                      </div>
+                      </button>
                     ))}
                   </div>
                 </>
               ) : (
-                <div className="grid grid-cols-7 gap-1.5 sm:gap-2 select-none" style={{ touchAction: 'none' }} onPointerDown={onDown} onPointerMove={onMove}>
+                <div ref={gridRef} role="group" aria-label="Days of the week. Arrow keys move, Enter or Space picks." className="grid grid-cols-7 gap-1.5 sm:gap-2 select-none" style={{ touchAction: 'none' }} onPointerDown={onDown} onPointerMove={onMove}>
                   {WEEKDAYS.map((d, i) => (
-                    <div key={i} data-i={i} className={`meet-cal-day !h-20 ${isOn(i) ? 'on' : ''}`}>{d}</div>
+                    <button
+                      type="button"
+                      key={i}
+                      data-i={i}
+                      tabIndex={i === tabStop ? 0 : -1}
+                      aria-pressed={isOn(i)}
+                      onClick={(e) => { if (e.detail === 0) toggleOne(i); }}
+                      onKeyDown={(e) => onCellKey(e, i)}
+                      onFocus={() => setFocusIdx(i)}
+                      className={`meet-cal-day !h-20 ${isOn(i) ? 'on' : ''}`}
+                    >{d}</button>
                   ))}
                 </div>
               )}

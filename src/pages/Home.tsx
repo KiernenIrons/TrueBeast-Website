@@ -232,6 +232,19 @@ function DropTile({ drop, onReleased }: { drop: ShopDrop; onReleased: () => void
   );
 }
 
+/** Placeholder while the products load, so "Coming soon" never flashes first. */
+function SkeletonTile() {
+  return (
+    <div className="flex flex-col gap-2.5" aria-hidden="true">
+      <div className="aspect-[4/5] rounded-2xl tb-thumb animate-pulse" />
+      <div className="flex justify-between gap-3">
+        <span className="h-5 w-2/3 rounded-md tb-thumb animate-pulse" />
+        <span className="h-5 w-12 rounded-md tb-thumb animate-pulse" />
+      </div>
+    </div>
+  );
+}
+
 function ComingSoonTile() {
   return (
     <Link to="/merch" className="group flex flex-col gap-2.5 tb-tile">
@@ -261,10 +274,13 @@ function MerchSection() {
           </div>
           <Link to="/merch" className="text-sm font-semibold text-gray-200 hover:text-white">Shop all →</Link>
         </div>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-[18px]">
-          {!loading && featured.length + upcoming.length > 0
-            ? [...upcoming.map((d) => <DropTile key={d.handle} drop={d} onReleased={reload} />), ...featured.map((p) => <MerchTile key={p.id} product={p} />)]
-            : Array.from({ length: 4 }, (_, i) => <ComingSoonTile key={i} />)}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-[18px]" aria-busy={loading}>
+          {loading && !featured.length
+            ? [...upcoming.map((d) => <DropTile key={d.handle} drop={d} onReleased={reload} />),
+               ...Array.from({ length: 4 - upcoming.length }, (_, i) => <SkeletonTile key={`sk${i}`} />)]
+            : featured.length + upcoming.length > 0
+              ? [...upcoming.map((d) => <DropTile key={d.handle} drop={d} onReleased={reload} />), ...featured.map((p) => <MerchTile key={p.id} product={p} />)]
+              : Array.from({ length: 4 }, (_, i) => <ComingSoonTile key={i} />)}
         </div>
       </div>
     </section>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Minus, Plus, ShoppingBag, Loader2, Shirt, Lock } from 'lucide-react';
 import PageLayout from '@/components/layout/PageLayout';
@@ -30,20 +30,38 @@ export default function MerchProduct() {
   const configured = Boolean(shop.storeDomain && shop.storefrontToken);
   const drop = dropFor(handle, shop);
   const [reloadKey, setReloadKey] = useState(0);
+  // Which product the picks below belong to. A refetch of the same product (the
+  // visitor switched currency, or a drop went live) keeps size, colour, quantity
+  // and photo; only a different product starts fresh.
+  const loadedHandle = useRef<string | null>(null);
 
   useEffect(() => {
     if (!shop.ready) return;
     if (!configured) { setLoading(false); return; }
     let alive = true;
-    setLoading(true);
+    const same = loadedHandle.current === handle;
+    if (!same) setLoading(true);
     getProduct(handle)
       .then((p) => {
         if (!alive) return;
         setProduct(p);
-        if (p) track('merch_view', { item: p.handle, title: p.title });
+        if (!p) { loadedHandle.current = null; return; }
+        if (same) {
+          // Keep the picks if that option value still exists.
+          setSelected((cur) => {
+            const ok = p.options.every((o) => !cur[o.name] || o.values.includes(cur[o.name]));
+            if (ok && Object.keys(cur).length) return cur;
+            const start = p.variants.find((v) => v.availableForSale) ?? p.variants[0];
+            return Object.fromEntries((start?.selectedOptions ?? []).map((o) => [o.name, o.value]));
+          });
+          setActiveImage((i) => (i < p.images.length ? i : 0));
+          return;
+        }
+        loadedHandle.current = handle;
+        track('merch_view', { item: p.handle, title: p.title });
         setActiveImage(0);
         setQuantity(1);
-        const start = p?.variants.find((v) => v.availableForSale) ?? p?.variants[0];
+        const start = p.variants.find((v) => v.availableForSale) ?? p.variants[0];
         setSelected(Object.fromEntries((start?.selectedOptions ?? []).map((o) => [o.name, o.value])));
       })
       .catch(() => { if (alive) setProduct(null); })
@@ -54,11 +72,15 @@ export default function MerchProduct() {
   const variant = product ? findVariant(product, selected) : undefined;
 
   // Jump the gallery to the chosen variant's photo (e.g. picking a colour).
+  // Keyed on the variant's photo, not the objects: a currency refetch makes new
+  // objects and must not move the photo the visitor picked.
+  const variantImage = variant?.image?.url;
   useEffect(() => {
-    if (!product || !variant?.image) return;
-    const i = product.images.findIndex((img) => img.url === variant.image!.url);
+    if (!product || !variantImage) return;
+    const i = product.images.findIndex((img) => img.url === variantImage);
     if (i >= 0) setActiveImage(i);
-  }, [product, variant]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [variantImage]);
 
   const visibleOptions = useMemo(
     () => (product?.options ?? []).filter((o) => !(o.values.length === 1 && o.values[0] === 'Default Title')),

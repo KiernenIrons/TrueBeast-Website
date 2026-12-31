@@ -148,18 +148,42 @@ export default function Navigation() {
     }
 
     const isOpen = openDropdown === item.label;
+    const menuId = `nav-menu-${item.label.toLowerCase().replace(/\W+/g, '-')}`;
     return (
       <div
         key={item.label}
         className="relative"
         onMouseEnter={() => openDropdownFor(item.label)}
         onMouseLeave={() => closeDropdownFor(item.label)}
+        // Keyboard: Escape closes and goes back to the toggle; tabbing out closes.
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && isOpen) {
+            setOpenDropdown(null);
+            (e.currentTarget.querySelector('[data-menu-toggle]') as HTMLElement | null)?.focus();
+          }
+        }}
+        onBlur={(e) => {
+          if (isOpen && !e.currentTarget.contains(e.relatedTarget as Node | null)) setOpenDropdown(null);
+        }}
       >
-        <Link to={item.to} className={cls}>
-          {item.label}
-          <ChevronDown className={`w-3.5 h-3.5 opacity-60 transition-transform duration-300 ${isOpen ? 'rotate-180' : ''}`} />
-        </Link>
+        <div className="flex items-center">
+          <Link to={item.to} className={`${cls} pr-1`}>{item.label}</Link>
+          <button
+            type="button"
+            data-menu-toggle
+            aria-label={`${item.label} menu`}
+            aria-expanded={isOpen}
+            aria-controls={menuId}
+            onClick={() => setOpenDropdown((cur) => (cur === item.label ? null : item.label))}
+            className={`-ml-0.5 mr-1 py-2 pl-0.5 pr-1 rounded-md transition-colors ${isActive(item.to) ? 'text-orange-400' : 'text-gray-200 hover:text-white'}`}
+          >
+            <ChevronDown className={`w-3.5 h-3.5 opacity-60 transition-transform duration-300 ${isOpen ? 'rotate-180' : ''}`} />
+          </button>
+        </div>
         <div
+          id={menuId}
+          inert={!isOpen}
+          aria-hidden={!isOpen}
           className={`nav-dropdown absolute left-0 top-full mt-1 min-w-[180px] rounded-xl py-2 z-50 transition-all duration-200 origin-top ${
             isOpen ? 'opacity-100 scale-100 pointer-events-auto' : 'opacity-0 scale-95 pointer-events-none'
           }`}
@@ -209,6 +233,15 @@ export default function Navigation() {
                     className="relative"
                     onMouseEnter={() => openDropdownFor('account')}
                     onMouseLeave={() => closeDropdownFor('account')}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape' && openDropdown === 'account') {
+                        setOpenDropdown(null);
+                        (e.currentTarget.querySelector('button') as HTMLElement | null)?.focus();
+                      }
+                    }}
+                    onBlur={(e) => {
+                      if (openDropdown === 'account' && !e.currentTarget.contains(e.relatedTarget as Node | null)) setOpenDropdown(null);
+                    }}
                   >
                     <button
                       type="button"
@@ -223,6 +256,8 @@ export default function Navigation() {
                     </button>
                     <div
                       role="menu"
+                      inert={openDropdown !== 'account'}
+                      aria-hidden={openDropdown !== 'account'}
                       className={`nav-dropdown absolute right-0 top-full mt-1 w-60 rounded-xl py-2 z-50 transition-all duration-200 origin-top-right ${
                         openDropdown === 'account' ? 'opacity-100 scale-100 pointer-events-auto' : 'opacity-0 scale-95 pointer-events-none'
                       }`}
@@ -290,6 +325,8 @@ export default function Navigation() {
 
         {/* ---- Mobile menu panel ---- */}
         <div
+          inert={!mobileOpen}
+          aria-hidden={!mobileOpen}
           className={`lg:hidden overflow-y-auto transition-all duration-300 ${
             mobileOpen ? 'max-h-[80vh] opacity-100 border-t border-white/10' : 'max-h-0 opacity-0'
           }`}

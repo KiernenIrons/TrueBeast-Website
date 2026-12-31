@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, type FormEvent, type ReactNode } from 'react';
+import { useState, useRef, useEffect, useId, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Headset,
@@ -77,25 +77,33 @@ const FAQ_ITEMS = seoFor('/tech-support')?.faq ?? [];
 // Reusable Form Components
 // ---------------------------------------------------------------------------
 
+// Each field's label is tied to its control (htmlFor + id), and the hint is the
+// control's description, so screen readers don't fall back to the placeholder.
 function FormField({
+  id,
   label,
   hint,
   required,
+  asLabel = true,
   children,
 }: {
+  id: string;
   label: string;
   hint?: string;
   required?: boolean;
+  /** false for controls that aren't form inputs (the custom dropdowns): they point at the label with aria-labelledby. */
+  asLabel?: boolean;
   children: ReactNode;
 }) {
+  const Tag = asLabel ? 'label' : 'span';
   return (
     <div className="flex flex-col gap-2">
-      <label className="text-sm font-medium text-gray-300">
+      <Tag id={`${id}-label`} {...(asLabel ? { htmlFor: id } : {})} className="text-sm font-medium text-gray-300">
         {label}
-        {required && <span className="text-green-400 ml-1">*</span>}
-      </label>
+        {required && <span className="text-green-400 ml-1" aria-hidden="true">*</span>}
+      </Tag>
       {children}
-      {hint && <p className="text-xs text-gray-500">{hint}</p>}
+      {hint && <p id={`${id}-hint`} className="text-xs text-gray-500">{hint}</p>}
     </div>
   );
 }
@@ -110,9 +118,10 @@ function TextInput({
   hint?: string;
   required?: boolean;
 } & React.InputHTMLAttributes<HTMLInputElement>) {
+  const id = useId();
   return (
-    <FormField label={label} hint={hint} required={required}>
-      <input className={INPUT_CLASSES} required={required} {...props} />
+    <FormField id={id} label={label} hint={hint} required={required}>
+      <input id={id} className={INPUT_CLASSES} required={required} aria-describedby={hint ? `${id}-hint` : undefined} {...props} />
     </FormField>
   );
 }
@@ -144,11 +153,16 @@ function SelectInput({
     return () => document.removeEventListener('mousedown', handler);
   }, []);
 
+  const id = useId();
   return (
-    <FormField label={label} hint={hint} required={required}>
-      <div ref={ref} className="relative">
+    <FormField id={id} label={label} hint={hint} required={required} asLabel={false}>
+      <div ref={ref} className="relative" onKeyDown={(e) => { if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(false); } }}>
         <button
           type="button"
+          id={id}
+          aria-labelledby={`${id}-label ${id}`}
+          aria-haspopup="listbox"
+          aria-expanded={open}
           onClick={() => setOpen(!open)}
           className={INPUT_CLASSES + ' text-left flex items-center justify-between cursor-pointer'}
         >
@@ -156,11 +170,13 @@ function SelectInput({
           <ChevronDown className={`w-4 h-4 text-gray-400 transition-transform ${open ? 'rotate-180' : ''}`} />
         </button>
         {open && (
-          <div className="absolute z-50 top-full left-0 right-0 mt-1 glass-strong rounded-xl border border-white/10 overflow-hidden shadow-2xl max-h-60 overflow-y-auto">
+          <div role="listbox" aria-labelledby={`${id}-label`} className="absolute z-50 top-full left-0 right-0 mt-1 glass-strong rounded-xl border border-white/10 overflow-hidden shadow-2xl max-h-60 overflow-y-auto">
             {options.map((opt) => (
               <button
                 key={opt.value}
                 type="button"
+                role="option"
+                aria-selected={opt.value === value}
                 onClick={() => {
                   onChange?.({ target: { value: opt.value } });
                   setOpen(false);
@@ -191,9 +207,10 @@ function TextAreaInput({
   hint?: string;
   required?: boolean;
 } & React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  const id = useId();
   return (
-    <FormField label={label} hint={hint} required={required}>
-      <textarea className={`${INPUT_CLASSES} resize-none`} required={required} {...props} />
+    <FormField id={id} label={label} hint={hint} required={required}>
+      <textarea id={id} className={`${INPUT_CLASSES} resize-none`} required={required} aria-describedby={hint ? `${id}-hint` : undefined} {...props} />
     </FormField>
   );
 }
@@ -425,6 +442,8 @@ function TicketForm() {
           required
           type="text"
           placeholder="Your name"
+          name="name"
+          autoComplete="name"
           value={formData.name}
           onChange={(e) => update('name', e.target.value)}
         />
@@ -433,6 +452,8 @@ function TicketForm() {
           required
           type="email"
           placeholder="your@email.com"
+          name="email"
+          autoComplete="email"
           value={formData.email}
           onChange={(e) => update('email', e.target.value)}
         />
