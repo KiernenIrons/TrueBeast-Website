@@ -1,6 +1,7 @@
 import { Suspense, useEffect } from 'react'
 import { lazyPage } from './lib/lazyPage'
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
+import ScrollManager from '@/components/layout/ScrollManager'
 import { trackPageView } from './lib/analytics'
 
 // Lazy-load all pages for code-splitting
@@ -61,6 +62,8 @@ export default function App() {
   useEffect(() => { trackPageView(pathname) }, [pathname])
 
   return (
+    <>
+    <ScrollManager />
     <Suspense fallback={<LoadingFallback />}>
       <Routes>
         <Route path="/" element={<Home />} />
@@ -113,5 +116,6 @@ export default function App() {
         <Route path="/overlay/cards" element={<CardsOverlay />} />
       </Routes>
     </Suspense>
+    </>
   )
 }
